@@ -14,7 +14,7 @@ All calls need the Manage Restaurants permission. Structure: **Menu** (belongs t
 - **Read before you write.** Query existing menus (`POST https://www.wixapis.com/restaurants/menus-menu/v1/menus/query`, body `{"query": {"cursorPaging": {"limit": 100}}}`) so you do not duplicate a menu that already exists at that location.
 - **Resolve the location before creating a menu.** It can be set only at creation and cannot be changed later.
 - **Confirm only what the user did not state.** A request that names the menu, the location and the dishes is the confirmation: go ahead. Ask first when you chose between several candidates, when a menu with that name already exists, or when the request is ambiguous. A label the user asked you to apply (for example "mark as Vegan") may be created without a further question.
-- **Updates send the whole entity.** To change an existing entity, get it, change the fields you need, and send the whole entity back with its current `revision`, every array in full. The PATCH examples below show only the changed fields for brevity.
+- **Updates send only what changes.** Send `id`, the current `revision` and the fields you change; an array you change is sent in full. After an update, GET the entity once to confirm unchanged fields survived.
 - **Finish with a link** to the new menu: see [Restaurants Dashboard Navigation](restaurants-dashboard-navigation.md).
 
 ## Step 0: Resolve the business location
@@ -57,7 +57,7 @@ An item has one price form: `priceInfo` (one price) or `priceVariants` (a price 
 
 `POST https://www.wixapis.com/restaurants/menus-section/v1/sections` with `{"section": {"name": "Appetizers", "visible": true, "itemIds": ["<ITEM_ID_1>", "<ITEM_ID_2>"]}}`. 
 
-To add dishes to a section that already exists, create the items, then get the section, append the new ids to its full `itemIds` and send it back with its `revision` (rules in [Menus and Sections](restaurants-menus-and-sections-reference.md)).
+To add dishes to a section that already exists, create the items, then get the section, append the new ids to its full `itemIds` and send `id`, `revision` and `itemIds` (rules in [Menus and Sections](restaurants-menus-and-sections-reference.md)).
 
 There is no sort-order field. Position comes from the order of `itemIds` in a section and of `sectionIds` in a menu. A section takes its business location from the menu that lists it, so attach it in Step 4.
 
@@ -68,8 +68,6 @@ There is no sort-order field. Position comes from the order of `itemIds` in a se
 ```json
 { "menu": { "id": "<MENU_ID>", "revision": "<MENU_REVISION>", "sectionIds": ["<SECTION_ID_1>", "<SECTION_ID_2>"] } }
 ```
-
-Abbreviated: send the full menu as fetched, with this field changed.
 
 ## Step 5: Labels ("Spicy", "Vegan", "Gluten-free")
 
@@ -90,7 +88,7 @@ A group ("Toppings", "Cooking temperature") holds modifier entities plus a selec
   "rule": { "required": false, "minSelections": 0, "maxSelections": 5 } } }
 ```
 
-The surcharge sits on the group entry, not on the modifier, and there is no currency field. The rule key is `required` (not `mandatory`); for a mandatory single choice use `required: true, minSelections: 1, maxSelections: 1`. It reaches customers only once an item lists it: `PATCH https://www.wixapis.com/restaurants/menus-item/v1/items/{itemId}` with `{"item": {"id": "<ITEM_ID>", "revision": "<ITEM_REVISION>", "modifierGroups": [{"id": "<GROUP_ID>"}]}}` (abbreviated: send the full item as fetched)..
+The surcharge sits on the group entry, not on the modifier, and there is no currency field. The rule key is `required` (not `mandatory`); for a mandatory single choice use `required: true, minSelections: 1, maxSelections: 1`. It reaches customers only once an item lists it: `PATCH https://www.wixapis.com/restaurants/menus-item/v1/items/{itemId}` with `{"item": {"id": "<ITEM_ID>", "revision": "<ITEM_REVISION>", "modifierGroups": [{"id": "<GROUP_ID>"}]}}`.
 
 ## Order of work
 
