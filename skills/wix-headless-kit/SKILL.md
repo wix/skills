@@ -128,7 +128,7 @@ vertical needs, in the order that works.
 
 ## The run
 
-Needed throughout: Node ≥ 22.12 (the Astro build's line; the CLI route's Wix CLI wants ≥ 24.18), git, the two companion skills installed beside this one,
+Needed throughout: Node ≥ 22.12 (the Astro build's line; the CLI route's Wix CLI wants ≥ 24.22.1), git, the two companion skills installed beside this one,
 `wix-docs` and `wix-manage`, and one of two ways to Wix. Your tool list decides which, the plugin first.
 `node <SKILL_ROOT>/install/context.mjs` prints `publisher: cli` whenever a Wix CLI session is on
 the machine; with the tools in your list the route is still `plugin`:
