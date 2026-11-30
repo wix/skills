@@ -1,6 +1,6 @@
 ---
 name: "Generate AI SEO Suggestions for a Wix Site"
-description: "Generate AI-written SEO text for a Wix site through the public Tag Suggestions and Page Optimization APIs: title tag and meta description options for a page, alt text for the images of a page, store product, or blog post (one image or up to 20 per call), corrected heading levels for a page's headings, and a whole-page rewrite of title, description, headings, and body text aimed at the page's focus keyword, returned as before/after pairs. Use it when the user asks for SEO title or meta description options or ideas, or wants to improve, optimize, audit, or write the SEO text of a page or the homepage: Wix's AI writes the texts. Suggestions are returned for review; applying one is a separate SEO tags write."
+description: "Generate AI-written SEO text for a Wix site through the public Tag Suggestions and Page Optimization APIs: title tag and meta description options for a page, store product, or blog post, alt text for the images of a page, store product, or blog post (one image or up to 20 per call), corrected heading levels for a page's headings, and a whole-page rewrite of title, description, headings, and body text aimed at the page's focus keyword, returned as before/after pairs. Use it whenever the user asks what title, meta description, or alt text would rank well or perform better in search, asks for SEO or Google-friendly wording for a page, product, blog post, or listing (including one they are about to create), or wants to improve, optimize, audit, or write the SEO text of a page or the homepage: Wix's AI writes the texts. Suggestions are returned for review; applying one is a separate SEO tags write."
 ---
 
 # Generate AI SEO Suggestions for a Wix Site
@@ -28,7 +28,7 @@ reference links cover deeper API cases.
 
 | User asks for | Call |
 |---|---|
-| SEO title or meta description options, ideas, or a better one for a page | Generate Title Suggestions, Generate Description Suggestions |
+| SEO title or meta description options, ideas, or a better one for a page, store product, or blog post, including one the user is about to create | Generate Title Suggestions, Generate Description Suggestions |
 | Alt text for images of a page, product, or post | Generate Alt Text Suggestions (one) or Bulk Generate Alt Text Suggestions (up to 20) |
 | Check or fix a page's heading hierarchy | Generate Heading Structure Suggestions |
 | Optimize or rewrite a page for a keyword, "improve this page's SEO" | Trigger Page Optimization, or Trigger Home Page Optimization for the homepage, then poll Get Page Optimization Results. Site pages only: not blog posts, store products, or booking services |
