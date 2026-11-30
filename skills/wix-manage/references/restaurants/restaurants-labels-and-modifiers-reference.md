@@ -6,7 +6,7 @@ description: Changes, deletes and looks up existing Wix Restaurants labels, modi
 
 > Needs the Wix Restaurants Menus app on the site — see the note at the top of [Wix Restaurants Setup](wix-restaurants-setup.md). Items and prices: [Items, Variants and Prices Reference](restaurants-items-variants-and-prices-reference.md). Menus and sections: [Menus and Sections Reference](restaurants-menus-and-sections-reference.md).
 
-All calls go to `https://www.wixapis.com`. Permission: Manage Restaurants (`SCOPE.RESTAURANTS.MEGA-SCOPES`). Check the HTTP status and body of every call. Updating: get the entity, change what you need, and send the whole entity back with its current `revision`, arrays in full and no `mask`. Ask the user before deleting anything, and remove a label, modifier or group from the items or groups that use it first (find them by querying items with `labels.id` or `modifierGroups.id`, and groups with `modifiers.id`).
+All calls go to `https://www.wixapis.com`. Permission: Manage Restaurants (`SCOPE.RESTAURANTS.MEGA-SCOPES`). Check the HTTP status and body of every call. Updating: get the entity, then send its `id`, its current `revision` and only the fields you change (the field mask is inferred; an array you change is replaced whole, so send it in full). After every update, GET the entity once and confirm unchanged fields such as `description` are still there. Ask the user before deleting anything, and remove a label, modifier or group from the items or groups that use it first (find them by querying items with `labels.id` or `modifierGroups.id`, and groups with `modifiers.id`).
 
 ## Item labels
 

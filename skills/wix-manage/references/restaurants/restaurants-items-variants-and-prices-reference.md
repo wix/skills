@@ -6,7 +6,7 @@ description: Changes, deletes and looks up existing Wix Restaurants dishes (item
 
 > Needs the Wix Restaurants Menus app on the site — see the note at the top of [Wix Restaurants Setup](wix-restaurants-setup.md). Menus and sections: [Menus and Sections Reference](restaurants-menus-and-sections-reference.md). Labels and modifiers: [Labels and Modifiers Reference](restaurants-labels-and-modifiers-reference.md).
 
-All calls go to `https://www.wixapis.com`. Permission: Manage Restaurants (`SCOPE.RESTAURANTS.MEGA-SCOPES`). Check the HTTP status and body of every call. Updating: get the entity, change what you need, and send the whole entity back with its current `revision`, arrays in full and no `mask`. Ask the user before deleting anything.
+All calls go to `https://www.wixapis.com`. Permission: Manage Restaurants (`SCOPE.RESTAURANTS.MEGA-SCOPES`). Check the HTTP status and body of every call. Updating: get the entity, then send its `id`, its current `revision` and only the fields you change (the field mask is inferred; an array you change is replaced whole, so send it in full). After every update, GET the entity once and confirm unchanged fields such as `description` are still there. Ask the user before deleting anything.
 
 ## Item
 
@@ -72,5 +72,6 @@ Deleting a variant is permanent and the docs do not say what happens to items th
 **Add sizes to an item:**
 1. Get the item (`GET https://www.wixapis.com/restaurants/menus-item/v1/items/{itemId}`) and keep the whole response.
 2. Query variants by `name` (`POST https://www.wixapis.com/restaurants/item-variants/v1/variants/query`) for the sizes the user named; create the missing ones (`POST https://www.wixapis.com/restaurants/item-variants/v1/bulk/variants/create`, body `{"variants": [{"name": "Small"}, {"name": "Large"}], "returnEntity": true}`).
-3. `PATCH https://www.wixapis.com/restaurants/menus-item/v1/items/{itemId}` with the item exactly as fetched (`id`, `revision`, `name`, `description`, `visible`, `labels`, `modifierGroups`, ...), except `priceInfo` is dropped and `priceVariants` is set: `{"variants": [{"variantId": "<SMALL_ID>", "priceInfo": {"price": "9.00"}}, {"variantId": "<LARGE_ID>", "priceInfo": {"price": "12.50"}}]}`.
-4. In your final answer, list every size with its price and say explicitly that the old single price (quote its value, for example "14.99") was removed, so the item now has no single price.
+3. `PATCH https://www.wixapis.com/restaurants/menus-item/v1/items/{itemId}` with `id`, `revision` and `priceVariants` only: `{"item": {"id": "<ITEM_ID>", "revision": "<REVISION>", "priceVariants": {"variants": [{"variantId": "<SMALL_ID>", "priceInfo": {"price": "9.00"}}, {"variantId": "<LARGE_ID>", "priceInfo": {"price": "12.50"}}]}}}`. Drop `priceInfo` from the item: it is mutually exclusive with `priceVariants`.
+4. GET the item once and confirm `visible`, `labels` and `modifierGroups` are unchanged.
+5. In your final answer, list every size with its price and say explicitly that the old single price (quote its value, for example "14.99") was removed, so the item now has no single price.
