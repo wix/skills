@@ -13,6 +13,8 @@
 //            solution's lock: measured 67 s for ci against 84 s for install there) —
 //            `npm ci --ignore-scripts || npm install --ignore-scripts` (ci needs a lock that agrees
 //            with package.json; without one, install).
+// An `npm install` that stops on a peer dependency conflict (ERESOLVE) runs once more with
+// --legacy-peer-deps, and the result says so (`peerConflict`).
 // Every path ends with `.install-exit` holding the exit code (0 for none), the marker setup.mjs,
 // attach.mjs and SKILL.md step 3 sync on. Never two installs concurrently in one project: a second
 // npm in the same node_modules redoes the first one's work.
@@ -70,18 +72,32 @@ export function runInstall(projectDir = process.cwd(), { stdio = "inherit" } = {
   const { decision, lock } = installDecision(projectDir);
   const flags = ["--ignore-scripts", "--no-audit", "--no-fund"];
   let status = 0;
+  let peerConflict = false;
+  // npm install, and once more with --legacy-peer-deps when it stops on ERESOLVE: a peer range one
+  // package declares and the project's own version does not meet (a Wix package that names React 18
+  // as an optional peer, in a project on React 19). The project's versions stay as they are.
+  const install = () => {
+    let r = npmSync("npm", ["install", ...flags], { cwd: projectDir, stdio: ["ignore", "inherit", "pipe"], encoding: "utf8" });
+    if (r.stderr) process.stderr.write(r.stderr);
+    if (r.status !== 0 && /ERESOLVE/.test(r.stderr ?? "")) {
+      peerConflict = true;
+      console.error("npm install stopped on a peer dependency conflict (ERESOLVE): installing with --legacy-peer-deps");
+      r = npmSync("npm", ["install", "--legacy-peer-deps", ...flags], { cwd: projectDir, stdio });
+    }
+    return r;
+  };
   if (decision === "ci") {
     let r = npmSync("npm", ["ci", ...flags], { cwd: projectDir, stdio });
-    if (r.status !== 0) r = npmSync("npm", ["install", ...flags], { cwd: projectDir, stdio });
+    if (r.status !== 0) r = install();
     if (r.error) console.error(`npm could not start: ${r.error.message}`);
     status = r.status ?? 1;
   } else if (decision === "install") {
-    const r = npmSync("npm", ["install", ...flags], { cwd: projectDir, stdio });
+    const r = install();
     if (r.error) console.error(`npm could not start: ${r.error.message}`);
     status = r.status ?? 1;
   }
   writeFileSync(join(projectDir, ".install-exit"), `${status}\n`);
-  return { decision, lock, status };
+  return { decision, lock, status, ...(peerConflict ? { peerConflict: "installed with --legacy-peer-deps" } : {}) };
 }
 
 if (process.argv[1] && /install\.mjs$/.test(process.argv[1])) {
