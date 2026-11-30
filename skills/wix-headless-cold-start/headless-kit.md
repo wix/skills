@@ -536,7 +536,7 @@ folder first: extract a zip there, or download a URL and extract it there. Then 
 brief gives, a `wix.config.json` included, is at the root. Do not interpret what is in the folder.
 The skill reads the folder and knows what it is.
 
-**Node.** This route requires Node 24.18 or higher. Run `node -v`. If it fails, or prints a lower
+**Node.** This route requires Node 24.22.1 or higher. Run `node -v`. If it fails, or prints a lower
 version, install or upgrade Node first. Do not work around it. macOS: `brew install node`, or
 `nvm install 24 && nvm use 24`. Linux: `nvm install 24 && nvm use 24`. Windows:
 `winget install OpenJS.NodeJS.LTS`.
