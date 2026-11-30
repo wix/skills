@@ -14,8 +14,8 @@
     "skills": "wix skills"
   },
   "dependencies": {
-    "@wix/astro": "^3.0.0",
-    "@wix/astro-pages": "^3.0.0",
+    "@wix/astro": "^3.0.1",
+    "@wix/astro-pages": "^3.0.1",
     "@wix/dashboard": "^1.3.43",
     "@wix/essentials": "^1.0.6",
     "@wix/sdk": "^1.21.5",
@@ -29,6 +29,6 @@
     "@wix/cli": "^1.1.92",
     "react": "18.3.1",
     "react-dom": "18.3.1",
-    "@wix/astro-wix-hosting-adapter": "^3.0.0"
+    "@wix/astro-wix-hosting-adapter": "^3.0.2"
   }
 }
