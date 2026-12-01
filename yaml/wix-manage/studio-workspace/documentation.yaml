@@ -18,3 +18,7 @@ apiDoc:
       title: Track Partner Earnings
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace/earnings
       tags: [studio-workspace]
+    - file: ../../../skills/wix-manage/references/studio-workspace/track-client-site-status.md
+      title: Track a Client's Site Status
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace
+      tags: [studio-workspace]

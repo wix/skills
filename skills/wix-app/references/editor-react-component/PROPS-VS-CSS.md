@@ -21,6 +21,16 @@ Ask in this order:
 3. Could a site owner reasonably vary it by breakpoint? Use CSS/editor controls.
 4. Otherwise, keep visual and layout choices in CSS.
 
+## Date and Time Props
+
+Type a date as `LocalDate` and a time of day as `LocalTime`, both from
+`@wix/editor-react-types`, so the settings panel shows a picker. For a moment
+(countdown target, event start), expose a `LocalDate` prop and a `LocalTime`
+prop, each with a default, and join them as `${date}T${time}` in the component.
+Never type either as `text`, and never use `LocalDateTime`. Neither carries a
+timezone, so read the moment in the visitor's local time. Add a timezone prop
+only when the user asks for an event tied to a place.
+
 ## Visibility Rules
 
 Do not add `showLabel`, `showIcon`, `hideOnMobile`, `displayMode`, or similar
