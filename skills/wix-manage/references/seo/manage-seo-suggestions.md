@@ -280,7 +280,9 @@ such as a blog post, store product, or booking service. When the user asks to
 optimize one of those, do not set its focus keyword and do not trigger a job:
 both would fail. Lead with what you can do for it: offer title and description
 suggestions (`pageType` `BLOG_POST`, `PRODUCT_PAGE`, or `SERVICE_BOOKING_PAGE`)
-and alt text for its images. These are offers: apply no tag and do not edit
+and alt text for its images. The reply offers all three, alt text included
+when the item has images, even when you already generated title and
+description options: a reply with no alt-text offer is incomplete. These are offers: apply no tag and do not edit
 the item's own text until the user picks one. Then add one short, friendly
 line saying that the full rewrite of headings and body text is available for
 the site's pages, and offer to run it on one of them. Do not mention errors or
@@ -293,32 +295,58 @@ things, checked in this order:
 1. **A Wix-rendered site.** Headless projects fail with `FAILED_PRECONDITION`,
    code `SITE_NOT_SUPPORTED`. Stop and tell the user: nothing else in this
    section can work on that site.
-2. **A focus keyword on the page**, site pages only: never set one on a blog
-   post, store product, or booking service (`focusKeywords` entry with
-   `isMain: true` from List Item SEO Tags). Without one the trigger fails with
-   `FAILED_PRECONDITION`, code `FOCUS_KEYWORD_NOT_SET`. If the user named the
-   keyword they want the page to rank for, set it, then trigger; if they did
-   not, ask for it. The focus keyword is the input the job needs, not one of the
-   suggested changes: a user who says "optimize my page for X but don't apply
-   anything yet" still expects X to be set as the focus keyword, and only the
-   returned before/after texts to be held back. Setting it is a write to the
-   page's SEO settings:
+2. **A focus keyword on the page** (`focusKeywords` entry with `isMain: true`
+   from List Item SEO Tags). Without one the trigger fails with
+   `FAILED_PRECONDITION`, code `FOCUS_KEYWORD_NOT_SET`. For page optimization,
+   set one only on a site page, never on a blog post, store product, or
+   booking service. List Item SEO Tags already returned the page's current
+   `focusKeywords`, so no extra read is needed. Before any write or trigger,
+   compare the page's current main keyword with the keyword the user named
+   (ignoring case and surrounding spaces):
+
+   - **A different main keyword is already set** and the user did not ask to
+     replace it ("replace", "change", "switch", or "update" the focus
+     keyword): **stop here. Write nothing and trigger nothing.** "Optimize my
+     page for X" is not a request to replace the existing keyword. Ask once,
+     naming both terms: "This page already has the focus keyword 'ceramic
+     shop'. Should I replace it with 'handmade ceramic mugs' and optimize the
+     page for it?" With no answer available, also when told to work
+     autonomously, finish with "No SEO settings changed." and that question.
+     End the reply with the question itself: saying the page already has a
+     keyword, without asking whether to replace it, is incomplete. On a yes, write the array as below, with the requested term as main, the
+     replaced entry left out, and the other entries kept.
+   - **The same term is the main keyword:** write nothing; go on to the trigger.
+   - **No main keyword is set:** if the user named the keyword they want the
+     page to rank for, set it, then trigger; if they did not, ask for it.
+     The focus keyword is the input the job needs, not one of the suggested
+     changes: a user who says "optimize my page for X but don't apply
+     anything yet" still expects X to be set as the focus keyword, and only
+     the returned before/after texts to be held back.
+
+   Setting it is a write to the page's SEO settings. The write replaces the
+   whole `focusKeywords` array, so build it as in
+   [Set an item's focus keyword](manage-seo-tags.md#set-an-items-focus-keyword).
+   For example, the user asks to optimize the page for "handmade ceramic mugs"
+   and the List shows no main keyword:
+
+   ```json
+   "focusKeywords": [ { "term": "pottery classes", "isMain": false } ]
+   ```
+
+   Write the requested term as main and keep the other entry after it:
 
    ```
    PATCH https://www.wixapis.com/promote/seo/v1/item-seo-tags/STATIC_PAGE/{pageId}
    ```
 
    ```json
-   { "itemSeoTags": { "focusKeywords": [ { "term": "handmade ceramic mugs", "isMain": true } ] }, "fieldMask": "focusKeywords" }
+   { "itemSeoTags": { "focusKeywords": [ { "term": "handmade ceramic mugs", "isMain": true }, { "term": "pottery classes", "isMain": false } ] }, "fieldMask": "focusKeywords" }
    ```
 
    The field mask limits the write to `focusKeywords`, so the page's tags are
-   untouched and no read is needed before this write: List Item SEO Tags already
-   returned the page's current `focusKeywords`, and the SEO Tags API's
-   read-before-write rule exists for the `tags` array, which this call does not
-   send. The response echoes the page with its new `focusKeywords`.
+   untouched. The response echoes the page with its new `focusKeywords`.
 
-Then start one job. Use
+Then, unless step 2 ended with a question, start one job. Use
 [Trigger Home Page Optimization](https://dev.wix.com/docs/api-reference/business-management/seo/page-optimization-v1/trigger-home-page-optimization)
 for the homepage (its text represents the whole site, so it gets its own
 guidance) and
