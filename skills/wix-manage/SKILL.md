@@ -548,6 +548,9 @@ Collects a client's project content with Studio workspace Content Collector inta
 ### [Collect Client Feedback on a Site](references/studio-workspace/collect-client-feedback.md)
 Runs a client review round on a Wix site with Studio workspace Feedback — opens a feedback session and gets the link reviewers comment through, finds a site's existing review links, reads the comments reviewers pinned to the site and who left them, triages them as new, open or resolved, and replies to them. Use when an agency or partner wants a client to review a site, wants to know what the client said, or is working through the client's comments.
 
+### [Manage a Wix Partner Profile](references/studio-workspace/manage-a-wix-partner-profile.md)
+For a user who asks to see, create, update or delete their Wix Partner profile, asks for their partner profile link or page, asks whether their profile changes passed verification, or asks about another partner's public profile, in any language: works with the agency or freelancer profile shown in the Partner Directory, the Wix Marketplace and the Templates Marketplace through the Partner Profile API, and reads any partner's published profile by ID or slug.
+
 ### [Manage Custom Site Templates](references/studio-workspace/manage-custom-site-templates.md)
 For a user who wants to create a new site from one of their own templates, save one of their sites as a reusable template, or see, rename, publish, delete, share or sell the custom templates they made, in any language ("create a site from my template", "save this site as a template", "where is the template I saved?", "how do I sell my template?"): works with a Wix Studio partner's own custom templates through the Templates API, lists them with how many client sites came from each, and explains how to edit, preview, duplicate or download one. Not for a plain "templates" or "show me templates" request, or for choosing a template from Wix's gallery.
 
