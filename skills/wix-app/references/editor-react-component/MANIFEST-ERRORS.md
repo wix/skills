@@ -28,6 +28,10 @@ The build can also print non-fatal warnings such as
 `.item is missing from initial render (<file>)`.
 Read every warning and fix it; this is mandatory, with one exception below.
 
+- **`Root element is missing a class selector`** means the root has no plain
+  class and is invalid. Fix this warning: add
+  `'<component-name>'` beside the CSS Module class and incoming `className`
+  on the root JSX, then rebuild and regenerate. Never edit `*.generated.ts`.
 - **A `.tsx` file in parentheses**, or **a part's own class** (`.errorMessage`,
   `.item`) in a `.css` file, means the part is not mounted in the extraction
   render. Keep it mounted and hide it with `hidden` or CSS per `PARTS.md`,
