@@ -551,6 +551,9 @@ Runs a client review round on a Wix site with Studio workspace Feedback — open
 ### [Manage Custom Site Templates](references/studio-workspace/manage-custom-site-templates.md)
 For a user who wants to create a new site from one of their own templates, save one of their sites as a reusable template, or see, rename, publish, delete, share or sell the custom templates they made, in any language ("create a site from my template", "save this site as a template", "where is the template I saved?", "how do I sell my template?"): works with a Wix Studio partner's own custom templates through the Templates API, lists them with how many client sites came from each, and explains how to edit, preview, duplicate or download one. Not for a plain "templates" or "show me templates" request, or for choosing a template from Wix's gallery.
 
+### [Track Partner Earnings](references/studio-workspace/track-partner-earnings.md)
+Reports a Wix Studio partner's own revenue-share earnings, in USD, through the read-only Earnings APIs — what they earned in a month or period, how it splits across premium plans, client payment volume (GPV), marketplace template sales, app market and Symphony, what Wix has invoiced and paid, and whether Wix's latest payment to them went through. Use when an agency or partner asks how much they earned or made in revenue share, wants the figures their Wix Studio earnings dashboard shows, asks whether Wix has paid them or why a payment failed, or which client sites or plans their revenue share came from. Not for Partner Program level or points, or for a site's own sales and payouts.
+
 ---
 
 ## Stores
