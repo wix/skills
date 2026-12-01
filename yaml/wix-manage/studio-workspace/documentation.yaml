@@ -10,3 +10,7 @@ apiDoc:
       title: Collect Client Feedback on a Site
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace/feedback
       tags: [studio-workspace]
+    - file: ../../../skills/wix-manage/references/studio-workspace/manage-custom-site-templates.md
+      title: Manage Custom Site Templates
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace
+      tags: [studio-workspace]
