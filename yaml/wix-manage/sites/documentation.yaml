@@ -42,3 +42,7 @@ apiDoc:
       title: Send Feedback to Wix
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/sites
       tags: [sites]
+    - file: ../../../skills/wix-manage/references/sites/rename-site.md
+      title: Rename a Site
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/sites
+      tags: [sites]

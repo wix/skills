@@ -31,7 +31,7 @@ Not for:
 * Browsing or using Wix's public template gallery (templates made by Wix, not by the partner) — those are not manageable through this API.
 * Generic or ambiguous requests to see, find or pick templates (e.g. "show templates", "show me templates", "I need a template for my site") with no mention of the partner's own, custom, saved or reusable templates. These are about Wix's template gallery, not this recipe. If the request is like that, don't assume custom templates — ask whether they mean their own custom templates or Wix's templates before calling any API.
 * Themes, color palettes, or style presets — separate product, not templates.
-* Site duplication that doesn't involve saving a reusable template (e.g. "copy my site") — use the Rename, Duplicate, Publish or Delete a Site recipe instead unless the partner explicitly wants a reusable template.
+* Site duplication that doesn't involve saving a reusable template (e.g. "copy my site") — use the Duplicate, Publish or Delete a Site recipe instead unless the partner explicitly wants a reusable template.
 
 ## Who uses this
 

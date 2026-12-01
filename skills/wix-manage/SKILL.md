@@ -514,6 +514,9 @@ List, count, and find the sites in a Wix account. Covers the namespace filter fo
 ### [Read Account or Site Context](references/sites/read-site-context.md)
 Probe a Wix site or account for full context in one call — installed apps by display name, locale, currency, timezone, and status. Account token + siteId targets one site; account token alone returns up to 10; site-scoped token alone returns the site it is scoped to.
 
+### [Rename a Site](references/sites/rename-site.md)
+Renames a Wix site, the name shown in My Sites, the dashboard, and the browser tab and link previews of the live site. Covers the rename call, how the live site picks up the new name on headless and editor sites, and the business name and site URL as separate settings. Use when the user wants to change a site's name.
+
 ### [Send Feedback to Wix](references/sites/send-feedback-to-wix.md)
 Relay the user's feedback about building with Wix — the APIs, docs, recipes, Wix MCP and tooling — to Wix, attributed to the authenticated user. Covers when to offer it, how to compose a message Wix can act on, and the call that sends it. Use when the user asks to report something to Wix, is frustrated with a Wix API or flow, or a recipe's flow fell short. Not a support channel, and not for the user's own site content.
 
