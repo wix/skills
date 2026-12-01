@@ -64,7 +64,9 @@ tied to a dynamic collection.
 An editable inner element is a named part:
 
 - Root receives top-level `id`, `className`, `direction`, `a11y` — no
-  `elementProps` entry.
+  `elementProps` entry — and its plain `'<component-name>'` class:
+  `clsx('plan-card', styles.root, className)`. The root element must always
+  have a plain class selector.
 - Every named inner part has an `elementProps` entry (`className` at minimum); structural/decorative non-parts use only a CSS Module class.
 
 On a raw HTML element, spread the entry and explicitly merge its injected
