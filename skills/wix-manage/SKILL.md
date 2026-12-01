@@ -554,6 +554,9 @@ For a user who wants to create a new site from one of their own templates, save 
 ### [Track Partner Earnings](references/studio-workspace/track-partner-earnings.md)
 Reports a Wix Studio partner's own revenue-share earnings, in USD, through the read-only Earnings APIs — what they earned in a month or period, how it splits across premium plans, client payment volume (GPV), marketplace template sales, app market and Symphony, what Wix has invoiced and paid, and whether Wix's latest payment to them went through. Use when an agency or partner asks how much they earned or made in revenue share, wants the figures their Wix Studio earnings dashboard shows, asks whether Wix has paid them or why a payment failed, or which client sites or plans their revenue share came from. Not for Partner Program level or points, or for a site's own sales and payouts.
 
+### [Track a Client's Site Status](references/studio-workspace/track-client-site-status.md)
+Reports where one client's Wix site stands after launch, for the agency or partner that built it — whether it's published and when it was last updated, whether it has a Premium plan, whether a custom domain is connected, and whether the client has access — as a short read-only status summary with what's set up, what's missing and one suggested next step. Use when a partner asks how a client's site is doing, whether it's live, whether it has a Premium plan, or whether anything is missing on it. Not for traffic, visitors or sales (use Query Site Analytics).
+
 ---
 
 ## Stores
