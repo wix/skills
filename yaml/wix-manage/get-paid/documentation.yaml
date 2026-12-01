@@ -18,3 +18,7 @@ apiDoc:
       title: Get Paid Dashboard Navigation
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/get-paid
       tags: [get-paid]
+    - file: ../../../skills/wix-manage/references/get-paid/understand-why-a-payment-was-declined.md
+      title: Understand Why a Payment Was Declined
+      docsEntry: https://dev.wix.com/docs/api-reference/business-management/get-paid
+      tags: [get-paid]
