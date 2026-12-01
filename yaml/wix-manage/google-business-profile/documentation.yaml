@@ -10,3 +10,7 @@ apiDoc:
       title: Manage Google Business Profile Locations for a Wix Site
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/google-business-profile
       tags: [seo]
+    - file: ../../../skills/wix-manage/references/google-business-profile/google-business-profile-reviews-and-photos.md
+      title: Reply to Google Reviews and Add Photos to a Google Business Profile
+      docsEntry: https://dev.wix.com/docs/api-reference/business-management/google-business-profile
+      tags: [seo]

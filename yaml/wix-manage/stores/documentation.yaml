@@ -34,6 +34,10 @@ apiDoc:
       title: Update Product Stock and Pre-Order (Catalog V3)
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
       tags: [stores]
+    - file: ../../../skills/wix-manage/references/stores/meta-catalog-sales-plan.md
+      title: Meta Catalog Sales Plan
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
+      tags: [stores]
     - file: ../../../skills/wix-manage/references/stores/stores-dashboard-navigation.md
       title: Stores Dashboard Navigation
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores

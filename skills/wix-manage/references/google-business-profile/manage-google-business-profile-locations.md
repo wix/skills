@@ -174,8 +174,9 @@ wait, verify, comply, or resolve the conflict.
   search for an alternate API or method. Deleting locations requires the
   site's `GBP_ADMIN` role.
 
-The same API also covers reviews and replies, photos and bulk media uploads,
-attributes, verification, performance insights, and location admins — load the
+Replying to reviews and adding photos are in
+[Reply to Google Reviews and Add Photos](google-business-profile-reviews-and-photos.md).
+The same API also covers bulk media uploads, attributes, verification, performance insights, and location admins — load the
 specific public method reference needed before constructing a request so field
 names, filters, permissions, and errors come from the live contract. Once a
 connection state or typed error selects a branch above, do not search or browse
