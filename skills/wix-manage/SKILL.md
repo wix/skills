@@ -89,6 +89,9 @@ Creates and publishes blog posts using Blog Posts API. Covers resolving the requ
 
 ## Bookings
 
+### [Google Bookings Plan](references/bookings/google-bookings-plan.md)
+Helps a Wix bookings business get booked from Google once clients can book it from its Google listing: a short note on why Google suits the business, then a plan the owner picks from, covering replies to Google reviews, a review-request email after each session, photos of the owner's work on the Google Business Profile and a local ad with Google Ads with Wix. Use when the owner says clients can book them from Google, or asks how to get more bookings from Google or Maps. Doesn't connect the booking channel or check whether it's connected.
+
 ### [Booking Service Policy Setup](references/bookings/booking-service-policy-setup.md)
 Sets up booking policies, cancellation rules, and waitlist configuration using the Booking Policies API — query for the (default) bookingPolicy entity, then PATCH it with its revision. Covers cancellationPolicy, reschedulePolicy, booking-notice limits, waitlistPolicy, and participants limits — e.g. "customers can cancel up to 24 hours before".
 
@@ -385,6 +388,9 @@ Connect the authenticated Wix site to a Google Business Profile account, check w
 ### [Manage Google Business Profile Locations for a Wix Site](references/google-business-profile/manage-google-business-profile-locations.md)
 Import Google Business Profile locations into the authenticated Wix site, list and query them with or without live Google data, update Wix-side and Google-side details through the correct method for each, create a new Google listing, check whether a profile is actually live on Google, and remove a location from Wix or delete its Google listing. Checks the site's Google connection first and reports a missing one as a setup step, warns before destructive or Google-visible writes, and respects Google's shared rate budget.
 
+### [Reply to Google Reviews and Add Photos to a Google Business Profile](references/google-business-profile/google-business-profile-reviews-and-photos.md)
+Read a Wix site's Google reviews and rating, write replies for the owner to approve, post, change or remove a reply, and add the owner's own photos to the Google Business Profile without duplicates. Checks the site's Google connection first, asks before anything shows on Google, and paces writes to Google's per-profile limit. Use for "reply to my Google reviews" or "add photos to my Google profile" on any Wix business. When a bookings business says clients book it from Google, use the Google Bookings Plan instead, which runs these steps with its own reply rules.
+
 ---
 
 ## Groups
@@ -569,6 +575,9 @@ Changes the stock and pre-order settings of existing Catalog V3 product variants
 
 ### [Update Product with Options (Catalog V3)](references/stores/update-product-with-options.md)
 Start here for existing Catalog V3 product updates, including digital products that fail at add-to-cart with ITEM_NOT_FOUND_IN_CATALOG. Includes name lookup, Get Product, and PATCH in one flow, plus importing a supplied PDF and attaching it to the existing variant. Covers options, variant prices and SKUs, variant shipping weight in the site's weight unit, product visibility (hide/unhide through `visible`, never delete), description edits that preserve Rich Content, and revision-based updates. Read another recipe only for a field or operation this flow does not cover.
+
+### [Meta Catalog Sales Plan](references/stores/meta-catalog-sales-plan.md)
+Helps a Wix store sell on Instagram and Facebook after it connects to Meta through the Meta Catalog sales channel: a short note on why those channels suit the business, then a plan the owner picks from, covering product readiness for Meta's catalog, social posts, a discount email, cart reminders and a sales ad. Use when the owner says their store is connected to Instagram or Facebook, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
 
 ### [Stores Dashboard Navigation](references/stores/stores-dashboard-navigation.md)
 "Builds direct links to Wix Stores and eCommerce dashboard pages on manage.wix.com — products list, edit a specific product, categories, inventory, orders list, a specific order, abandoned checkouts, gift cards, shipping and tax settings. Pairs each main Stores/eCommerce entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."

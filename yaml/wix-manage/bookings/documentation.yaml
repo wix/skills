@@ -8,6 +8,10 @@ apiDoc:
       title: End-to-End Booking Flow
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
       tags: [bookings]
+    - file: ../../../skills/wix-manage/references/bookings/google-bookings-plan.md
+      title: Google Bookings Plan
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
+      tags: [bookings]
     - file: ../../../skills/wix-manage/references/bookings/create-and-update-booking-services.md
       title: Create and Update Booking Services
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
