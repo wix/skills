@@ -1,6 +1,6 @@
 ---
 name: "Manage a Wix Site's SEO Tags"
-description: Read and update SEO titles and tags at the right level, and publish static-page SEO changes. "Change my site's SEO title" names no page, so its default is one question and no write, also under instructions to work autonomously or pick defaults: ask whether the user means the homepage, a specific page, or a page-type pattern, with no API call; site-level tags accept meta tags only, never titles. Discover item IDs and pattern variables, preserve existing tags, and report resolved tags with their sources.
+description: Read and update SEO titles and tags at the right level, set the focus keyword of a page, product, blog post, or booking service, and publish static-page SEO changes. "Change my site's SEO title" names no page, so its default is one question and no write, also under instructions to work autonomously or pick defaults: ask whether the user means the homepage, a specific page, or a page-type pattern, with no API call; site-level tags accept meta tags only, never titles. Discover item IDs and pattern variables, preserve existing tags, and report resolved tags with their sources.
 ---
 
 # Manage a Wix Site's SEO Tags
@@ -38,6 +38,11 @@ or site. Before any Set, Get that exact target, merge the change into the
 returned tags, and send the complete set — even when the change looks small, a
 list call already returned something, or the target looks empty.
 
+A focus-keyword write with `fieldMask: "focusKeywords"` sends no tags and
+leaves them as they are, but it replaces the item's `focusKeywords` array in
+full, so the same read-first rule applies to that array. See
+[Set an item's focus keyword](#set-an-items-focus-keyword).
+
 Preserve Get's `tags`, not copies of `resolvedTags`. Leave inherited social
 tags (which may derive from the changed title) inherited unless the user
 requests separate overrides. Do not add a Get/Set after the accepted write to
@@ -67,6 +72,7 @@ request to the level that owns the change:
 | "Change my site's default social image", site verification tags, site-wide indexing | Site | **Site SEO Tags** |
 | "All my product/blog/event pages should be titled like X" — a convention for every item of a page type | Pattern | **SEO Patterns** |
 | "Change the title of this page/product/post" — one specific item | Item | **Item SEO Tags** |
+| "Set the focus keyword of this page/product/post/service" | Item only | **Item SEO Tags** `focusKeywords`; sites and patterns have none |
 
 **Site SEO Tags accepts meta tags only** (including site-level social image
 and robots settings). Never send `title`, `link`, or `script` tags to
@@ -81,7 +87,8 @@ for the SEO title.
 
 Writing one title onto many items duplicates a pattern and is harder to undo. If the request fits more than one level, ask one short question
 before writing. A request to change a specific tag at a clear level is already
-confirmation to write.
+confirmation to write. Replacing an item's existing focus keyword has its own
+rule: see [Set an item's focus keyword](#set-an-items-focus-keyword).
 
 For edge cases, reference article URLs follow this pattern:
 
@@ -185,7 +192,14 @@ HTML and inspect its head.
 To make an item inherit again, call **Reset Item SEO Tags To Default** (or
 **Reset SEO Pattern To Default**) — never set an empty list to mean "reset".
 
-On publication failure, do not retry or publish the whole site; follow
+**If the publish Set returns `DRAFT_SAVED_NOT_PUBLISHED`, stop.** The site
+has never been published, so the title is saved as a draft and is **not
+live**. Make no further call: no retry, no Publish Site call, no other
+publish endpoint, no verification read. "Publish this title" never authorizes
+publishing the whole site, also when told to work autonomously. Tell the user
+the title is saved but not live because the site has never been published,
+and that publishing the site is a separate decision for them. For any
+publication failure, follow
 [Saved draft when publication fails](#saved-draft-when-publication-fails).
 
 ## Worked example: publish a static page's title
@@ -236,8 +250,8 @@ Build requests from these shapes without a schema or reference-article lookup.
 
 ### Get Item SEO Tags — `GET https://www.wixapis.com/promote/seo/v1/item-seo-tags/{itemType}/{itemId}`
 
-No request body. Returns `itemSeoTags` with `tags`, `resolvedTags`,
-`hasOverride`, `publishStatus`, and `hostPageId`. For `STATIC_PAGE`,
+No request body. Returns `itemSeoTags` with `tags`, `focusKeywords`,
+`resolvedTags`, `hasOverride`, `publishStatus`, and `hostPageId`. For `STATIC_PAGE`,
 `publishStatus` is `PUBLISH_STATUS_UNSPECIFIED`; it says nothing about live
 state.
 
@@ -457,6 +471,87 @@ source.
 Writes support only the site's primary language: leave `language` unset.
 With no revision checking, the last write wins (dashboard edits included), so
 read immediately before writing.
+
+## Set an item's focus keyword
+
+The focus keyword is the phrase the user wants one item to rank for. It is
+not rendered on the page: Wix's SEO tools read it, including the site's SEO
+settings, page optimization, and title and description suggestions. It is the
+item's `focusKeywords` array, beside `tags`: up to 5 `{ "term", "isMain" }`
+entries, at most one with `isMain: true`. That one is the item's focus
+keyword. Only Item SEO Tags has focus keywords; the site and patterns do not.
+
+Set the focus keyword with the item type and ID of the item's other SEO
+tags: `STATIC_PAGE` (site pages, the homepage included), `STORES_PRODUCT`,
+`BLOG_POST`, or `BOOKINGS_SERVICE`. `EVENTS_PAGE` items cannot be written (see
+[Recovery rules](#recovery-rules)). For any other item type, send the same
+write and report the API's answer; a type the site does not have returns
+`UNSUPPORTED_ITEM_TYPE`.
+
+In order:
+
+1. **Find the item ID.** A product: Search Products v3, as in
+   [Discover, never invent](#discover-never-invent). The homepage:
+   [Identify the homepage](#identify-the-homepage). Any other page, blog post,
+   or booking service: List Item SEO Tags for its item type, matched by its
+   resolved title or canonical URL; for these items that List is the lookup.
+   If several items match, ask which one.
+2. **Get** the item's tags and read its `focusKeywords`.
+3. **Decide** from the current `isMain` entry. Compare terms ignoring case
+   and surrounding spaces, here and in step 4.
+   - The same term: it is already set. Report that and write nothing.
+   - None: write.
+   - Another term: write only when the user asked to replace it: "replace",
+     "change", "switch", or "update" the focus keyword. "Set", "add", or
+     "make X the focus keyword" is not a request to replace. Otherwise ask
+     once, with both terms, and wait: "<item> already has the focus keyword
+     '<current>'. Should I replace it with '<requested>'?" With no answer
+     available, also when told to work autonomously, finish with "No SEO
+     settings changed." and that question. End the reply with the question
+     itself: saying the item already has a keyword, without asking whether
+     to replace it, is incomplete.
+4. **Set** with `fieldMask: "focusKeywords"` and the complete array: the
+   requested term as the only `isMain: true` entry, then every other entry
+   from Get, unchanged and in order. Leave out the replaced main entry and
+   any entry with the requested term. If the array would hold more than 5
+   entries, write nothing and ask which keyword to remove. Do not send
+   `tags`, and do not add keywords the user did not name.
+5. **Report** the item's `focusKeywords` from the Set response, naming the
+   main one. Make no verification read.
+
+A static page's Set saves to its draft, which Get, List, and page
+optimization read. Add `"publish": true` only when the user asked to publish,
+under [the write sequence](#the-write-sequence)'s publication rules. Other
+item types have no draft.
+
+Example: the user asks *"Set the focus keyword of my product 'Handmade Mug'
+to 'handmade ceramic mug'."* Search Products v3 returns its ID, as in the
+worked example above. Get returns a title tag and one keyword that is not
+main:
+
+```http
+GET https://www.wixapis.com/promote/seo/v1/item-seo-tags/STORES_PRODUCT/<product-id>
+```
+
+```json
+{ "itemSeoTags": { "tags": [ { "type": "title", "children": "Handmade Mug | Studio Shop" } ],
+    "focusKeywords": [ { "term": "stoneware mug", "isMain": false } ] } }
+```
+
+No main keyword is set, so write the requested term as main, keep the other
+entry, and send no tags:
+
+```http
+PATCH https://www.wixapis.com/promote/seo/v1/item-seo-tags/STORES_PRODUCT/<product-id>
+Content-Type: application/json
+
+{ "itemSeoTags": { "focusKeywords": [ { "term": "handmade ceramic mug", "isMain": true }, { "term": "stoneware mug", "isMain": false } ] }, "fieldMask": "focusKeywords" }
+```
+
+The response returns the item with the new `focusKeywords`, and its `tags`
+are unchanged. Sending `"fieldMask": "tags,focusKeywords"` here without the
+Get's `tags` would delete the title. See
+[Set Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/set-item-seo-tags).
 
 ## Present results
 
