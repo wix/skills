@@ -14,3 +14,7 @@ apiDoc:
       title: Manage Custom Site Templates
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace
       tags: [studio-workspace]
+    - file: ../../../skills/wix-manage/references/studio-workspace/track-partner-earnings.md
+      title: Track Partner Earnings
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace/earnings
+      tags: [studio-workspace]
