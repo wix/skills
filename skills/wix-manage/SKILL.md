@@ -342,6 +342,9 @@ Creates payment links for unpaid bookings using Payment Links API. Links booking
 ### [Get Paid Dashboard Navigation](references/get-paid/get-paid-dashboard-navigation.md)
 "Builds direct links to Wix payments and invoicing dashboard pages on manage.wix.com — payment links, invoices (list, create, settings), recurring invoices, and the accept-payments settings page. Pairs each main get-paid entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
+### [Understand Why a Payment Was Declined](references/get-paid/understand-why-a-payment-was-declined.md)
+Reference for reading a site's declined customer payments and their decline reasons through the public Cashier Transactions List and Reason Codes. Covers finding the declined payment by date, amount, customer name or email, order number or payment ID, naming the payment provider, telling Wix Payments from other providers, mapping the decline reason code to plain language with the next step for the merchant or customer, and the provider dashboard link. Read-only: a declined payment can't be retried, refunded or changed from here, and the recipe says what the merchant or customer can do instead.
+
 ---
 
 ## Google Ads
