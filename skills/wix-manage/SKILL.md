@@ -1,6 +1,6 @@
 ---
 name: wix-manage
-description: "REST recipes to configure and manage a Wix site's business solutions — stores, bookings, donations, payments, CMS, and more — and to publish HTML, CSS and JavaScript files as a live Wix site, with or without a Wix account. Open the matching recipe for the exact endpoint, method, and payload before calling — never guess a Wix API, never write Wix dashboard URL from memory. Routes to: automations, stores, bookings, donations, get-paid, CMS, contacts, forms, media, multilingual, app-installation, custom-apps, pricing-plans, restaurants, ricos rich-content, sites, studio-workspace, blog, calendar, domains, events, site-properties, ecommerce, marketing, online-programs, google-ads, google-business-profile, analytics, accessibility, seo, dashboard-navigation."
+description: "REST recipes to configure and manage a Wix site's business solutions — stores, bookings, donations, payments, CMS, and more — and to publish HTML, CSS and JavaScript files as a live Wix site, with or without a Wix account. Open the matching recipe for the exact endpoint, method, and payload before calling — never guess a Wix API, never write Wix dashboard URL from memory. Routes to: automations, stores, bookings, donations, get-paid, CMS, contacts, forms, media, multilingual, app-installation, custom-apps, pricing-plans, restaurants, ricos rich-content, sites, studio-workspace, blog, calendar, domains, events, site-properties, ecommerce, marketing, online-programs, premium, google-ads, google-business-profile, analytics, accessibility, seo, dashboard-navigation."
 compatibility: Requires Wix REST API access (API key or OAuth).
 ---
 
@@ -440,6 +440,13 @@ Generates an image from a text prompt with the Wix AI APIs (Runware). Returns a 
 
 ### [Manage Online Program Categories](references/online-programs/manage-program-categories.md)
 Lists, creates and renames the categories of a Wix site's Online Programs, shows which programs a category holds, and adds a program to a category, removes it, or moves it from one category to another. Use when the user wants to see, create or rename a program category, or change which categories a program is in.
+
+---
+
+## Premium
+
+### [Find Premium Billing Issues and Unassigned Subscriptions](references/premium/find-premium-billing-issues-and-unassigned-subscriptions.md)
+For a user who reports a payment problem, failed payment, declined charge, billing problem or suspended billing on their Wix plans, domains or other subscriptions, in any language, or asks whether they have billing issues; or who asks about unassigned, floating or not-connected subscriptions, or paid plans that aren't connected to a site: checks the signed-in account's active Premium subscriptions for a failed or declined charge, a payment retry pending, or a payment that must be made manually, and lists the subscriptions that aren't connected to any site (shown with "—" in the Site/Role column of Premium Subscriptions), with each one's plan, site, status, renewal, last and next payment and payment method.
 
 ---
 

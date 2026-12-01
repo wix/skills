@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Premium Management Recipes
+
+  docs:
+    - file: ../../../skills/wix-manage/references/premium/find-premium-billing-issues-and-unassigned-subscriptions.md
+      title: Find Premium Billing Issues and Unassigned Subscriptions
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/premium
+      tags: [premium]
