@@ -23,6 +23,7 @@ https://manage.wix.com/dashboard/{metaSiteId}/analytics/{route}
 | Behavior overview | `analytics/overviews/behavior` | On-site behavior |
 | Sales overview | `analytics/overviews/sales` | Revenue and orders |
 | Marketing overview | `analytics/overviews/marketing` | Campaign and channel performance |
+| Site Speed | `analytics/performance/site-speed` | Real-visitor Core Web Vitals and loading speed, by device — data from [Analyze Site Speed and Core Web Vitals](analyze-site-speed.md) |
 | Performance insights | `analytics/performance/insights` | Automated insights |
 | Benchmarks | `analytics/performance/benchmarks` | Compare against similar sites |
 

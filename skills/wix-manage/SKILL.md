@@ -69,6 +69,9 @@ Run a Wix accessibility scan for a full site, one page, or every page in any sup
 ### [Query Site Analytics](references/analytics/query-site-analytics.md)
 Retrieve a Wix site's analytics through the Semantic Model API. Covers listing semantic models, inspecting a model's schema (measures, dimensions, parameters), and querying model data with a required time interval, filters, sorting, paging, and human-readable formatting.
 
+### [Analyze Site Speed and Core Web Vitals](references/analytics/analyze-site-speed.md)
+Report how fast a Wix site is for its real visitors — the Core Web Vitals (LCP, INP, CLS) and FCP, per device, with ratings, the slowest pages and days, and a link to the Site Speed dashboard — from the site's own analytics, for Wix sites and Wix Headless sites alike.
+
 ### [Analytics Dashboard Navigation](references/analytics/analytics-dashboard-navigation.md)
 "Builds direct links to Wix Analytics dashboard pages on manage.wix.com — highlights, reports, per-domain overviews (traffic, behavior, sales, marketing), and performance insights/benchmarks. Pairs analytics data with its read API so you can answer a question via API and hand back a 'see it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
