@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Multilingual Management Recipes
+
+  docs:
+    - file: ../../../skills/wix-manage/references/multilingual/translate-a-whole-site.md
+      title: Translate a Whole Site with Wix Multilingual
+      docsEntry: https://dev.wix.com/docs/api-reference/business-management/multilingual
+      tags: [multilingual]
