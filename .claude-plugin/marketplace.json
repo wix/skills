@@ -10,7 +10,7 @@
     {
       "name": "wix",
       "source": "./",
-      "description": "Build your entire site and buy a domain right from the chat. Just ask Wix for the website you want, including all the functionality you need, and get a complete, business-ready site generated for you in minutes. You can also connect the perfect custom domain to your site and manage everything seamlessly in one place. If you like, you can edit your site with your AI agent or inside the Wix Harmony editor using tons more AI tools and smooth drag and drop.\n\nFor developers: build and deploy Wix apps with the Wix CLI, including dashboard extensions, backend APIs, site widgets, service plugins and data collections. Build headless sites with Wix Headless, fully hosted on Wix or self-hosted in any framework, powered by Wix backend services for eCommerce, bookings, CMS, events and members. Manage your store, bookings, contacts and site settings programmatically."
+      "description": "Create a professional website from a prompt, or bring a site you built with code or another AI tool and publish it with reliable hosting and your own domain. Then run your business from the same place: sell products and take payments, schedule appointments, manage events, keep track of your customers, and update your content and forms, all just by asking the chat. From a landing page to a full online business, Wix gets you online in minutes and helps you grow."
     }
   ]
 }

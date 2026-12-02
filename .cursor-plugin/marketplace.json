@@ -10,7 +10,7 @@
     {
       "name": "wix",
       "source": "./",
-      "description": "Build, manage, and deploy Wix sites and apps. Includes CLI development skills and Wix MCP server for site management, eCommerce, CMS, dashboard extensions, and more."
+      "description": "Create a professional website from a prompt, or bring a site you built with code or another AI tool and publish it with reliable hosting and your own domain. Then run your business from the same place: sell products and take payments, schedule appointments, manage events, keep track of your customers, and update your content and forms, all just by asking the chat. From a landing page to a full online business, Wix gets you online in minutes and helps you grow."
     }
   ]
 }
