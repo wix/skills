@@ -10,6 +10,10 @@ apiDoc:
       title: Generate a Marketing Plan and Schedule Its Posts
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/marketing
       tags: [marketing]
+    - file: ../../../skills/wix-manage/references/marketing/add-tracking-codes-and-third-party-scripts.md
+      title: Add Tracking Codes and Third-Party Scripts
+      docsEntry: https://dev.wix.com/docs/api-reference/business-management/marketing
+      tags: [marketing]
     - file: ../../../skills/wix-manage/references/marketing/marketing-dashboard-navigation.md
       title: Marketing Dashboard Navigation
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/marketing

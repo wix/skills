@@ -24,6 +24,10 @@ apiDoc:
       title: Booking Service Policy Setup
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
       tags: [bookings]
+    - file: ../../../skills/wix-manage/references/bookings/instagram-facebook-bookings-plan.md
+      title: Instagram and Facebook Bookings Plan
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
+      tags: [bookings]
     - file: ../../../skills/wix-manage/references/bookings/multi-resource-service-creation.md
       title: Multi-Resource Service Creation
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings

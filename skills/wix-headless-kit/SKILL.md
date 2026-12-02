@@ -334,6 +334,11 @@ only after an explicit yes, never automatically. Step 5 ends with the same self-
    A code change on an existing project is done when it is **released** (step 5) and the live
    URL shows it — not when a dev server or a local build shows it. A management change (a
    recipe against the site) needs no release; the frontend reads it live.
+   Code from an outside service that the user hands over for the whole site (a tracking pixel,
+   an analytics or Tag Manager ID, a chat widget, a verification meta tag) is a management change:
+   the `wix-manage` recipe `references/marketing/add-tracking-codes-and-third-party-scripts.md`
+   adds it to the site's Custom Code, where it runs on every page under the visitor's cookie
+   consent and the owner can turn it off. Written into the pages, it does neither.
    A site released through the upload tool keeps its source in its Code Store repository: a later
    change, in any session, downloads it (`guides/existing-site.md`), edits, builds and uploads with
    the downloaded revision as `expectedHeadRevisionId`. One site keeps one writer path: such a site

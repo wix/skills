@@ -110,6 +110,9 @@ Sets up booking policies, cancellation rules, and waitlist configuration using t
 ### [End-to-End Booking Flow](references/bookings/end-to-end-booking-flow.md)
 Books and settles appointments, classes and courses with the site owner's credentials — an operator managing bookings, or server-side code booking as the owner. Covers service discovery, availability with Time Slots V2, creating the booking, and settling it by direct confirmation or by taking payment through eCommerce checkout. A visitor booking for themselves needs a visitor token instead; this recipe links that path.
 
+### [Instagram and Facebook Bookings Plan](references/bookings/instagram-facebook-bookings-plan.md)
+Helps a Wix bookings business get booked from Instagram and Facebook once clients can book it there: a short note on why those channels suit the business, then a plan the owner picks from, covering two weeks of posts that point people to book, a referral reward for clients who bring a friend, and a booking ad with Facebook & Instagram Ads with Wix. Use when the owner says clients can book them from Instagram or Facebook, or asks how to get more bookings there. Doesn't connect the booking channel or check whether it's connected.
+
 ### [External Calendar Integration](references/bookings/external-calendar-integration.md)
 OAuth-based integration with Google Calendar, Microsoft Outlook, and Apple Calendar. Covers authentication flows, sync configuration, and bidirectional event management.
 
@@ -417,6 +420,9 @@ Creates a Wix Groups group on a site step by step, suggesting a name and a descr
 ### [Review and Send Email Campaigns](references/marketing/review-and-send-email-campaigns.md)
 "Reads a Wix site's email marketing campaigns and reports on them: which campaigns were sent and when, drafts and scheduled campaigns, the subject and content of a campaign (for example whether one mentions a discount code, or its word count), delivery and engagement results, the contacts who received, opened or clicked a campaign, and the site's monthly email quota. Also sends or schedules an existing draft once the user confirms. Use when the user asks about their email campaigns or newsletters, how a campaign performed or who it reached, or wants an existing draft sent."
 
+### [Add Tracking Codes and Third-Party Scripts](references/marketing/add-tracking-codes-and-third-party-scripts.md)
+"Adds, lists, changes and turns off code from outside services on a Wix site: tracking pixels and tags (Meta Pixel, Google Analytics, Google Tag Manager, Google Ads, TikTok, Yandex Metrica), chat widgets, heatmaps, verification meta tags and other third-party snippets. Uses the site's Custom Code (Custom Embeds API) and marketing integrations (Marketing Tags API), so the code runs on every page, follows the visitor's cookie consent, and is listed in the site's dashboard where the owner can turn it off. Works on editor sites and Wix Headless sites. Use when the user pastes a script, pixel or tracking ID to add to their site, or asks which custom code or tracking a site has."
+
 ### [Marketing Dashboard Navigation](references/marketing/marketing-dashboard-navigation.md)
 "Builds direct links to Wix marketing dashboard pages on manage.wix.com — the social posts hub (drafts, scheduled and published posts across connected channels), post design templates, saved designs, and the email marketing pages (campaigns list, campaign templates, campaign analytics). Pairs each main marketing entity (social post item, connected social account, marketing-plan post, email campaign) with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
@@ -514,6 +520,8 @@ Authoritative recipe for hand-authoring valid Ricos rich-content JSON (the richC
 ---
 
 ## Sites
+
+- **Code from an outside service for the whole site** (a tracking pixel, analytics tag, chat widget or verification meta tag, on an uploaded or editor-built site) → use [Add Tracking Codes and Third-Party Scripts](references/marketing/add-tracking-codes-and-third-party-scripts.md), not the site's files.
 
 ### [Create Site from Template](references/sites/create-site-from-template.md)
 Creates new Wix sites from templates using account-level APIs. Covers template search, site creation, and publishing. Not for headless sites.

@@ -34,7 +34,8 @@ tool.
 | A blog, a store, bookings, events, a CMS, forms, members, payments, and the like: anything whose content lives in Wix | Wix's headless guide, `https://www.wix.com/headless/skill.md`, on the site this recipe creates ([Connect a backend](#connect-a-backend)). A static upload alone does not make them functional. |
 | Publish without a login, or change or claim a site published that way | [Publish a Site Without a Wix Account](publish-without-a-wix-account.md). |
 | Migrate a live site by URL or CSV/TSV | [Site Import](site-import.md), not this recipe. |
-| Add an embed to an editor-built site / upload media assets | Use the editor / [Upload Media to Wix](../media/upload-media-to-wix.md), respectively. |
+| A tracking pixel, analytics tag, chat widget or other outside-service script for the whole site | [Add Tracking Codes and Third-Party Scripts](../marketing/add-tracking-codes-and-third-party-scripts.md), not the uploaded files. |
+| Upload media assets | [Upload Media to Wix](../media/upload-media-to-wix.md). |
 
 A request to publish or edit authorizes that work; do not ask again. A request
 to inspect files authorizes no writes. Do not create from a template: that
