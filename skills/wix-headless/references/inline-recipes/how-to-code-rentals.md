@@ -144,6 +144,18 @@ A daily service whose `schedule.availabilityConstraints.durationRange.dayOptions
 
 Docs: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/about-wix-rentals-availability.md#overnight-availability> · <https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#book-an-overnight-rental>
 
+### Services limited to business working hours
+
+A service whose `schedule.availabilityConstraints.workingHours.mode` is `INTERSECT_BUSINESS_WORKING_HOURS` has no working hours of its own and uses the business working hours, intersected with its resources' working hours:
+
+- **Call the same availability endpoints and walk the slots the same way.** Wix applies the business hours; **never filter slots by opening hours yourself.**
+- **Don't hardcode the opening hours in page copy.** The owner can change them in the dashboard, so fixed text like "Mon–Fri, 10:00–18:00" goes stale. Say "during our opening hours", or read the hours from the business schedule.
+- **The whole rental must fit before closing:** a start time is offered only if the rental fits, and `listAvailabilityTimeSlotEndOptions` stops at the closing time. **It exists only on hourly services (`unitType: "HOUR"`); a daily service never has it.**
+- Existing bookings and blocked time still reduce availability.
+- **An empty slot list can mean the business has no schedule yet**, not that everything is booked. Don't treat it as a code failure.
+
+Docs: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/about-wix-rentals-availability.md#business-working-hours> · <https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#limit-rentals-to-business-working-hours>
+
 ---
 
 ## 4 · Price preview (duration-based)
