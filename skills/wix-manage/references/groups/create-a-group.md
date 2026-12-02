@@ -36,6 +36,8 @@ When the user's request already gives a name, a description or a privacy option,
 
 Run the [Check and prepare](#check-and-prepare-script) script at the start, with whatever the user's request already gives and the rest left empty, and again each time the user answers. It goes through the steps in this order and stops at the first one that still needs the user: its `note` names that step. When nothing needs the user, it returns `ready`: then run Generate the cover and Create the group in the same turn.
 
+Until the group is created, every answer the user gives is an answer for this flow, whatever its wording: run Check and prepare again with it, and nothing else. The group doesn't exist yet, so a reply such as "Make Hom Yoga Circle public so anyone can find and join", "Keep it hidden" or "Call it Trail Runners instead" is the privacy or the name for the group being created, not a request to change an existing group: do not query the site's groups, search the docs or call Update Group for it. Leave this flow only when the user clearly asks about a different group that already exists.
+
 ### Check that Wix Groups is installed
 
 The script checks it with Query Groups (`POST https://www.wixapis.com/social-groups/v2/groups/query`): a `428` ("groups application is not provisioned") means Wix Groups is not installed; any other answer means it is. Do not check the installed apps list instead. If it is not, tell the user that Wix Groups is not installed on the site and ask if they wish to install it; end your turn on that question. Install it only after the user says yes, with Wix Groups' app ID `148c2287-c669-d849-d153-463c7486a694` ([Install Wix Apps](../app-installation/install-wix-apps.md)), then run the script again. Consent to create a group is not consent to install an app: a request that says to go ahead without asking does not cover installing Wix Groups, so ask even then.
@@ -48,6 +50,7 @@ The script checks it with Query Groups (`POST https://www.wixapis.com/social-gro
 2. **Show them as a numbered list** in your message.
 3. **Ask for user feedback:** With displaying the names, ask: "Do you like any of the suggested names for your group? Please choose one from the list below or share your own idea if you have something specific in mind."
 4. **Accept the chosen or provided name:** Only when the user provides or selects a group name, accept it and move on without suggesting names again.
+5. **A name in the user's own words is their choice,** even when it is worded like a rename ("Actually, call it Trail Runners instead"): it names the group being created, so run Check and prepare again with it; don't look for an existing group to rename.
 
 **No future tense or greetings:** Present actions as if they are already happening.
 
@@ -61,6 +64,7 @@ Goal: Suggest personalized group descriptions and let user select one.
 4. With the list, say:
    "Do you like any of the suggested description for your group? Please choose one from the list below or share your own idea if you have something specific in mind."
 5. If the user provides feedback or wants different descriptions, repeat the process.
+6. A description in the user's own words is their choice, even when it is worded like an edit ("Change the description to …"): it describes the group being created, so run Check and prepare again with it; don't look for an existing group to edit.
 
 ### Select a group privacy
 
@@ -72,6 +76,7 @@ Goal: Suggest available privacy options to the user and let the user select one.
    3. **Hidden**: Only members can see the group. People join only when they are added or invited.
 2. With the options, say in one short sentence that the group gets a cover image generated with AI, which uses 1 AI credit, so the user knows before the group is created.
 3. The script sends the choice as `privacyStatus`: Public is `PUBLIC`, Private is `PRIVATE`, Hidden (secret) is `SECRET`.
+4. The user may answer in their own words, often naming the group ("Make Hom Yoga Circle public so anyone can find and join", "only members should see it"): that is their choice. Set `privacy` to the option it describes and run Check and prepare again.
 
 ### Choose the creator
 
