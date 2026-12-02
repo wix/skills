@@ -17,6 +17,20 @@ Never invent a site ID or ask the user to type one.
 All endpoints are under `https://www.wixapis.com`: Connection calls under
 `/gsc/connection/v1`, everything else under `/gsc/v1`.
 
+## A site is connected only after three steps
+
+| # | Step | Call | Done when |
+|---|---|---|---|
+| 1 | Authorize a Google account | Get Connect URL, the user signs in | Get Connection returns `VALID` |
+| 2 | Verify ownership | Verify Site | Readiness no longer reports `SITE_OWNER_NOT_VERIFIED` |
+| 3 | Add the property | Add Site | Get Site Readiness returns `READY` |
+
+All three are required, in this order. `VALID` alone means only that step 1 is
+done: Search Analytics, sitemaps and URL inspection still fail until steps 2
+and 3 run. Call the site "connected" only when Get Connection is `VALID`
+**and** Get Site Readiness is `READY`. Until then, say which steps are done and
+which is next.
+
 ## Start every task with two reads
 
 Both are side-effect free. Do them before describing the site's state.
@@ -37,42 +51,72 @@ GET https://www.wixapis.com/gsc/v1/site-readiness
 { "siteReadiness": { "status": "NOT_READY", "blockingReason": "SITE_OWNER_NOT_VERIFIED" } }
 ```
 
-Read them together:
+Read them together. `connection.status` says whether a Google account is linked.
+`siteReadiness` names the setup step that is still missing. Use the first row
+that matches:
 
-| `connection.status` | `siteReadiness` | Meaning | Next |
-|---|---|---|---|
-| `NOT_CONNECTED` | `NOT_READY` / `SITE_OWNER_NOT_VERIFIED` | No Google account linked | Connect (below) |
-| `PENDING` | any | An authorization attempt is open | Ask the user to finish it in their browser, do not start another |
-| `VALID` | `READY` | Connected and verified | Property steps if the user wants them |
-| `VALID` | `NOT_READY` / `SITE_OWNER_NOT_VERIFIED` | Connected, not verified | Verify Site |
-| `INVALID` | `NOT_READY` / `TOKEN_INVALID` | Credentials rejected by Google | Reconnect |
-| `VALID` | `NOT_READY` / `DOMAIN_MISSING` | No connected domain | User connects a domain first |
+| Signal | Meaning | Next |
+|---|---|---|
+| Connection `PENDING` | An authorization attempt is open | Ask the user to finish it in their browser, do not start another |
+| Readiness `NOT_CONNECTED` | No Google credentials are stored for the site | Offer to connect (below) and name the prerequisites for it |
+| Readiness `SITE_OWNER_NOT_VERIFIED` | Step 1 done: an account is linked, ownership is not verified for it | Verify Site, then Add Site |
+| Readiness `SITE_NOT_ADDED` | Steps 1 and 2 done: the site is not a property in the linked account | Add Site |
+| Readiness `TOKEN_INVALID` | Google did not accept the stored credentials for this property | Reconnect. One exception: if the call that failed returned `MISSING_TOKEN` with `data.reason` `SITE_PROPERTY_NOT_ACCESSIBLE`, do not reconnect. Ask the user to choose between adding the site to the linked account (Verify Site, then Add Site) and connecting the Google account that owns the property |
+| Readiness `DOMAIN_MISSING` | No connected domain | User connects a domain first |
+| Readiness `READY` | All three steps done: the linked account can read the site's property | Do what the user asked |
+
+Readiness tests the stored credentials against Google on every read. `READY`
+means a Search Analytics query on the site's property succeeded, so Search
+Analytics and the other Google-facing calls can run. Verify Site and Add Site
+count only when they ran after the latest connection: after the user connects
+or switches the Google account, readiness asks for both again, even when List
+Events still shows `SITE_VERIFIED` and `SITE_ADDED` from the earlier account.
+So take the next setup step from readiness, never from List Events. The
+[Get Site Readiness](https://dev.wix.com/docs/api-reference/business-management/seo/google-search-console/site-readiness-v1/get-site-readiness)
+reference lists every `blockingReason` value.
+
+**List Events** answers what readiness does not: whether the sitemap was
+submitted or indexing was requested, and when each step last ran.
 
 `blockingReason` is `UNKNOWN_BLOCKING_REASON` when the status is `READY`; not an
-error. Treat an unrecognized reason as "not ready, no known next action".
-
-`READY` covers connection and verification only. Whether the property was added,
-the sitemap submitted, or indexing requested comes from **List Events**.
+error. Treat an unrecognized reason as "not ready, no known next action": report
+it and stop.
 
 For a status question ("is it connected", "is it set up"), call Get Connection
 and Get Site Readiness once each, plus List Events once when the question asks
 whether setup is complete, then answer. Do not call List Sitemaps or any other
 Google-facing read for it, and do not repeat a read.
 
-## `VALID` can be stale, and `MISSING_TOKEN` means reconnect
+## `VALID` can be stale, and `MISSING_TOKEN` has three causes
 
-`INVALID` is only written when a real call to Google is rejected, so a site nobody
+`INVALID` is only written when a real call to Google fails, so a site nobody
 has queried since its credentials broke keeps reporting `VALID`. The tell arrives
-on the first Google-facing call:
+on the first Google-facing call, for example Search Analytics:
 
 ```json
-{ "message": "FAILED_PRECONDITION: Missing Token", "details": { "applicationError": { "code": "MISSING_TOKEN" } } }
+{ "message": "FAILED_PRECONDITION: GscService.getSearchAnalytics failed: the connected Google account has no access to this site's Search Console property",
+  "details": { "applicationError": { "code": "MISSING_TOKEN", "data": { "reason": "SITE_PROPERTY_NOT_ACCESSIBLE" } } } }
 ```
 
-The reference describes `MISSING_TOKEN` as "no Google account is connected"; it
-also fires when the stored credentials are gone while Get Connection still said
-`VALID`. Either way: the Google account must be reconnected. Do not retry, and do
-not tell the user the site is connected.
+`MISSING_TOKEN` is one code for three states with different fixes. The
+reference describes the code only as "no Google account is connected"; the
+response's `details.applicationError.data.reason` tells the states apart. Treat
+a reason not listed here like an absent one:
+
+| `data.reason` | State | Next |
+|---|---|---|
+| `SITE_PROPERTY_NOT_ACCESSIBLE` | A Google account is linked, but it has no access to this site's property. Connecting the same account again changes nothing. | Finish the property setup: read readiness and ask to run the step it names (Verify Site, then Add Site). If readiness says `TOKEN_INVALID`, ask the user to choose: add the site to the linked account (Verify Site, then Add Site), or connect the Google account that owns the property. |
+| `TOKEN_REJECTED` | Google rejected the stored token itself: access was revoked or it expired. This is a reason on a failed call, not the readiness blocker `TOKEN_INVALID`. | Reconnect. |
+| absent | No reason was given. Usually no credentials are stored for the site. | Read Get Connection and Get Site Readiness again and follow the table above. |
+
+This is why a user can authorize Google again and again and still get
+`MISSING_TOKEN`: the account is linked, and the missing part is the property.
+The same failure also flips Get Connection to `INVALID`, so `INVALID` alone
+does not mean "reconnect": go by the reason and by readiness.
+
+Do not retry the failed call until the cause is fixed, and do not tell the user
+the site is connected. After an approved fix, read readiness again; on `READY`,
+run the user's original request once.
 
 ## Connect a Google account
 
@@ -85,7 +129,9 @@ is needed, such as after expiry. On an already-connected site it is allowed: the
 same Google account refreshes the credentials, a different one replaces the
 connection. Say which before you do it.
 
-1. Read Get Connection. If `VALID`, stop unless the user wants to reconnect.
+1. Read Get Connection. If `PENDING`, ask the user to finish the open attempt. If
+   `VALID`, go to step 5, unless the user wants to reconnect or switch accounts
+   or the sections above call for a reconnect.
 2. Call [Get Connect URL](https://dev.wix.com/docs/api-reference/business-management/seo/google-search-console/connection-v1/get-connect-url). The request takes no parameters or body.
 
    ```
@@ -105,6 +151,16 @@ connection. Say which before you do it.
 4. When the user says they are done, read Get Connection once and confirm `VALID`.
    Do not poll while waiting. If it is still `PENDING`, the user has not finished;
    if the attempt expired (two hours), request a fresh URL only after they agree.
+5. `VALID` completes step 1 of 3. Do not report the site as connected yet. Read
+   Get Site Readiness and run the step it names: Verify Site for
+   `SITE_OWNER_NOT_VERIFIED`, then Add Site for `SITE_NOT_ADDED`. Read readiness
+   again after each write. If the same blocker comes back, report it and stop.
+6. Report the site as connected only on `READY`, then return to what the user
+   asked for.
+
+A request to connect the site covers all three steps. Say so before calling Get
+Connect URL, then run Verify Site and Add Site after the authorization without asking again. In
+any other task, such as a status check or a diagnosis, ask before each write.
 
 ## Writes need a published, indexable site with a connected domain
 
@@ -125,6 +181,8 @@ premium sites with a connected domain.
 ## Set the site up in Search Console
 
 Run the steps the user asked for, in this order, confirming before each write.
+The one exception is Verify Site and Add Site inside a connect request, which the
+user approved when they asked to connect (above).
 Bodies are empty unless shown.
 
 | Step | Call | Notes |
@@ -141,7 +199,8 @@ re-stamps the `SITE_VERIFIED` event date: safe, but not a change to report.
 
 Two Google-side failures are retryable. `RESOURCE_EXHAUSTED` (`GOOGLE_QUOTA_EXCEEDED`):
 the quota is daily, tell the user to retry tomorrow. `UNAVAILABLE`
-(`GOOGLE_UNAVAILABLE`): retry once after a few seconds. On any other error your next
+(`GOOGLE_UNAVAILABLE`): retry once after a few seconds. Route a `MISSING_TOKEN` by
+its `data.reason`, as described above. On any other error your next
 message is the final response: name the step that failed and the error code, and
 make no further Search Console calls.
 
@@ -273,5 +332,7 @@ side. Disconnect with no stored credentials returns `NOT_FOUND`
   Do not try another site, path, or method.
 - `FAILED_PRECONDITION`: act on `details.applicationError.code` as above. Do not
   retry the same call.
-- Get Connect URL is a recovery step only for `MISSING_TOKEN`, `INVALID`, or
-  `TOKEN_INVALID`, and only after the user agrees to reconnect.
+- `MISSING_TOKEN`: route by `details.applicationError.data.reason` as above.
+- Never call Get Connect URL to recover from an error on your own. The two
+  tables above say when connecting or reconnecting is the fix; call it only
+  after the user agrees to that.
