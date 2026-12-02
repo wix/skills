@@ -173,7 +173,8 @@ if (typeof window.fbq === "function") window.fbq("track", "Lead");
 
 - `ESSENTIAL` code always loads.
 - Before a visitor makes a choice, the site's default policy applies. With no cookie banner on the site, it allows every category, and all enabled code loads.
-- On a Wix Headless site, a visitor who rejected any category gets none of the non-essential code, including the categories they accepted.
+- After a choice, each category loads only if the visitor accepted it: a visitor who accepts analytics and rejects advertising gets the `ANALYTICS` code and not the `ADVERTISING` code.
+- A visitor who turns off sharing data with third parties (the opt-out where the default allows everything) gets none of the non-essential code, whatever else they accepted.
 
 ## Wix Headless sites
 
