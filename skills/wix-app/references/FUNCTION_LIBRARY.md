@@ -36,6 +36,7 @@ resources: {
 - **Never change the `moduleSpecifier` of a library that already exists** — a registered module specifier cannot be renamed. The prefix rule applies to new libraries only
 - **Exported function names MUST exactly match the keys in the `functions` map** — a mismatch means the editor references a function that doesn't exist at runtime. Named exports only, no `export default`
 - **The boolean type is `booleanValue` — NOT `boolean`**, which is a TypeScript primitive and not a valid `dataType`
+- **A parameter that takes a fixed set of strings is `textEnum`, not `text`** — options' `value` exactly as the implementation compares them. Values written only in a `description` or `displayName` are guessed wrong by the caller ([why](function-library/PARAMETER_PATTERNS.md#functions-with-textenum-parameters))
 - **Match each declared data type to its runtime value.** `richText` requires a `RichText` object from `@wix/editor-react-types` with `text`, `html`, and `linkList`; an HTML string is not one. For plain strings, declare `text`. See [RichText values](function-library/DATA_TYPES.md#richtext-values)
 - **Do NOT use disallowed data types** (listed in the spec), at most 10 parameters per function, each parameter has exactly one of `dataType` or `domEvent`, and optional parameters come last
 - Do NOT invent or assume new types, modules, or imports
