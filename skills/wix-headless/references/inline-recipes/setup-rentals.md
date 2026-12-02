@@ -79,7 +79,7 @@ Keep each resource's returned **`id`** — it's needed for attributes (STEP 5) a
 
 **A resource's `typeId` binds it to its type; the service binds to the type.** STEP 4's `serviceResources` names the resource *type*; the service then books any resource of it, unless it also lists `resourceIds`, which limits it to those. A resource added later joins a service that lists no ids on its own; for a service that lists them, add its id to `resourceIds`.
 
-- **⚠️ Omit `workingHoursSchedules`.** ([Why, in detail](https://dev.wix.com/docs/api-reference/business-solutions/rentals/about-wix-rentals-availability.md#resource-schedules).) Rental resources have no working hours: they're bookable **24/7**, and a multi-day daily rental is always **one booking**.
+- **⚠️ Omit `workingHoursSchedules`.** ([Why, in detail](https://dev.wix.com/docs/api-reference/business-solutions/rentals/about-wix-rentals-availability.md#resource-schedules).) Rental resources have no working hours: they're bookable **24/7** (unless the service sets `INTERSECT_BUSINESS_WORKING_HOURS`, which limits hourly services to the business hours), and a multi-day daily rental is always **one booking**.
 - **Locations** — `locationOptions.specificLocationOptions` binds a resource to business locations. Omit it for a single-location site (the default).
 
 ### STEP 3: No category — rental services don't use categories
@@ -170,6 +170,24 @@ Create the services **one at a time** with `POST https://www.wixapis.com/booking
 
 Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#check-in-and-check-out-times>
 
+**To make rentals bookable only during the business working hours**, add `workingHours` next to `durationRange`:
+
+```json
+"schedule": {
+  "availabilityConstraints": {
+    "durationRange": { "unitType": "HOUR", "hourOptions": { "minDurationInMinutes": 60, "maxDurationInMinutes": 480 } },
+    "workingHours": { "mode": "INTERSECT_BUSINESS_WORKING_HOURS" }
+  }
+}
+```
+
+- The service has no working hours of its own: it uses the business hours, intersected with the resources' working hours.
+- **⚠️ The business needs a schedule.** With none, the service returns no slots.
+- The whole rental must fit inside the business hours, so it can't cross closing time. **⚠️ Set it only when `unitType` is `HOUR`. Never set it on a `DAY` service.**
+- Only add this when the owner asks for rentals limited to business hours. The template doesn't set it.
+
+Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#business-working-hours>
+
 **⚠️ CRITICAL FORMAT REQUIREMENTS:**
 
 - **`appId` must be the Wix Rentals app id** `ff5d6eb1-65e4-4f9a-8b14-64d34c12cc2e`, and it is **immutable after create** — a service created without it is a plain Bookings service forever, and no update can convert it. Getting this wrong is the single most expensive mistake in this recipe.
@@ -184,7 +202,7 @@ Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rent
   Verified on a live site: adding this field is what makes the create succeed. `resourceType.id` is the type from STEP 1; `resourceIds.values` lists the resources from STEP 2 this service can book. Max **8** `serviceResources` entries, max **100** ids each. `resourceIds` is optional: without it every resource of the type is eligible.
 - **`primaryResourceType`** is the resource type **GUID** from STEP 1, and **must be one of the types listed in `serviceResources`**. It is what makes availability come from the rooms/vehicles rather than from staff schedules. Omitting it silently falls back to the **staff** resource type, which produces a normal staff-driven appointment service.
 - **`form.id` selects the booking form. Set it to the Wix Rentals default booking form — `3a2ea2ce-91f4-4617-ab24-629933c0c31a`.** Installing the Rentals app provisions that form, and because it is cloned from the template with the template's own id, **the GUID is the same on every site** — treat it as a constant, like the `appId`. Omit the field and the service uses the standard Wix Bookings form instead, so the rentals form's own fields won't be there. It's the Rentals app's own choice too: `RentalsProvisioner` sets it on every service it creates.
-- **`durationRange` and `sessionDurations` are mutually exclusive** — send one or the other, never both. `durationRange` also **can't be combined with `workingHours`** on the service.
+- **`durationRange` and `sessionDurations` are mutually exclusive** — send one or the other, never both. `durationRange` also **can't be combined with `workingHours`** on the service, except when `workingHours.mode` is `INTERSECT_BUSINESS_WORKING_HOURS` (hourly services; see **Business working hours** above). `INTERSECT_RESOURCE_HOURS` and `OVERRIDE_RESOURCE_HOURS` fail with a `durationRange`.
 - **`unitType` selects which config object is read:** `HOUR` → `hourOptions`, `DAY` → `dayOptions`. Sending `dayOptions` with `unitType: "HOUR"` leaves the range unset.
 - **Ranges:** hourly `minDurationInMinutes`/`maxDurationInMinutes` are **30–1440**; daily `minDurationInDays`/`maxDurationInDays` are **1–40**. Min must be **≤** max.
 - **One unit type per service.** A service is hourly *or* daily, never both. If the request wants a room by the hour **and** by the day, that is **two services**, each with its own price.
