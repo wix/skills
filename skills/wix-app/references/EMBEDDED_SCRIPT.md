@@ -1,6 +1,8 @@
 
 # Wix Embedded Script Builder
 
+> **Companion app?** A script that needs no Wix API goes into the site's Custom Code, no extension: see [CUSTOM_CODE.md](CUSTOM_CODE.md).
+
 Embedded scripts are HTML code fragments injected into the DOM of Wix sites — for integration with third-party services, analytics tracking, advertising, and custom JavaScript functionality.
 
 ## Scaffold
@@ -100,7 +102,7 @@ See the [Complete Example](#complete-example-coupon-popup) below for the full sk
 
 - **Always create a dashboard page:** Every embedded script needs a configuration UI
 - **Include enable/disable toggle:** Let site owners control activation without removing the script
-- **Module scope early exits:** Use `throw new Error()` for early exits at module scope, not `return`. Rollup (used by Astro) doesn't allow `return` statements at module scope. Wrap main logic in a named async function where `return` is valid.
+- **Module scope early exits:** see [Module-script Rules](#module-script-rules)
 - **Type conversions:** Parameters are always strings - convert in JavaScript as needed
 - **API calls:** Only create fetch() calls to /api/\* endpoints that exist in the API spec
 

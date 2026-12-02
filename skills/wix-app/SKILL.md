@@ -85,7 +85,7 @@ Helps build extensions for Wix CLI applications. Covers all extension types: das
    - Reusable functions the editor can call (formatters, helpers, event handlers) → Function Library
    - Code that opens, closes or passes data to a popup → Lightbox rules, applied to the extension that renders on the site (usually a context provider)
    - Fixed slot on a Wix business solution page → Site Plugin
-   - Scripts/analytics only, no UI → Embedded Script
+   - Scripts/analytics only, no UI → Embedded Script; in a companion app (`codeIdentifier: 'companionApp'`), a snippet that needs no Wix API → the site's Custom Code, no extension ([CUSTOM_CODE.md](references/CUSTOM_CODE.md))
    - During business flow (checkout/shipping/tax) → Service Plugin
    - Exposing tools to the Wix AI assistant → App Tools (requires both `APP_TOOLS` declaration + `TOOLS_PROVIDER_CONFIG` handler — see [APP_TOOLS.md](references/APP_TOOLS.md))
    - After event occurs (webhooks/sync) → Backend Event Extension
