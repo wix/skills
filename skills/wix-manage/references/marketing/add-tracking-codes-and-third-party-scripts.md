@@ -102,7 +102,7 @@ Returns `customEmbed.id` and `customEmbed.revision`, which Step 4 needs.
 
 | Category | For | Loads |
 |---|---|---|
-| `ESSENTIAL` | Code the site cannot work without: a verification meta tag, a font, a library the pages call | Always, in the page's HTML from the first byte |
+| `ESSENTIAL` | Code the site cannot work without: a verification meta tag, a font, a library the pages call | Always. In the page's HTML as served, except on a static upload, where the browser adds it ([Wix Headless sites](#wix-headless-sites)) |
 | `FUNCTIONAL` | Chat widgets, social feeds, review badges | After the page, if the visitor's consent allows it |
 | `ANALYTICS` | Google Analytics, Tag Manager, heatmaps, session recording | After the page, if consent allows it |
 | `ADVERTISING` | Meta Pixel, TikTok Pixel, Google Ads, ad networks, retargeting | After the page, if consent allows it |
@@ -181,3 +181,5 @@ Custom embeds reach a headless page through the Wix site scripts:
 
 - A Wix-managed Astro site serves them with every page.
 - A static upload loads them in the browser through the loader tag the upload adds to each HTML page: `<script id="wix-site-script" …>`. A page without that tag runs none of the site's custom code.
+
+On a static upload, `ESSENTIAL` code arrives through the loader as well, so it is not in the HTML the server sends. A check that reads the raw page without running JavaScript, such as a domain verification, does not find a meta tag added this way: put that tag in the page's own `<head>` instead and upload the page again.
