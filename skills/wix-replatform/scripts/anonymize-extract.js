@@ -16,6 +16,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const readline = require('node:readline');
+const { once } = require('node:events');
 const { createAnonymizer, loadProjectSalt } = require('../lib/anonymize.js');
 
 function parseArgs(argv) {
@@ -47,7 +48,8 @@ async function anonymizeNdjson(src, dest, anonymizer, limit) {
     try { parsed = JSON.parse(line); } catch {
       throw new Error(`${path.basename(src)} line ${count + 1} is not JSON`);
     }
-    out.write(`${JSON.stringify(anonymizer.record(parsed))}\n`);
+    // A full buffer means the disk is slower than the input: wait for it to drain before reading on.
+    if (!out.write(`${JSON.stringify(anonymizer.record(parsed))}\n`)) await once(out, 'drain');
     count += 1;
   }
   rl.close();

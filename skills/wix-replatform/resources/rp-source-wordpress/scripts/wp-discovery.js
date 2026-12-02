@@ -1941,6 +1941,34 @@ function createBridgeTransport({ baseUrl, headers, timeoutMs, progress, onSource
   return { httpClient, siteBaseUrl: baseUrl, auth: undefined, structureMethod: 'GET', queryRoute: '/wix-wp-plugin/v2/query/admin-key', onSourceRead };
 }
 
+// Every structure-bridge read a detected plugin's profile plans, in profile order.
+function* plannedBridgeReads(detection) {
+  const detectedSlugs = new Set((detection?.detected || []).map((entry) => entry.plugin));
+  for (const profile of loadProfiles(pluginsRoot(path.resolve(__dirname, '..')))) {
+    if (!detectedSlugs.has(profile.plugin)) continue;
+    for (const entity of profile.entities || []) {
+      for (const blockedEntry of [...(entity.blocked || []), ...((entity.pitfalls || []).flatMap((pitfall) => pitfall.blocked || []))]) {
+        const fulfillment = blockedEntry.fulfillment;
+        if (fulfillment?.kind === 'structure-bridge-plugin' && fulfillment.handlerId === 'wix-wp-plugin-v2') yield { profile, entity, fulfillment };
+      }
+    }
+  }
+}
+
+// Whether the optional wix-wp-plugin-v2 answered, and which bridge entities were left out because
+// it did not. A read refused with 401/403 (an old copy, or a user without the capability) counts
+// as not answering. ⚠️ Advertised with nothing planned to read reports present: true unprobed.
+function bridgePluginStatus({ namespaces, detection, bridgeEntities = [] }) {
+  if (!namespaces.includes('wix-wp-plugin/v2')) {
+    const refs = [...plannedBridgeReads(detection)].map(({ profile, entity }) => `plugin.${profile.plugin}.${entity.entity}`);
+    return { present: false, reason: 'not-installed', skippedEntities: [...new Set(refs)] };
+  }
+  const refused = bridgeEntities.filter((entity) => (entity.requestErrors || []).some((error) => error.status === 401 || error.status === 403));
+  if (refused.length === 0) return { present: true };
+  const updateRequired = refused.some((entity) => entity.requestErrors.some((error) => error.code === BRIDGE_PLUGIN_UPDATE_REQUIRED));
+  return { present: false, reason: updateRequired ? 'update-required' : 'refused', skippedEntities: refused.map((entity) => entity.sourceEntityRef) };
+}
+
 async function sampleStructureBridgeEntities({ baseUrl, headers, namespaces, sampleLimit, timeoutMs, progress, detection, outDir }) {
   if (!namespaces.includes('wix-wp-plugin/v2')) {
     progress?.progress('wix-wp-plugin-v2 not detected on this site; skipping structure-bridge-plugin entities', {
@@ -1953,214 +1981,202 @@ async function sampleStructureBridgeEntities({ baseUrl, headers, namespaces, sam
   const bridge = createBridgeTransport({ baseUrl, headers, timeoutMs, progress });
   const { httpClient, auth: bridgeAuth, structureMethod: bridgeStructureMethod, queryRoute: bridgeQueryRoute } = bridge;
 
-  const detectedSlugs = new Set((detection?.detected || []).map((entry) => entry.plugin));
-  const profiles = loadProfiles(pluginsRoot(path.resolve(__dirname, '..')));
   const results = [];
 
   const sourceReads = makeSourceReadCollector(outDir);
 
-  for (const profile of profiles) {
-    if (!detectedSlugs.has(profile.plugin)) continue;
-    for (const entity of profile.entities || []) {
-      const blockedEntries = [
-        ...(entity.blocked || []),
-        ...((entity.pitfalls || []).flatMap((pitfall) => pitfall.blocked || [])),
-      ];
-      for (const blockedEntry of blockedEntries) {
-        const fulfillment = blockedEntry.fulfillment;
-        if (!fulfillment || fulfillment.kind !== 'structure-bridge-plugin' || fulfillment.handlerId !== 'wix-wp-plugin-v2') continue;
+  for (const { profile, entity, fulfillment } of plannedBridgeReads(detection)) {
+    const { table } = fulfillment;
+    const fileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.md`;
+    const notes = [
+      `Captured via wix-wp-plugin-v2's discover-structure (schema) and query-structure (sample rows), not the WordPress REST API -- this entity has no REST route at all (channel: ${entity.channel}).`,
+      `Source plugin: ${profile.plugin}.`,
+    ];
+    const requestErrors = [];
+    let schema = null;
+    let sampleRecords = [];
+    let recordCount = null;
 
-        const { table } = fulfillment;
-        const fileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.md`;
-        const notes = [
-          `Captured via wix-wp-plugin-v2's discover-structure (schema) and query-structure (sample rows), not the WordPress REST API -- this entity has no REST route at all (channel: ${entity.channel}).`,
-          `Source plugin: ${profile.plugin}.`,
-        ];
-        const requestErrors = [];
-        let schema = null;
-        let sampleRecords = [];
-        let recordCount = null;
+    progress?.progress(`Inspecting structure-bridge-plugin table ${table}`, {
+      phase: 'discovery',
+      step: 'structure-bridge-plugin',
+      entity: table,
+    });
 
-        progress?.progress(`Inspecting structure-bridge-plugin table ${table}`, {
-          phase: 'discovery',
-          step: 'structure-bridge-plugin',
-          entity: table,
+    try {
+      schema = await discoverStructure({ httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, table });
+    } catch (error) {
+      const forbiddenCode = bridgeForbiddenCode(error.status, namespaces);
+      requestErrors.push({
+        request: bridgeStructureMethod, routePath: `/wix-wp-plugin/v2/structure?table=${table}`, status: error.status || 0, statusText: error.message,
+        ...(forbiddenCode ? { code: forbiddenCode } : {}),
+      });
+      notes.push(forbiddenCode
+        ? `discover-structure failed: ${error.message}. ${forbiddenCode}: this site has no WooCommerce, and a wix-wp-plugin-v2 copy older than 0.5.0 admits only manage_woocommerce. Ask the site owner to upload the current wix-wp-plugin-v2 zip (0.5.0+, which also admits an administrator: https://github.com/wix/skills/raw/main/skills/wix-replatform/resources/rp-source-wordpress/bridge-plugin/wix-wp-plugin-v2.zip), then run discovery again. If the plugin is already 0.5.0+, the Application Password user is not an administrator.`
+        : `discover-structure failed: ${error.message}. wix-wp-plugin-v2 may not be fully installed/authorized on this site, or ${table} may not exist -- this entity's fulfillment metadata may need review.`);
+      results.push({
+        entityName: entity.entity, sourceEntityRef: `plugin.${profile.plugin}.${entity.entity}`,
+        sourceMeta: { plugin: profile.plugin, candidateTargetRefs: entity.candidateTargetRefs || [] },
+        namespace: 'wix-wp-plugin/v2', routePath: `/structure?table=${table}`,
+        classification: null, methods: ['GET'], responseShape: 'object', recordCount: null, inUse: null,
+        sampleRecords: [], discoveryNotes: notes, relationships: [], requestErrors, schema: null, collectionArgs: [], fileName,
+      });
+      continue;
+    }
+
+    // The authoritative `table` is spread LAST so it always wins even if a declared
+    // sampleStructureRequest carried its own `table` key -- plugin-knowledge.js's
+    // validator already rejects that key at authoring time, but this ordering is the
+    // second, independent line of defense: a profile can never make this code query a
+    // different table than the one this entity's filename/notes say it describes.
+    const { sampleRequest, skippedReason: sampleSkippedReason, eavNote } = resolveSampleStructureRequest(fulfillment, table, schema);
+    // Surfaced to the mapper, not swallowed: "this table's values need a second, scoped
+    // read" is exactly the kind of thing that turns into a silent data gap if the sample
+    // merely looks a bit thin.
+    if (eavNote) notes.push(eavNote);
+    if (fulfillment.sampleStructureRequest) {
+      notes.push('This sample uses the fulfillment\'s own declared query, not a raw "select every column" dump -- see this entity\'s blocked[].resolution for why a raw sample is not safe here.');
+    }
+
+    let queried = false;
+    if (sampleSkippedReason) {
+      notes.push(sampleSkippedReason);
+    } else {
+      try {
+        const response = await queryStructure({
+          httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, structureRequest: sampleRequest, limit: sampleLimit,
+          onSourceRead: sourceReads.onSourceRead,
         });
-
-        try {
-          schema = await discoverStructure({ httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, table });
-        } catch (error) {
-          const forbiddenCode = bridgeForbiddenCode(error.status, namespaces);
-          requestErrors.push({
-            request: bridgeStructureMethod, routePath: `/wix-wp-plugin/v2/structure?table=${table}`, status: error.status || 0, statusText: error.message,
-            ...(forbiddenCode ? { code: forbiddenCode } : {}),
-          });
-          notes.push(forbiddenCode
-            ? `discover-structure failed: ${error.message}. ${forbiddenCode}: this site has no WooCommerce, and a wix-wp-plugin-v2 copy older than 0.5.0 admits only manage_woocommerce. Ask the site owner to upload the current wix-wp-plugin-v2 zip (0.5.0+, which also admits an administrator), then run discovery again. If the plugin is already 0.5.0+, the Application Password user is not an administrator.`
-            : `discover-structure failed: ${error.message}. wix-wp-plugin-v2 may not be fully installed/authorized on this site, or ${table} may not exist -- this entity's fulfillment metadata may need review.`);
-          results.push({
-            entityName: entity.entity, namespace: 'wix-wp-plugin/v2', routePath: `/structure?table=${table}`,
-            classification: null, methods: ['GET'], responseShape: 'object', recordCount: null, inUse: null,
-            sampleRecords: [], discoveryNotes: notes, relationships: [], requestErrors, schema: null, collectionArgs: [], fileName,
-          });
-          continue;
+        sampleRecords = response.rows;
+        recordCount = response.pagingMetadata.total;
+        queried = true;
+        // A redaction is a finding about the SOURCE SITE -- it means a credential is
+        // stored somewhere nobody expected -- so it belongs in the discovery record
+        // rather than being noticed later as a value that looks oddly literal.
+        if (response.redactionMetadata.redactedValueCount > 0) {
+          notes.push(`${response.redactionMetadata.redactedValueCount} value(s) in ${response.redactionMetadata.redactedColumns.join(', ')} matched a credential shape and were returned as [REDACTED:secret-shaped]. This is a source-site finding, not a sampling error: something on this site keeps a secret in this column.`);
         }
-
-        // The authoritative `table` is spread LAST so it always wins even if a declared
-        // sampleStructureRequest carried its own `table` key -- plugin-knowledge.js's
-        // validator already rejects that key at authoring time, but this ordering is the
-        // second, independent line of defense: a profile can never make this code query a
-        // different table than the one this entity's filename/notes say it describes.
-        const { sampleRequest, skippedReason: sampleSkippedReason, eavNote } = resolveSampleStructureRequest(fulfillment, table, schema);
-        // Surfaced to the mapper, not swallowed: "this table's values need a second, scoped
-        // read" is exactly the kind of thing that turns into a silent data gap if the sample
-        // merely looks a bit thin.
-        if (eavNote) notes.push(eavNote);
-        if (fulfillment.sampleStructureRequest) {
-          notes.push('This sample uses the fulfillment\'s own declared query, not a raw "select every column" dump -- see this entity\'s blocked[].resolution for why a raw sample is not safe here.');
+        if (response.eavAccess) {
+          notes.push(`Key/value table, served in the ${response.eavAccess.tier} tier: key column ${response.eavAccess.keyColumn}, guarded value column(s) ${guardedValueColumns(response.eavAccess).join(', ')}.`);
         }
-
-        let queried = false;
-        if (sampleSkippedReason) {
-          notes.push(sampleSkippedReason);
-        } else {
-          try {
-            const response = await queryStructure({
-              httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, structureRequest: sampleRequest, limit: sampleLimit,
-              onSourceRead: sourceReads.onSourceRead,
-            });
-            sampleRecords = response.rows;
-            recordCount = response.pagingMetadata.total;
-            queried = true;
-            // A redaction is a finding about the SOURCE SITE -- it means a credential is
-            // stored somewhere nobody expected -- so it belongs in the discovery record
-            // rather than being noticed later as a value that looks oddly literal.
-            if (response.redactionMetadata.redactedValueCount > 0) {
-              notes.push(`${response.redactionMetadata.redactedValueCount} value(s) in ${response.redactionMetadata.redactedColumns.join(', ')} matched a credential shape and were returned as [REDACTED:secret-shaped]. This is a source-site finding, not a sampling error: something on this site keeps a secret in this column.`);
-            }
-            if (response.eavAccess) {
-              notes.push(`Key/value table, served in the ${response.eavAccess.tier} tier: key column ${response.eavAccess.keyColumn}, guarded value column(s) ${guardedValueColumns(response.eavAccess).join(', ')}.`);
-            }
-          } catch (error) {
-            requestErrors.push({ request: 'POST', routePath: bridgeQueryRoute, status: error.status || 0, statusText: error.message });
-            notes.push(`query-structure failed: ${error.message}. Schema above is still real; no sample rows could be captured this run.`);
-            // Count a tier refusal only when the REQUEST actually violates the tier rule.
-            // A 400 here can equally mean a nonexistent column (an outdated profile naming a
-            // column the site dropped), a malformed request, or a bad cursor -- the plugin
-            // uses one error for all of them on purpose, so that a refusal never discloses
-            // which column holds values. Deciding from the request instead keeps
-            // `tier_refusals` meaning "something tried to reach values it had not named".
-            if (error.status === 400 && violatesTierRule(sampleRequest, schema.eavPair)) {
-              sourceReads.countTierRefusal();
-            }
-          }
+      } catch (error) {
+        requestErrors.push({ request: 'POST', routePath: bridgeQueryRoute, status: error.status || 0, statusText: error.message });
+        notes.push(`query-structure failed: ${error.message}. Schema above is still real; no sample rows could be captured this run.`);
+        // Count a tier refusal only when the REQUEST actually violates the tier rule.
+        // A 400 here can equally mean a nonexistent column (an outdated profile naming a
+        // column the site dropped), a malformed request, or a bad cursor -- the plugin
+        // uses one error for all of them on purpose, so that a refusal never discloses
+        // which column holds values. Deciding from the request instead keeps
+        // `tier_refusals` meaning "something tried to reach values it had not named".
+        if (error.status === 400 && violatesTierRule(sampleRequest, schema.eavPair)) {
+          sourceReads.countTierRefusal();
         }
-
-        // Persisted as a machine-readable sidecar (not just described in this file's own
-        // "Collection Args" prose) so rp-import-codegen can consume the EXACT request
-        // verbatim instead of re-deriving its own default at codegen time, which could
-        // drift from this one if the table's live schema changes in between (this is a normal reader,
-        // not a blocked-dependency snapshot). This filename is
-        // computed unconditionally (even when nothing gets written this run) so writeOutputs
-        // can clean up a STALE sidecar from a prior run when this run could not produce a
-        // fresh one -- publishing only happens when the query actually succeeded (`queried`),
-        // never merely because a request was built; a failed or skipped run must not leave a
-        // sidecar codegen would then trust as current.
-        const structureRequestArtifactFileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.structure-request.json`;
-        const structureRequestArtifact = queried
-          ? { fileName: structureRequestArtifactFileName, content: sampleRequest }
-          : null;
-
-        // A key/value table needs a SECOND artifact, because the request above deliberately
-        // omits the guarded value columns -- a reader running it verbatim extracts key names
-        // and no values, which is the opposite of what this capability is for. The read plan
-        // is the executable second step: every distinct key, batched at the plugin's 50-key
-        // cap, each batch a complete runnable request.
-        const eavReadPlanFileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.eav-read-plan.json`;
-        let eavReadPlan = null;
-        // Deliberately NOT gated on `queried`. The ordinary sample is skipped for a table wider
-        // than the 50-column select cap (and fails for other reasons too), but key discovery
-        // selects exactly ONE column, so nothing that stopped the sample applies to it. Tying
-        // the two together meant a wide key/value table -- which a busy `postmeta` absolutely
-        // can be -- silently lost its only path to values.
-        if (schema.eavPair) {
-          try {
-            const pairs = [
-              { keyColumn: schema.eavPair.keyColumn, valueColumn: schema.eavPair.valueColumn },
-              ...(schema.eavPair.additionalPairs || []),
-            ];
-            // One key sweep PER PAIR: each value column answers only to its own key column, so
-            // one pair's key list cannot unlock another pair's values.
-            const keysByPair = {};
-            const countsByPair = {};
-            let anyTruncated = false;
-            let totalPages = 0;
-            for (const pair of pairs) {
-              // eslint-disable-next-line no-await-in-loop
-              const discovered = await discoverEavKeys({
-                httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, table, keyColumn: pair.keyColumn,
-                onSourceRead: sourceReads.onSourceRead,
-              });
-              keysByPair[pair.keyColumn] = discovered.keys;
-              countsByPair[pair.keyColumn] = discovered.keyCounts;
-              anyTruncated = anyTruncated || discovered.truncated;
-              totalPages += discovered.pages;
-            }
-            const content = buildEavReadPlan({
-              table, eavPair: schema.eavPair, schemaColumns: schema.columns, keysByPair, countsByPair, truncated: anyTruncated,
-            });
-            eavReadPlan = { fileName: eavReadPlanFileName, content };
-            notes.push(
-              `Key/value table: ${content.distinctKeyCount} distinct key(s) across ${pairs.length} pair(s), discovered over ${totalPages} page(s). `
-              + `Values are extracted by ${content.expectedBatches} scoped batch(es)`
-              + (content.expectedScopedRequests === null ? '' : ` (~${content.expectedScopedRequests} paginated request(s))`)
-              + ` carrying ${content.identityColumns.join(', ') || 'no'} identity column(s) -- `
-              + `see ${eavReadPlanFileName}, which rp-import-codegen runs verbatim.`
-              + (anyTruncated ? ' *** KEY LIST TRUNCATED: this extraction cannot be treated as whole-table. ***' : '')
-              + (content.droppedIdentityColumns.length === 0 ? ''
-                : ` *** WIDER THAN THE 50-COLUMN SELECT CAP: ${content.droppedIdentityColumns.length} column(s) are absent from every extracted row (${content.droppedIdentityColumns.join(', ')}). `
-                  + 'Every row will be INCOMPLETE per record until the mapping narrows this table and the plan is regenerated with an explicit column choice. ***')
-              + (content.orderByIsUnique ? '' : ` *** No primary or NOT-NULL unique column: batches order by ${content.orderColumn}, which can tie, so paging is best-effort. ***`),
-            );
-          } catch (error) {
-            // Never fatal: the schema above is still real, and a discovery run must not abort
-            // because one table's key sweep failed.
-            notes.push(`Key discovery for the scoped-value read failed: ${error.message}. Values for this table cannot be extracted until this succeeds.`);
-            requestErrors.push({ request: 'POST', routePath: bridgeQueryRoute, status: error.status || 0, statusText: error.message });
-          }
-        }
-
-        results.push({
-          entityName: entity.entity,
-          sourceEntityRef: `plugin.${profile.plugin}.${entity.entity}`,
-          sourceMeta: { plugin: profile.plugin, candidateTargetRefs: entity.candidateTargetRefs || [] },
-          namespace: 'wix-wp-plugin/v2',
-          routePath: `/query/admin-key (table=${table})`,
-          classification: null,
-          methods: ['POST'],
-          responseShape: 'object',
-          recordCount,
-          inUse: sampleRecords.length > 0,
-          sampleRecords,
-          discoveryNotes: notes,
-          relationships: [],
-          requestErrors,
-          schema,
-          // Not literally REST "collection args" (no such concept here) -- reusing this
-          // section to display the actual structureRequest this sample used (or an empty
-          // array when none was attempted), so a human reader can see (e.g.) that
-          // gift-card-activity's sample is an aggregate query, not a raw dump, without
-          // having to go read the plugin profile's JSON. The machine-readable copy
-          // consumers should actually parse is structureRequestArtifact below.
-          collectionArgs: sampleRequest ? [sampleRequest] : [],
-          fileName,
-          structureRequestArtifact,
-          structureRequestArtifactFileName,
-          eavReadPlan,
-          eavReadPlanFileName,
-        });
       }
     }
+
+    // Persisted as a machine-readable sidecar (not just described in this file's own
+    // "Collection Args" prose) so rp-import-codegen can consume the EXACT request
+    // verbatim instead of re-deriving its own default at codegen time, which could
+    // drift from this one if the table's live schema changes in between (this is a normal reader,
+    // not a blocked-dependency snapshot). This filename is
+    // computed unconditionally (even when nothing gets written this run) so writeOutputs
+    // can clean up a STALE sidecar from a prior run when this run could not produce a
+    // fresh one -- publishing only happens when the query actually succeeded (`queried`),
+    // never merely because a request was built; a failed or skipped run must not leave a
+    // sidecar codegen would then trust as current.
+    const structureRequestArtifactFileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.structure-request.json`;
+    const structureRequestArtifact = queried
+      ? { fileName: structureRequestArtifactFileName, content: sampleRequest }
+      : null;
+
+    // A key/value table needs a SECOND artifact, because the request above deliberately
+    // omits the guarded value columns -- a reader running it verbatim extracts key names
+    // and no values, which is the opposite of what this capability is for. The read plan
+    // is the executable second step: every distinct key, batched at the plugin's 50-key
+    // cap, each batch a complete runnable request.
+    const eavReadPlanFileName = `${slugify('wix-wp-plugin/v2')}--${slugify(table)}.eav-read-plan.json`;
+    let eavReadPlan = null;
+    // Deliberately NOT gated on `queried`. The ordinary sample is skipped for a table wider
+    // than the 50-column select cap (and fails for other reasons too), but key discovery
+    // selects exactly ONE column, so nothing that stopped the sample applies to it. Tying
+    // the two together meant a wide key/value table -- which a busy `postmeta` absolutely
+    // can be -- silently lost its only path to values.
+    if (schema.eavPair) {
+      try {
+        const pairs = [
+          { keyColumn: schema.eavPair.keyColumn, valueColumn: schema.eavPair.valueColumn },
+          ...(schema.eavPair.additionalPairs || []),
+        ];
+        // One key sweep PER PAIR: each value column answers only to its own key column, so
+        // one pair's key list cannot unlock another pair's values.
+        const keysByPair = {};
+        const countsByPair = {};
+        let anyTruncated = false;
+        let totalPages = 0;
+        for (const pair of pairs) {
+          // eslint-disable-next-line no-await-in-loop
+          const discovered = await discoverEavKeys({
+            httpClient, siteBaseUrl: baseUrl, auth: bridgeAuth, table, keyColumn: pair.keyColumn,
+            onSourceRead: sourceReads.onSourceRead,
+          });
+          keysByPair[pair.keyColumn] = discovered.keys;
+          countsByPair[pair.keyColumn] = discovered.keyCounts;
+          anyTruncated = anyTruncated || discovered.truncated;
+          totalPages += discovered.pages;
+        }
+        const content = buildEavReadPlan({
+          table, eavPair: schema.eavPair, schemaColumns: schema.columns, keysByPair, countsByPair, truncated: anyTruncated,
+        });
+        eavReadPlan = { fileName: eavReadPlanFileName, content };
+        notes.push(
+          `Key/value table: ${content.distinctKeyCount} distinct key(s) across ${pairs.length} pair(s), discovered over ${totalPages} page(s). `
+          + `Values are extracted by ${content.expectedBatches} scoped batch(es)`
+          + (content.expectedScopedRequests === null ? '' : ` (~${content.expectedScopedRequests} paginated request(s))`)
+          + ` carrying ${content.identityColumns.join(', ') || 'no'} identity column(s) -- `
+          + `see ${eavReadPlanFileName}, which rp-import-codegen runs verbatim.`
+          + (anyTruncated ? ' *** KEY LIST TRUNCATED: this extraction cannot be treated as whole-table. ***' : '')
+          + (content.droppedIdentityColumns.length === 0 ? ''
+            : ` *** WIDER THAN THE 50-COLUMN SELECT CAP: ${content.droppedIdentityColumns.length} column(s) are absent from every extracted row (${content.droppedIdentityColumns.join(', ')}). `
+              + 'Every row will be INCOMPLETE per record until the mapping narrows this table and the plan is regenerated with an explicit column choice. ***')
+          + (content.orderByIsUnique ? '' : ` *** No primary or NOT-NULL unique column: batches order by ${content.orderColumn}, which can tie, so paging is best-effort. ***`),
+        );
+      } catch (error) {
+        // Never fatal: the schema above is still real, and a discovery run must not abort
+        // because one table's key sweep failed.
+        notes.push(`Key discovery for the scoped-value read failed: ${error.message}. Values for this table cannot be extracted until this succeeds.`);
+        requestErrors.push({ request: 'POST', routePath: bridgeQueryRoute, status: error.status || 0, statusText: error.message });
+      }
+    }
+
+    results.push({
+      entityName: entity.entity,
+      sourceEntityRef: `plugin.${profile.plugin}.${entity.entity}`,
+      sourceMeta: { plugin: profile.plugin, candidateTargetRefs: entity.candidateTargetRefs || [] },
+      namespace: 'wix-wp-plugin/v2',
+      routePath: `/query/admin-key (table=${table})`,
+      classification: null,
+      methods: ['POST'],
+      responseShape: 'object',
+      recordCount,
+      inUse: sampleRecords.length > 0,
+      sampleRecords,
+      discoveryNotes: notes,
+      relationships: [],
+      requestErrors,
+      schema,
+      // Not literally REST "collection args" (no such concept here) -- reusing this
+      // section to display the actual structureRequest this sample used (or an empty
+      // array when none was attempted), so a human reader can see (e.g.) that
+      // gift-card-activity's sample is an aggregate query, not a raw dump, without
+      // having to go read the plugin profile's JSON. The machine-readable copy
+      // consumers should actually parse is structureRequestArtifact below.
+      collectionArgs: sampleRequest ? [sampleRequest] : [],
+      fileName,
+      structureRequestArtifact,
+      structureRequestArtifactFileName,
+      eavReadPlan,
+      eavReadPlanFileName,
+    });
   }
 
   // One telemetry write for the whole bridge pass, after every entity, so a resumed or
@@ -2222,6 +2238,7 @@ function pluginCoveragePayload(context) {
     perPlugin: plugins.disposition,
     genericEntities: plugins.genericEntities,
     bridgeEntities: plugins.bridgeEntities || [],
+    bridgePlugin: plugins.bridgePlugin || null,
     unprofiledRoutes: plugins.unprofiled,
     // Durable per-route counts and sample evidence, so --reclassify-coverage never refetches.
     entityStats: plugins.entityStats || {},
@@ -2656,6 +2673,7 @@ async function main() {
       });
     }
     entities.push(...structureBridgeEntities);
+    plugins = { ...plugins, bridgePlugin: bridgePluginStatus({ namespaces, detection: plugins.detection, bridgeEntities: structureBridgeEntities }) };
 
     // Fifth pass: source redirect maps (redirect plugins' own tables), read in full.
     let redirectCapture = null;
@@ -2766,6 +2784,7 @@ module.exports = {
   describeChildSample,
   sampleChildEntities,
   sampleStructureBridgeEntities,
+  bridgePluginStatus,
   resolveSampleStructureRequest,
   captureSourceRedirects,
   readBridgeTableFully,

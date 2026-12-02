@@ -206,7 +206,8 @@ installed plugin's row instead of adding a second one.
    (plugin 0.5.0+), so it works with or without WooCommerce. A site without
    WooCommerce running a plugin copy older than 0.5.0 answers 403 to every user;
    `wp-discovery.js` reports that as `bridge_plugin_update_required` -- ask the site owner
-   to upload the current zip.
+   to upload the current zip (`../bridge-plugin/wix-wp-plugin-v2.zip`; see SKILL.md's
+   "Optional: the Wix migration plugin").
 5. **Know which tables the bridge can and cannot reach.**
 
    | Table | Reachable? |

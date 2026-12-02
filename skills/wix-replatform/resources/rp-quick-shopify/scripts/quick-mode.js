@@ -24,7 +24,6 @@ const verification = require('../../rp-target-wix/lib/write-verification');
 const verificationState = require('../../../lib/write-verification-state');
 const catalogBaseline = require('../../../lib/catalog-baseline');
 const PRODUCT_LIMIT = 250;
-const MAX_DESCRIPTION_LENGTH = 16000;
 // Requests stay serial and paced; a full catalog is a handful of pages, so a short delay is
 // enough. Retries back off exponentially (or by retry-after) up to the cap below.
 const SOURCE_REQUEST_DELAY_MS = 300;
@@ -261,17 +260,7 @@ async function loadWixEnv(projectDir) { const values = {}; try { for (const line
 // A token from config/wix.env renews itself for this site; a process-env override is used as given.
 function wixCredentials(projectDir, env, dryRun) { return dryRun || process.env.WIX_AUTH_TOKEN ? { authToken: env.WIX_AUTH_TOKEN } : { tokenSource: wixAuth.createWixTokenSource({ projectDir, siteId: env.WIX_SITE_ID }) }; }
 async function loadCrosswalk(projectDir) { try { return await readJson(path.join(projectDir, 'state', 'crosswalk', 'quick-shopify.json')); } catch (error) { if (error.code === 'ENOENT') return {}; throw error; } }
-// Over the Wix cap: trim (never ask or skip); a half-cut tag is dropped. Reported via recoveries.
-// LIVE-VERIFIED (2026-11-15): Wix also caps the description's text at 10,000 bytes
-// ("plainDescription as text ... cannot exceed 10000 bytes"), tighter than the 16,000-character HTML cap.
-const MAX_DESCRIPTION_TEXT_BYTES = 9900;
-const textBytes = (html) => Buffer.byteLength(html.replace(/<[^>]*>/g, ''), 'utf8');
-function trimDescription(html) {
-  let cut = html.slice(0, MAX_DESCRIPTION_LENGTH);
-  while (textBytes(cut) > MAX_DESCRIPTION_TEXT_BYTES) cut = cut.slice(0, Math.floor(cut.length * MAX_DESCRIPTION_TEXT_BYTES / textBytes(cut) * 0.99));
-  if (cut.length === html.length) return html;
-  return cut.lastIndexOf('<') > cut.lastIndexOf('>') ? cut.slice(0, cut.lastIndexOf('<')) : cut;
-}
+const { trimDescription } = recovery;
 function canonicalProduct(row) {
   if (!text(row.id) || !text(row.title) || !text(row.handle)) throw new Error('missing product id, title, or handle');
   const names = (row.options || []).map((option) => text(option.name)).filter((name) => name && name.toLowerCase() !== 'title');

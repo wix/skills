@@ -73,3 +73,16 @@ A standalone product create writes no stock record, and Wix shows such a product
 (or on a resume, for a product whose stock is not yet confirmed) the adapter reads it back and writes its stock in one bulk
 reconcile: a product is in stock unless the store says `is_in_stock: false`. Stock that cannot be confirmed makes the import
 `partial` and is listed in `state/inventory-report.json`.
+
+The import fits the source into Wix's limits instead of stopping on the first refusal. Every loss is written to
+`execution/quick-limit-recoveries.ndjson` and the final report; nothing under a limit changes:
+
+- **Product tags.** A site holds a limited number of product tags. Tags a product uses are created first. Once Wix
+  answers `TAGS_REACHED_LIMIT`, every tag not already on the site is left out, listed in `skipped.product_tag` and
+  under "Product tags not created" in the final report, and the import goes on; products keep the tags that exist.
+- **Product descriptions.** The short and long descriptions are sent joined. When the joined HTML is over 16,000
+  characters or its text over Wix's 10,000-byte cap, it is trimmed from the end (never mid-tag) and recorded.
+- **Blog posts.** A post keeps its first 30 tags and first 10 categories (duplicates removed first), and an excerpt
+  over 500 characters is cut at the last whole word. The post itself is imported.
+
+Any other refusal still stops the import.

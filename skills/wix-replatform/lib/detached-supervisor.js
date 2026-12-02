@@ -60,7 +60,11 @@ function liveSupervisors(projectDir) {
   let names = [];
   try { names = fs.readdirSync(superviseDir(projectDir)); } catch { return []; }
   return names.filter((name) => name.endsWith('.supervisor.json'))
-    .map((name) => liveSupervisor(projectDir, name.slice(0, -'.supervisor.json'.length)))
+    .map((name) => {
+      const script = name.slice(0, -'.supervisor.json'.length);
+      const claim = liveSupervisor(projectDir, script);
+      return claim ? { ...claim, script } : null;
+    })
     .filter(Boolean);
 }
 
@@ -73,4 +77,4 @@ function stopSupervisors(projectDir, signal = 'SIGTERM') {
   return stopped;
 }
 
-module.exports = { supervisorClaimPath, supervisorResultPath, readJson, writeJson, runsEntry, isLiveSupervisor, liveSupervisor, liveSupervisors, stopSupervisors };
+module.exports = { safeScript, supervisorClaimPath, supervisorResultPath, readJson, writeJson, runsEntry, isLiveSupervisor, liveSupervisor, liveSupervisors, stopSupervisors };

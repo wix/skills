@@ -23,10 +23,13 @@ const { HARMONY_EDITOR_TYPE, STUDIO_TWO_EDITOR_TYPE } = require('../../../lib/ed
 // 'wix-stores' is the quick-mode step id; it is Wix Stores (215238eb-...), the same app as
 // `install-wix-stores` below. 1380b703-... is Wix eCommerce, which Stores installs as its own
 // dependency: installing it alone leaves the site without Stores.
-const APPS = { 'wix-stores': '215238eb-22a5-4c36-9e7b-e7c08025e04e', 'wix-blog': '14bcded7-0066-7c35-14d7-466cb3f09103' };
+// The feature table's apps (installed only when the source shows the feature) add their
+// quick ids here; each row's app was verified live through the Studio 2 editor route before it was added.
+const { FEATURE_APPS } = require('../../../lib/frontend-feature-apps.js');
+const APPS = { 'wix-stores': '215238eb-22a5-4c36-9e7b-e7c08025e04e', 'wix-blog': '14bcded7-0066-7c35-14d7-466cb3f09103', ...Object.fromEntries(FEATURE_APPS.map((row) => [row.quickId, row.appDefId])) };
 // Apps proven to install through the editor installation service on a Studio 2 site (with their
 // companions). Any other app on Studio 2 takes the generic installer and is read back.
-const STUDIO_TWO_EDITOR_APPS = new Set([APPS['wix-stores'], APPS['wix-blog']]);
+const STUDIO_TWO_EDITOR_APPS = new Set([APPS['wix-stores'], APPS['wix-blog'], ...FEATURE_APPS.map((row) => row.appDefId)]);
 
 // Additional app-install step ids, added for projects whose setup plan needs apps this
 // executor previously had no executor for at all (a plan naming any of these used to fail
@@ -43,6 +46,7 @@ const INSTALL_STEPS = {
   // Verified live 2026-10-27: the APIs name these ids when the app is missing.
   'install-wix-reviews': 'a95a5fce-e370-4402-9ce4-96956acc747d',
   'install-wix-back-in-stock': '16be6c71-d061-4f56-8cda-c6aa911d1832',
+  ...Object.fromEntries(FEATURE_APPS.map((row) => [row.stepId, row.appDefId])),
 };
 
 // Any other app needs no line here: a step that carries its own app id installs it,
@@ -256,6 +260,25 @@ async function isRegionalStep(step, dir) {
 const EDITOR_INSTALL_RETRY_STATUS = new Set([409, 428, 503]);
 const EDITOR_INSTALL_BUSY = /progress|busy|outdated|not ready/i;
 const EDITOR_INSTALL_RETRIES = 3;
+// HTTP 409 "ALREADY_EXISTS: an installation is already in progress for site …; refusing to install […]": another
+// install on the site (on a fresh site, often one still finishing) holds it, and Wix refused this whole call before
+// installing anything. The short busy waits above can expire while a legitimate install is still in progress.
+// A later retry can then install Stores immediately. An editor install runs about
+// 45 s, so setup waits up to 60 s for the other install to finish: after each wait it reads the list
+// again and sends only the apps still missing. Its own budget, apart from the busy retries; at most
+// 1 + waits.length calls, and no wait that would end more than EDITOR_INSTALL_IN_PROGRESS_BUDGET_MS after the first
+// such call was sent (counted from the send, so a slow answer shortens the waiting). Then it stops as before
+// (APP_INSTALL_NOT_VERIFIED, ask the user). Only the whole-call 409 is handled: an "in progress" failure row in a
+// 200 keeps the plain busy retries (no live run has shown one). The budget is per step: with the other retries and
+// steps, setup as a whole can still reach quick-run's SETUP_MS kill (accepted, rare).
+const EDITOR_INSTALL_IN_PROGRESS_WAITS_MS = Object.freeze([15_000, 20_000, 25_000]);
+const EDITOR_INSTALL_IN_PROGRESS_BUDGET_MS = 75_000;
+// Both markers: a 409 that says something else (or a 409 from another service) keeps the plain busy retries.
+function isInstallInProgress(error) {
+  if (!error || error.status !== 409) return false;
+  const text = `${error.message || ''} ${error.body ? JSON.stringify(error.body) : ''}`;
+  return /ALREADY_EXISTS/.test(text) && /already in progress/i.test(text);
+}
 // The install service answers a call that runs past its own 30 s limit with an error while the install goes
 // on and finishes (~45 s on 2026-11-11, import 7329eccb). A call that ran that long and ended without an answer
 // (such an error, a 5xx, a lost connection) is therefore sent again, up to this many calls in all, after a wait
@@ -280,8 +303,9 @@ function blockerError(blockerCode, message, recommendedAction, diagnostic) {
   return Object.assign(new Error(message), { blockerCode, recommendedAction, ...(diagnostic ? { diagnostic } : {}) });
 }
 
-// An install that Wix has not proven stops the run and asks the user. The one retry setup makes by itself is
-// the call that got no answer (EDITOR_INSTALL_NO_ANSWER_CALLS); after that it runs again only when the user says so.
+// An install that Wix has not proven stops the run and asks the user. The retries setup makes by itself are the
+// busy answers, an "installation already in progress" answer (EDITOR_INSTALL_IN_PROGRESS_WAITS_MS) and the call
+// that got no answer (EDITOR_INSTALL_NO_ANSWER_CALLS); after that it runs again only when the user says so.
 // `diagnostic` is one findable record of the stop (the blocker
 // file and the setup result carry it; the skill tells the agent to quote it): the step, the apps, the
 // site, which installer, which stage, the HTTP status and Wix's own words.
@@ -436,6 +460,9 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
   };
   let busyRetries = 0;
   let callsWithoutAnswer = 0;
+  // "An installation is already in progress" answers: how many, and when the first such call was sent.
+  let inProgressAnswers = 0;
+  let inProgressSince = null;
   // Apps an earlier call may have installed without telling us: the apps of a call of this run that got no
   // answer, and those a previous run left unconfirmed. Wix saying "nothing to add" for one of them means it is
   // there; for an app of a previous run that is only believed when the list shows it (that install is long over).
@@ -454,6 +481,28 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
       await sleep(5000 * busyRetries);
       return true;
     };
+    // The apps this call writes down that no earlier call had left unproven.
+    const markedByThisCall = missing.filter((id) => !unconfirmed.has(id));
+    // HTTP 409 "an installation is already in progress": Wix refused the whole call before installing anything, so
+    // it proves nothing either way. The apps only this call wrote down leave the record again (an app an earlier call
+    // left unproven stays). true = wait and go round again, reading the list first: an app the other install put
+    // there is not sent; the rest are.
+    const waitOutInProgress = async (serviceError) => {
+      inProgressAnswers += 1;
+      if (inProgressSince === null) inProgressSince = startedAt;
+      for (const id of markedByThisCall) unconfirmed.delete(id);
+      if (recordPages && markedByThisCall.length) {
+        // A record that cannot be cleared only means the app is sent again even if listed, as any unproven app is.
+        pages.record = await clearUnconfirmed(dir, siteId, pages.record, markedByThisCall).catch(() => pages.record);
+      }
+      const wait = EDITOR_INSTALL_IN_PROGRESS_WAITS_MS[inProgressAnswers - 1];
+      if (wait !== undefined && now() - inProgressSince + wait <= EDITOR_INSTALL_IN_PROGRESS_BUDGET_MS) {
+        await sleep(wait);
+        return true;
+      }
+      throw refuse(missing, `HTTP 409, another installation was still in progress on the site after ${inProgressAnswers} such answers over ${Math.round((now() - inProgressSince) / 1000)} s`,
+        { http: 409, serviceError });
+    };
     await writeAhead(missing);
     let reply;
     const startedAt = now();
@@ -462,6 +511,8 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
         () => uncertain(missing, `the editor installation service did not answer within ${Math.round(deadlineMs / 1000)} s`));
     } catch (error) {
       if (error.blockerCode || wixAuth.isRunInterruption(error)) throw error;
+      // Wix refused the whole call before installing anything.
+      if (isInstallInProgress(error) && await waitOutInProgress(error.message)) continue;
       if (EDITOR_INSTALL_RETRY_STATUS.has(error.status) && await again()) continue;
       // A timeout, any 5xx, or a lost connection may still have installed. The app is already recorded as
       // unconfirmed, so the next round sends it again whatever the list says.
@@ -642,8 +693,12 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
         : noEditorPart.includes(appDefId) ? { route: 'app-installer', reason: 'no_editor_part' } : null;
   if (studioTwoRan) return { method: SETUP_CHECK_METHODS.INSTALLED_APPS_READ, observed: { appDefId, installed: true, installCall: 'succeeded', ...catalog, ...studioTwoRan } };
   // `installCall` only when this run installed the app itself.
-  const ranInstall = harmony ? [...sentViaEditor, ...noEditorPart].includes(appDefId) : !installed;
+  // On Studio 2 an app this run did not send is listed by someone else's install (before the step, or while an
+  // "installation already in progress" answer held the site), so no install call is claimed.
+  const ranInstall = harmony ? [...sentViaEditor, ...noEditorPart].includes(appDefId) : studioTwoEditor ? false : !installed;
+  // A Studio 2 editor app this run never sent was listed by someone else's install, so no route ran here.
   const route = viaEditor ? { route: 'editor-installation', appPages: 'not-read' }
+    : studioTwoEditor ? { route: 'none', reason: 'already_listed' }
     : harmony ? { route: 'app-installer', reason: 'no_editor_part' }
       : editorType ? { route: 'app-installer', reason: `editor_${editorType}` } : { route: 'not-determined' };
   return { method: SETUP_CHECK_METHODS.INSTALLED_APPS_READ, observed: { appDefId, installed: true, ...(ranInstall ? { installCall: 'succeeded' } : {}), ...catalog, ...route } };

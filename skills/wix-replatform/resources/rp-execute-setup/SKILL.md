@@ -71,16 +71,21 @@ temporary workaround for an eCommerce feature closed on Harmony: re-check both o
 
 **An install that Wix has not proven stops setup, and you ask the user.** An install call that the service ends with a timeout
 or a server error, or that drops, after running 25 s or more is sent again by setup itself (three calls in all, the repeat going out about 50 s after the failed call was sent; the
-install service's own 30 s limit can end a call while the install finishes). An install that still has no answer
+install service's own 30 s limit can end a call while the install finishes). An HTTP 409 "an installation is
+already in progress" (another install still holds the site, often a new one) is waited out by setup itself: it
+waits 15, 20, then 25 s, reads the list again and sends only the apps still missing, at most four calls, its waits
+ending within 75 s of the first such call; do not ask the user while it waits. An install that still has no answer or is still refused
 then, or leaves the app off the installed-apps list, ends the step with
 `APP_INSTALL_OUTCOME_UNCERTAIN` or `APP_INSTALL_NOT_VERIFIED` (a login that expires mid-call is the exception,
 below). The app may then be missing from
 Business Manager and the editor even though the site's app list shows it on the editor route (the list says
 "on the site", never "installed"). On Harmony, setup writes every app
 down in `setup/harmony-app-pages.json` (`unconfirmed`) before it sends the call and clears it only once proven,
-so any stop leaves it there. Tell the
+so any stop leaves it there. The one exception is a call Wix refused as a whole with HTTP 409 "an installation
+is already in progress": Wix installed nothing for it, so the apps only that call wrote down leave the record again, and an app
+an earlier call or run left unproven stays. Tell the
 user in plain words what happened and ask whether to retry. **Never run setup again on your own.** When
-the user says retry, run setup again: it sends every recorded app to Wix again even if listed, and a
+the user says retry, run setup again: it sends every recorded app to Wix again even if listed, and every wanted app not yet listed, and a
 Wix "installed" answer clears the record. A retry that is refused stops again with Wix's own words. Put
 the blocker's `diagnostic` object on the last line of your question, unchanged, as one line of JSON. When
 the run is in Wix's managed migration sandbox, the sandbox's site-import service (`com.wixpress.ecom.bix-site-import`)

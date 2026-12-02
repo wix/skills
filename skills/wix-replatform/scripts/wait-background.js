@@ -8,7 +8,9 @@
 //
 //   node skills/wix-replatform/scripts/wait-background.js --project <dir> [--script <name>] [--timeout-ms <n>]
 //
-// --script      wait only for jobs whose script name contains this text
+// --script      wait only for jobs whose script name contains this text; an import supervisor is
+//               named `import-supervise:<id>` and also matches its id after sanitizing
+//               (characters outside [A-Za-z0-9_.-] become _)
 // --timeout-ms  longest wait (default 540000, under a host's 10-minute tool-call limit); 0 = status read
 //
 // Prints one JSON object. Exit 0: done or idle (nothing running). Exit 1: a job it waited for

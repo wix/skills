@@ -15,9 +15,9 @@
 // AI must look at (leftover leaves that are not in the suggestion's standard archive list, such as
 // plugin fields). Suggestions never change by themselves; a run edits the copied plan rows.
 
-const fs = require('fs');
-const path = require('path');
-const crypto = require('crypto');
+const fs = require('node:fs');
+const path = require('node:path');
+const crypto = require('node:crypto');
 const contract = require('./mapping-field-contract.js');
 const L = require('./source-location.js');
 const { buildCmsArchiveCollectionId } = require('./cms-collection-id.js');
