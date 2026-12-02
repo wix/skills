@@ -597,6 +597,9 @@ Find, search, query, and list products from a Wix Store using Catalog V3 Search 
 ### [Query Products (Catalog V1)](references/stores/query-products-catalog-v1.md)
 Query and list products from a Wix Store using the Catalog V1 Query Products endpoint. Use this recipe when the site's catalog version is CATALOG_V1. Covers basic queries, filtering, sorting, and paging.
 
+### [Pinterest Catalogs Sales Plan](references/stores/pinterest-catalogs-sales-plan.md)
+Helps a Wix store sell on Pinterest after it uploads its product catalog to a Pinterest business account through the Pinterest Catalogs sales channel: a short note on why Pinterest suits the business, then a plan the owner picks from, covering product readiness for Pinterest's catalog rules and a month of scheduled Pins that link to the products. Use when the owner says their store is connected to Pinterest, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
+
 ### [Manage Store Categories (Catalog V3)](references/stores/manage-store-categories-catalog-v3.md)
 Organizes a Wix Store's products into categories with the Catalog V3 Categories API. Covers listing the category tree and finding a category by name; creating categories and subcategories; renaming a category or changing its description or URL slug; hiding or showing it; reordering it or moving it under another parent; deleting it; and adding products to a category, removing them, listing what a category holds, or moving all of a category's products to another category. Use when the user wants to see, set up, reorganize or clean up their store categories, or asks which products are in a category.
 
