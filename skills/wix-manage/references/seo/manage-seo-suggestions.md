@@ -28,7 +28,7 @@ reference links cover deeper API cases.
 
 | User asks for | Call |
 |---|---|
-| SEO title or meta description options, ideas, or a better one for a page, store product, or blog post, including one the user is about to create | Generate Title Suggestions, Generate Description Suggestions |
+| SEO title or meta description options, ideas, or a better one for a page, store product, or blog post, including one the user is about to create | Generate Title Suggestions, Generate Description Suggestions, once there is a keyword (see [Title and description suggestions](#title-and-description-suggestions)) |
 | Alt text for images of a page, product, or post | Generate Alt Text Suggestions (one) or Bulk Generate Alt Text Suggestions (up to 20) |
 | Check or fix a page's heading hierarchy | Generate Heading Structure Suggestions |
 | Optimize or rewrite a page for a keyword, "improve this page's SEO" | Trigger Page Optimization, or Trigger Home Page Optimization for the homepage, then poll Get Page Optimization Results. Site pages only: not blog posts, store products, or booking services |
@@ -49,7 +49,23 @@ When the user asks for SEO title or meta description options, the options are
 the texts these generators return. Call them even when the request reads like
 a writing task ("give me a few titles", "just show me options"): do not write
 titles or descriptions yourself, and do not offer the page's current tags as
-options.
+options. Call them only once you have a keyword from the order under
+[Title and description suggestions](#title-and-description-suggestions). When
+the user named none, read the site's pages first, as that order says, and ask
+only what they leave open, in one question, as step 3 of that order says. That
+question is then the whole answer, with no template or placeholder titles ("[Your service] in
+Galway") beside it.
+
+Ground every suggestion in the user's words and the site, never in a guessed
+business. This covers what you send the generators and anything you write
+yourself, such as keywords or heading text: know what the business offers
+before you suggest. A site name or a location alone does not say what
+the business does; a site named "Luna Weddings" may belong to a planner, a
+photographer, or a florist. For title and description options, a keyword the
+user names is enough, as the keyword order under Title and description
+suggestions says; this does not change the focus keyword rules of page
+optimization. When neither the user nor the site says what the business
+offers, ask before you generate.
 
 Each call spends AI generation and returns fresh text; nothing is stored except
 page optimization results. Suggestions come back in the site's language, and
@@ -57,8 +73,10 @@ there is no parameter to change it.
 
 ## Find the page first
 
-Every flow except title and description needs the page's ID, and most need to
-know what the page renders today. Read it once with
+Every flow except title and description options for a keyword the user named
+needs one read of the site's pages: the others need the page's ID, and title and description need
+the page's focus keyword when the user named none. Most also need to know what
+the page renders today. Read the pages once with
 [List Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/list-item-seo-tags):
 
 ```
@@ -113,16 +131,42 @@ same page `STATIC_PAGE_V2`. Other item types are spelled the same in both:
 Both take the content in the request, so they work for any page, including one
 the site does not have yet, and neither needs the page's ID: for the homepage,
 call them directly without listing pages first when the user named a keyword.
-With no keyword, one List Item SEO Tags read gets the page's `isMain` focus
-keyword. Always send `pageType`. When
+A place alone ("we're in Galway") is not a keyword: it says where the
+business is, not what it offers.
+Always send `pageType`. When
 the user means the homepage ("homepage", "home page", "main page", the page at
 `/`), send `HOMEPAGE`; `WEBSITE_PAGE` or an omitted `pageType` is wrong for it.
 `WEBSITE_PAGE` (the default) is for any other site page; use `PRODUCT_PAGE`,
 `PRODUCT_CATEGORY_PAGE`, `BLOG_POST`,
 `BLOG_CATEGORY_PAGE`, `SERVICE_BOOKING_PAGE`, `EVENT_PAGE`,
 `RESTAURANT_MENU_PAGE`, `PORTFOLIO_PROJECT_PAGE`, or `OTHER_APP_PAGE` as fits.
-`primaryKeyword` is the keyword the user wants the page to rank for; when the
-user named none, use the page's `isMain` focus keyword if it has one.
+`primaryKeyword` is the keyword the user wants the page to rank for. The
+generators know nothing about the business beyond what you send, and every
+title is built around `primaryKeyword`, so a guessed one returns confident text
+for the wrong business. Take it in this order, and stop at the first that
+applies:
+
+1. The keyword the user named for the page, or one built from what they said
+   the page offers ("handmade leather wallet" for a wallet they are about to
+   list).
+2. The page's `isMain` focus keyword, from one List Item SEO Tags read. Make
+   this read before you ask the user anything: the page may already answer it.
+3. Neither, after that read: call no generator yet. If a title or meta description the owner
+   wrote (any `source` in that read except `TAG_SOURCE_DEFAULT_PATTERN`, which
+   only repeats the site name) says what the business offers, propose a
+   keyword built from it and ask the user to confirm it. Otherwise ask, in one short
+   question, what the business offers and what search it should be found for,
+   and end your answer there.
+   A location the user gave goes into that keyword or `businessLocation`; it
+   is never a business type. A broad stand-in such as "local business in
+   Galway" is a guess too, not a fallback: titles built on it fit no real
+   business, so ask instead of generating with it.
+
+`topic` is required on description calls and is never left out: take it from
+the same source as `primaryKeyword` (the user's words, the site's own text, or
+the keyword the user confirmed in step 3). `businessType` and
+`businessLocation` are optional: fill them only from the user's words or the
+site's own text, and leave them out rather than guess.
 
 [Generate Title Suggestions](https://dev.wix.com/docs/api-reference/business-management/seo/tag-suggestions-v1/generate-title-suggestions),
 `pageName` required:
@@ -142,7 +186,9 @@ POST https://www.wixapis.com/seo/suggestions/v1/tag-suggestions/title
 [Generate Description Suggestions](https://dev.wix.com/docs/api-reference/business-management/seo/tag-suggestions-v1/generate-description-suggestions),
 `pageName` and `topic` required; `primaryKeyword`, `toneOfVoice`,
 `businessType`, `businessLocation`, and `pageContent` (the page's text, up to
-100,000 characters) are optional hints that may or may not appear in the text:
+100,000 characters) are optional hints that may or may not appear in the text.
+When you have the page's text, or its current meta description, send it as
+`pageContent` so the descriptions follow what the business really offers:
 
 ```
 POST https://www.wixapis.com/seo/suggestions/v1/tag-suggestions/description
@@ -281,8 +327,12 @@ optimize one of those, do not set its focus keyword and do not trigger a job:
 both would fail. Lead with what you can do for it: offer title and description
 suggestions (`pageType` `BLOG_POST`, `PRODUCT_PAGE`, or `SERVICE_BOOKING_PAGE`)
 and alt text for its images. The reply offers all three, alt text included
-when the item has images, even when you already generated title and
-description options: a reply with no alt-text offer is incomplete. These are offers: apply no tag and do not edit
+unless you already know the item has no images, even when you already generated title and
+description options: a reply with no alt-text offer is incomplete. When the
+user named both the item and a keyword, call the title and description
+generators directly with the item's name as `pageName`: they need no item ID,
+so do not read or search for the item first. Offer alt text in
+words; find the item and its image URLs only after the user picks it. These are offers: apply no tag and do not edit
 the item's own text until the user picks one. Then add one short, friendly
 line saying that the full rewrite of headings and body text is available for
 the site's pages, and offer to run it on one of them. Do not mention errors or
