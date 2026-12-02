@@ -7,6 +7,7 @@ A binding-only consumer never sees the provider source. It decides what to wire 
 - `displayName` names the element and the state the value represents.
 - `description` states exactly when the value is true, and — for items meant to be bound — which element surface to bind it to.
 - Both are translatable free text — `displayName` max 100 chars, `description` max 300.
+- **A function parameter that takes a fixed set of strings is `textEnum`, not `text`** — each option's `value` exactly as the provider compares it. Values written only in a `description` or `displayName` are guessed wrong and the click does nothing. Values loaded at run time (collection IDs, categories) stay `text`. When the valid set depends on state (a quiz's active question), give each set its own setter. `console.error` a value outside the set.
 
 ## Extension Registration
 
@@ -47,7 +48,7 @@ context: {
       displayName: 'Checkout',
       function: {
         parameters: [
-          { dataType: 'text', displayName: 'Payment Method', description: 'How to pay' },
+          { dataType: 'textEnum', displayName: 'Payment Method', textEnum: { options: [{ value: 'card', displayName: 'Card' }, { value: 'paypal', displayName: 'PayPal' }] } },
           { dataType: 'number', displayName: 'Tip', optional: true },
         ],
         returns: { dataType: 'data', data: { items: { success: { dataType: 'booleanValue' }, orderId: { dataType: 'text' } } } },

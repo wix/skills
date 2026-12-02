@@ -122,6 +122,8 @@ functions: {
 
 ## Functions with TextEnum Parameters
 
+A parameter that accepts only a closed set of strings is `textEnum`, never `text` with the values in `displayName` or `description`. The editor and the consumer see only the manifest: `textEnum` reaches them as the exact values, `text` as any string, so the caller guesses (`'Pending'` for `'pending'`) and the function gets a value it does not handle. Each `options[].value` is exactly the string the implementation compares against. Values that come from site data at run time (collection IDs, category names) stay `text`.
+
 ```typescript
 functions: {
   getNextStatus: {
