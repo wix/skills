@@ -257,10 +257,29 @@ async function importData(projectDir) {
   wix = await clientFor('product_tag');
   if (wix) {
     const existingProductTags = new Map(((await wix.send(writers.buildListStoresProductTagsRequest())).tags || []).map((item) => [slug(item.name), item]));
-    for (const row of await readLines(path.join(sourceDir, 'product_tag.ndjson'))) {
+    // A site holds a limited number of product tags. Tags a product uses are created first, so when the source has
+    // more tags than room, the room goes to tags that show on a product; once Wix says the site is full, every tag
+    // not already on the site is left out, recorded, and the import goes on (products keep the tags that exist).
+    const usedTagIds = new Set((await readLines(path.join(sourceDir, 'product.ndjson'))).flatMap((row) => (row.tags || []).map((tag) => String(tag.id))));
+    const tagRows = await readLines(path.join(sourceDir, 'product_tag.ndjson'));
+    const orderedTagRows = [...tagRows.filter((row) => usedTagIds.has(String(row.id))), ...tagRows.filter((row) => !usedTagIds.has(String(row.id)))];
+    let tagLimitReached = false;
+    const skipTag = (row) => { summary.skipped ||= {}; summary.skipped.product_tag ||= []; summary.skipped.product_tag.push({ sourceId: String(row.id), name: text(row.name), reason: 'destination_tag_limit_reached' }); };
+    // First time a tag is left out: one row in the recovery ledger, saved with the crosswalk (a resume does not repeat it).
+    const omitTag = async (row) => { skipTag(row); if (!dryRun) await recovery.appendRecoveries(projectDir, planResult.adapter, row.id, [{ code: 'stores_product_tag_site_limit', field: 'product_tag', action: 'omitted', outcome: 'skipped', name: text(row.name) }]); remember('product_tag', row.id, null); await checkpointCrosswalk(); };
+    for (const row of orderedTagRows) {
+      const saved = crosswalk.product_tag && Object.prototype.hasOwnProperty.call(crosswalk.product_tag, String(row.id));
+      if (saved && crosswalk.product_tag[String(row.id)] === null) { skipTag(row); continue; }
       if (seen('product_tag', row.id)) { productTagIds.set(String(row.id), seen('product_tag', row.id)); continue; }
       const key = slug(row.name); const existing = existingProductTags.get(key);
-      const response = existing || (await wix.send(writers.buildCreateStoresProductTagRequest(text(row.name)))).tag;
+      if (!existing && tagLimitReached) { await omitTag(row); continue; }
+      let response = existing;
+      if (!response) {
+        try { response = (await wix.send(writers.buildCreateStoresProductTagRequest(text(row.name)))).tag; } catch (error) {
+          if (wixAuth.isRunInterruption(error) || !(error.applicationErrorCode === 'TAGS_REACHED_LIMIT' || /TAGS_REACHED_LIMIT/.test(error.message))) throw error;
+          tagLimitReached = true; await omitTag(row); continue;
+        }
+      }
       productTagIds.set(String(row.id), response.id); remember('product_tag', row.id, response.id); await checkpointCrosswalk();
     }
     summary.imported.product_tag = productTagIds.size;
@@ -287,9 +306,11 @@ async function importData(projectDir) {
     for (const row of await readLines(path.join(sourceDir, 'post.ndjson'))) {
       if (seen('post', row.id)) { posts += 1; continue; }
       await appendAudit(projectDir, { phase: 'post', sourceId: String(row.id), state: 'creating_draft' }, dryRun);
-      const draft = await writers.createDraftPost(wix, { title: text(row.title?.rendered), memberId: fallbackMemberId, richContent: await writers.convertHtmlToRichContent(wix, row.content?.rendered || '<p></p>'), excerpt: text(row.excerpt?.rendered), slug: slug(row.slug), categoryIds: (row.categories || []).map((id) => blogCategoryIds.get(String(id))).filter(Boolean), tagIds: (row.tags || []).map((id) => blogTagIds.get(String(id))).filter(Boolean), firstPublishedDate: Number.isNaN(new Date(row.date).valueOf()) ? undefined : new Date(row.date).toISOString() });
+      const limited = recovery.normalizeBlogPost({ excerpt: text(row.excerpt?.rendered), categoryIds: (row.categories || []).map((id) => blogCategoryIds.get(String(id))).filter(Boolean), tagIds: (row.tags || []).map((id) => blogTagIds.get(String(id))).filter(Boolean) });
+      const draft = await writers.createDraftPost(wix, { title: text(row.title?.rendered), memberId: fallbackMemberId, richContent: await writers.convertHtmlToRichContent(wix, row.content?.rendered || '<p></p>'), excerpt: limited.excerpt, slug: slug(row.slug), categoryIds: limited.categoryIds, tagIds: limited.tagIds, firstPublishedDate: Number.isNaN(new Date(row.date).valueOf()) ? undefined : new Date(row.date).toISOString() });
       await appendAudit(projectDir, { phase: 'post', sourceId: String(row.id), state: 'publishing_draft', targetId: draft.id }, dryRun);
       if (!dryRun) await writers.publishDraftPost(wix, draft.id); remember('post', row.id, draft.id); posts += 1;
+      if (limited.recoveries.length) { if (!dryRun) await recovery.appendRecoveries(projectDir, planResult.adapter, row.id, limited.recoveries); recovery.recordRecoveredRecord(summary, limited.recoveries); }
       await checkpointCrosswalk(); await appendAudit(projectDir, { phase: 'post', sourceId: String(row.id), state: 'completed', targetId: draft.id }, dryRun);
     }
     summary.imported.post = posts;
@@ -337,7 +358,11 @@ async function importData(projectDir) {
       if (heldProduct) { holdCollision('stores/product', 'product', row.id, heldProduct); continue; }
       const actualPrice = price(row.prices?.price, row.prices?.currency_minor_unit); const regular = price(row.prices?.regular_price, row.prices?.currency_minor_unit);
       const normalized = recovery.normalizeProduct({ sourceId: row.id, sku: nonEmpty(row.sku) || '', tagIds: (row.tags || []).map((tag) => productTagIds.get(String(tag.id))).filter(Boolean) });
-      const created = existingProducts.get(sourceSlug) || (productSlugCounts.get(baseSlug) > 1 && existingProducts.get(baseSlug)) || await writers.createStoresProduct(wix, { name: text(row.name), slug: sourceSlug, description: composeProductDescription({ description: row.description, shortDescription: row.short_description }), productType: 'PHYSICAL', visible: true, tags: { publicTags: { tagIds: normalized.tagIds } }, media: { itemsInfo: { items: resolveImageUrls(row.images).map(({ url, altText, displayName }) => ({ url, ...(altText ? { altText } : {}), ...(displayName ? { displayName } : {}) })) } }, variantsInfo: { variants: [{ visible: true, sku: normalized.sku || undefined, inStock: row.is_in_stock !== false, price: { actualPrice: { amount: actualPrice }, ...(Number(regular) > Number(actualPrice) ? { compareAtPrice: { amount: regular } } : {}) } }] } });
+      // The short and long descriptions are sent joined, so the joined text is what must fit Wix's limits.
+      const fullDescription = composeProductDescription({ description: row.description, shortDescription: row.short_description });
+      const description = fullDescription && recovery.trimDescription(fullDescription);
+      if (description !== fullDescription) normalized.recoveries.push({ code: 'stores_product_description_length', field: 'description', action: 'trimmed', originalLength: fullDescription.length });
+      const created = existingProducts.get(sourceSlug) || (productSlugCounts.get(baseSlug) > 1 && existingProducts.get(baseSlug)) || await writers.createStoresProduct(wix, { name: text(row.name), slug: sourceSlug, description, productType: 'PHYSICAL', visible: true, tags: { publicTags: { tagIds: normalized.tagIds } }, media: { itemsInfo: { items: resolveImageUrls(row.images).map(({ url, altText, displayName }) => ({ url, ...(altText ? { altText } : {}), ...(displayName ? { displayName } : {}) })) } }, variantsInfo: { variants: [{ visible: true, sku: normalized.sku || undefined, inStock: row.is_in_stock !== false, price: { actualPrice: { amount: actualPrice }, ...(Number(regular) > Number(actualPrice) ? { compareAtPrice: { amount: regular } } : {}) } }] } });
       if (normalized.recoveries.length) { if (!dryRun) await recovery.appendRecoveries(projectDir, planResult.adapter, row.id, normalized.recoveries); recovery.recordRecoveredRecord(summary, normalized.recoveries); }
       const targets = (row.categories || []).map((category) => categoryIds.get(String(category.id))).filter(Boolean); if (targets.length) await writers.bulkAddItemToCategories(wix, { productId: created.id, categoryIds: targets }); remember('product', row.id, created.id); if (!dryRun) catalogBaseline.clearCollision(projectDir, 'stores/product', row.id); products += 1;
       await queueStock(row, created.id, sourceSlug);

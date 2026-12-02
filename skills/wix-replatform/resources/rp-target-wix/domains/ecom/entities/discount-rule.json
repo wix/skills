@@ -110,7 +110,7 @@
     {
       "code": "rule-definitions-via-bridge-plugin-not-rest",
       "severity": "warning",
-      "summary": "The source rule configuration has no REST route at all (wp-admin/admin.php?page=woo_discount_rules renders it, with no API) -- it is read via wix-wp-plugin-v2's discover-structure/query-structure against the plugin's own wdr_rules table instead, VERIFIED LIVE 2026-08-28 against an anonymized live source. This requires the site owner to have installed wix-wp-plugin-v2 (see plugins/wix-wp-plugin-v2/README.md) -- a source with only a standard WooCommerce REST credential and no bridge plugin installed cannot migrate this entity's data at all, only reconfigure it manually in Wix."
+      "summary": "The source rule configuration has no REST route at all (wp-admin/admin.php?page=woo_discount_rules renders it, with no API) -- it is read via wix-wp-plugin-v2's discover-structure/query-structure against the plugin's own wdr_rules table instead, VERIFIED LIVE 2026-08-28 against an anonymized live source. This requires the site owner to have installed wix-wp-plugin-v2 (see rp-source-wordpress/SKILL.md, \"Optional: the Wix migration plugin\") -- a source with only a standard WooCommerce REST credential and no bridge plugin installed cannot migrate this entity's data at all, only reconfigure it manually in Wix."
     },
     {
       "code": "buy-x-get-y-is-supported-but-undocumented",

@@ -268,22 +268,33 @@ function createCsvExtractor({ projectDir, schema, catalog = loadCsvCatalog(), sa
       const compile = (header) => { if (header !== lastHeader) { compiled = compileRole(role, header, dialect.emptyPolicy); lastHeader = header; } return compiled; };
       const skuToId = new Map();
       const childrenOf = new Map();
+      const keep = sample ? new Set() : null;
+      // With child rows, the sampled parents are the first `sampleSize` parent rows in file order, chosen in the
+      // first pass: a child row may come before its parent, so the second pass cannot learn them as it goes.
+      // Both passes count rows, not distinct IDs, so a blank or repeated ID picks the same rows in each.
+      const preselected = Boolean(sample && role.child);
+      let parentRows = 0;
+      // A parent's key (sample and variation list): its ID, or its SKU when the ID is blank, so blank-ID parents
+      // do not share one key.
+      const sampleKey = (id, sku) => (id != null ? String(id) : sku ? `sku:${sku}` : null);
       if (role.child) {
         const parents = [];
         for await (const { header, row } of rows(stream)) {
           const c = compile(header);
           const rec = c.build(row, { child: c.isChild(row) });
           if (c.isChild(row)) parents.push([c.parentRef(row), rec[role.keyField]]);
-          else if (rec.sku) skuToId.set(String(rec.sku), rec[role.keyField]);
+          else {
+            if (rec.sku) skuToId.set(String(rec.sku), rec[role.keyField]);
+            if (preselected && parentRows < sampleSize) { parentRows += 1; keep.add(sampleKey(rec[role.keyField], rec.sku)); }
+          }
         }
         for (const [ref, id] of parents) {
-          const parentKey = ref === null ? null : skuToId.has(ref) ? String(skuToId.get(ref)) : ref;
+          const parentKey = ref === null ? null : skuToId.has(ref) ? sampleKey(skuToId.get(ref), ref) : ref;
           if (!childrenOf.has(parentKey)) childrenOf.set(parentKey, []);
           childrenOf.get(parentKey).push(id);
         }
       }
       const taxonomies = (role.derived || []).map((d) => createTaxonomy(d));
-      const keep = sample ? new Set() : null;
       const counts = Object.fromEntries(Object.keys(out).map((k) => [k, 0]));
       for await (const { header, row } of rows(stream)) {
         const c = compile(header);
@@ -291,22 +302,26 @@ function createCsvExtractor({ projectDir, schema, catalog = loadCsvCatalog(), sa
           const rec = c.build(row, { child: true });
           const ref = c.parentRef(row);
           const parentId = ref === null ? null : skuToId.has(ref) ? skuToId.get(ref) : (/^\d+$/.test(ref) ? Number(ref) : ref);
-          if (sample && !keep.has(String(parentId))) continue;
+          if (sample) {
+            const k = ref === null ? null : skuToId.has(ref) ? sampleKey(skuToId.get(ref), ref) : String(parentId);
+            if (k === null || !keep.has(k)) continue;
+          }
           setPath(rec, role.child.parentRef.field, parentId);
           out[childId].writer.append(rec); counts[childId] += 1;
           continue;
         }
-        if (sample && keep.size >= sampleSize) continue;
+        if (sample && (preselected ? counts[role.entity] : keep.size) >= sampleSize) continue;
         const rec = c.build(row);
         for (const [i, t] of taxonomies.entries()) {
           const raw = c.cell(row, c.derived[i].i);
           if (raw) setPath(rec, t.d.field, t.add(raw));
         }
         if (role.child?.listField) {
-          const kids = childrenOf.get(String(rec[role.keyField])) || (rec.sku ? childrenOf.get(String(rec.sku)) : null);
+          const key = sampleKey(rec[role.keyField], rec.sku); // null for a parent with no ID and no SKU: it has no variations
+          const kids = (key === null ? null : childrenOf.get(key)) || (rec.sku ? childrenOf.get(String(rec.sku)) : null);
           if (kids?.length) setPath(rec, role.child.listField, kids);
         }
-        if (sample) keep.add(String(rec[role.keyField]));
+        if (sample && !preselected) keep.add(String(rec[role.keyField]));
         out[role.entity].writer.append(rec); counts[role.entity] += 1;
       }
       for (const t of taxonomies) { const recs = t.records(); out[t.d.entity].writer.appendAll(recs); counts[t.d.entity] += recs.length; }

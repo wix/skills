@@ -90,7 +90,7 @@ One credential covers both private WordPress/WooCommerce REST (`wp/v2`, `wc/v3`)
 (0.5.0+) admits `manage_options` or `manage_woocommerce`, so it works with or without
 WooCommerce; it has no key of its own. A site without WooCommerce running a bridge copy older
 than 0.5.0 answers 403 to every user; discovery reports `bridge_plugin_update_required` --
-ask the site owner to upload the current zip. An old env file that still has
+ask the site owner to upload the current zip (see "Optional: the Wix migration plugin"). An old env file that still has
 `WMH2_MIGRATION_KEY` is harmless: the value is ignored.
 
 Key sensitivity is predefined and does not change at runtime. Requiredness is separate
@@ -119,6 +119,36 @@ return 401/403 with the WordPress Application Password.
 WordPress API is reached through a public tunnel but media/file URLs inside records still
 point at `localhost` or another private origin. If they are blank, generated readers may
 rewrite localhost/private origins to `WP_BASE_URL` when `WP_BASE_URL` is public.
+
+### Optional: the Wix migration plugin
+
+Right after the user saves the Application Password (only in the `also include
+private/authenticated data` scope), show this once, unchanged except the link:
+
+> **Optional: install the Wix migration plugin (about 2 minutes)**
+> It lets us read data WordPress doesn't share through its normal API, such as discount
+> rules and plugin tables. It never changes your site's content or store data, it only
+> reads it; when activated it only removes its own older settings. It uses the same
+> password you just gave us, and you can delete it after the migration.
+> 1. Download: **[wix-wp-plugin-v2.zip](https://github.com/wix/skills/raw/main/skills/wix-replatform/resources/rp-source-wordpress/bridge-plugin/wix-wp-plugin-v2.zip)**
+> 2. In WordPress admin, go to **Plugins → Add New Plugin → Upload Plugin**.
+> 3. Choose the downloaded zip, click **Install Now**, then **Activate**.
+> 4. Tell me when it's done, or say "skip".
+>
+> This step is optional. If you skip it, the migration still works: your core data, such
+> as products, orders and contacts, is imported without it. Only the data that needs the
+> plugin is left out, and we will tell you what that is.
+
+- The same file is in this skill at `bridge-plugin/wix-wp-plugin-v2.zip`; a user on their
+  own computer may be given that path instead of the link.
+- "Skip", or no answer, is a normal answer: continue without the plugin and do not ask
+  again this run, unless a later step needs it for data the user wants — then offer once
+  more, naming that data.
+- After "done", run discovery. `plugin-coverage.json`'s `bridgePlugin.present` says whether the plugin
+  answered; `reason` says why not: `not-installed` (tell the user in one line to check it is
+  uploaded and activated), `update-required` (upload the current zip again), `refused` (the
+  Application Password user is not an administrator or shop manager). Then continue. When
+  `false`, report `bridgePlugin.skippedEntities` as the data left out without the plugin.
 
 `config/source.<platform>.env` is a secret-bearing file once it may contain real values.
 Do not read it with whole-file commands that print its contents into tool output. Check

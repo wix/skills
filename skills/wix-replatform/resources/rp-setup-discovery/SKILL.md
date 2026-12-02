@@ -269,6 +269,13 @@ Do not assert "manual" / "cannot self-provision" by assumption — check the API
   **`start-back-in-stock-collection`** (turns on "Notify When Available"; emit it only when
   the source has requests). `lib/app-requirements.js` lists both apps; the collection step is
   read back from the Back in Stock settings. Both are automatable.
+- A Studio 2 destination (`targetSiteType: studio2`) follows the source's features: run
+  `scripts/source-features.js <projectDir> [--source <url>]`, which reads the source home page and writes
+  `setup/source-features.json`. Emit one install step per feature found, with the row's `stepId` from
+  `lib/frontend-feature-apps.js` (today `search` → **`install-wix-site-search`**, Wix Site Search; `instagram-feed` →
+  **`install-wix-instagram-feed`**, Wix Instagram Feed); quick mode does
+  this itself. No feature found, no step: never install a feature app because of the site type. The copy's export
+  comes after these steps.
 - Any other Wix app the source needs is a step `{ "id": "<unique id>", "kind": "installApp", "appDefId": "<app id>" }`;
   no executor change is needed. On a Harmony site two apps that add the same pages (Stores and
   Bookings) cannot both install: the earlier step wins and the later one is deferred (see

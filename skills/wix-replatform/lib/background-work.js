@@ -14,7 +14,8 @@
 // A run is running while its newest record is not terminal and its pid is alive on this host.
 // A run whose pid is gone without a terminal record ended abnormally (failed).
 // Limitations: a run written from another host is not waited for; a reused pid keeps a dead run
-// "running" until the wait's timeout.
+// "running" until the wait's timeout; skipping the wait's own ancestors (its supervisor, agent or
+// runner) needs /proc, so without it (macOS) only the direct parent is skipped.
 
 const fs = require('node:fs');
 const os = require('node:os');
@@ -81,16 +82,22 @@ function extractJob(projectDir) {
     startedAt: status.startedAt, lastAt: status.finishedAt || status.startedAt, ...(status.out ? { out: status.out } : {}) };
 }
 
-function supervisorJobs(projectDir) {
+function supervisorJobs(projectDir, skip) {
   return require('./detached-supervisor.js').liveSupervisors(projectDir)
-    .map((claim) => ({ kind: 'import-supervisor', name: 'import-supervise', status: 'running', pid: claim.pid, startedAt: claim.startedAt }));
+    .filter((claim) => !skip.has(claim.pid))
+    .map((claim) => ({ kind: 'import-supervisor', name: `import-supervise:${claim.script}`, script: claim.script, status: 'running', pid: claim.pid, startedAt: claim.startedAt }));
 }
 
-// Every known job of the project; `script` keeps those whose name contains it.
+// Every known job of the project; `script` keeps those whose name contains it. A supervisor job is
+// named `import-supervise:<id>` (the id as its claim file names it), so it also matches its id
+// after the same sanitizing (`import/products` matches `import_products`).
 function backgroundJobs(projectDir, { script = null } = {}) {
   const dir = path.resolve(projectDir);
-  const jobs = [...progressJobs(dir, ancestors()), extractJob(dir), ...supervisorJobs(dir)].filter(Boolean);
-  return script ? jobs.filter((job) => String(job.name).includes(script)) : jobs;
+  const skip = ancestors();
+  const jobs = [...progressJobs(dir, skip), extractJob(dir), ...supervisorJobs(dir, skip)].filter(Boolean);
+  const { safeScript } = require('./detached-supervisor.js');
+  const matches = (job) => String(job.name).includes(script) || (job.kind === 'import-supervisor' && job.script === safeScript(script));
+  return script ? jobs.filter(matches) : jobs;
 }
 
 // A zombie (exited, not yet reaped by its parent) still answers kill(pid, 0); it is not running.
