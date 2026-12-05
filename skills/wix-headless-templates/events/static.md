@@ -100,6 +100,9 @@ The registration branches on the event's state first, then on its type:
   paused. `registrationOpen` is the one state that renders a picker or a form.
 - `registrationType`: "TICKETING" renders the tier picker, "RSVP" the organizer's form,
   "EXTERNAL" a link to `externalUrl`, "NONE" nothing.
+- `seating` true (a ticketed event sold from the organizer's seating map) renders no tier picker:
+  it renders the seat map and its picks, under "Seated events" below. The registration store
+  loads no tiers for it.
 - `waitlistOnly` makes the RSVP button a waitlist action. `membersOnly` says so; the login
   itself belongs to the members layer.
 - `paths` is what makes the hosted checkout return to files: pass the confirmation page and the
@@ -200,12 +203,82 @@ Wix static hosting serves files. Make every page a file in the root and link to 
 visitor a 404 page. Write the pages' scripts as files of their own and keep each file small; a
 page's code travels as text in the upload call.
 
+## Seated events
+
+A seated event sells places on the organizer's map: a seat, a quantity in a standing area, or a
+table sold whole. Each place's category names the ticket it sells, so the place sets the price.
+Two files carry it:
+
+- `/js/wix/seating-store.js`: `createSeatingStore(event, { paths })`, the same shape as the other
+  stores. It imports `/js/wix/events-registration-core.js`, Wix's seating rules.
+- `/js/wix/seating-plan-viewer.js`: the map, `mountSeatingPlanViewer(container, props)`, which
+  returns `update(props)` and `unmount()`. It draws the plan, pans, zooms, and handles the
+  keyboard and screen readers. Give its container a height.
+
+A page without a bundler can't install npm packages, so `events-registration-core.js` and
+`seating-plan-viewer.js` are copies of Wix's npm packages' browser bundles, at the versions the
+solution pins: the same code a site with a bundler installs from npm. The site serves them itself,
+and nothing loads from a CDN. The install replaces them on every run, so never edit them, and
+import them by their `/js/wix/` paths.
+
+Load them only on a seated event, with `import()`: an event without a map then downloads none of
+it (the map is the heavy part), and a failed load stays on the seated event, which says the seats
+couldn't load.
+
+When `js/wix/` has no `seating-store.js`, this install's package versions don't ship the bundles.
+Then the event renders no picker: say that seats for this event can't be picked on this page yet,
+in the site's voice, and tell the owner in the close.
+
+The state: `seatingMap` (null while `loading`; null alone means the map couldn't load, so say so
+and sell nothing), `seatSelections`, `selectedPlaceIds`, `placeTotals`, `ticketCount`,
+`ticketLimitPerOrder`, `totals`, `canCheckout`, `submitting`, `error`, `tiers` (for the legend:
+`seatingMap.tierColors[tier.id]` is a tier's color). The actions: `togglePlace(placeId)`,
+`setAreaQuantity(placeId, quantity, optionId?)`, `setPlaceOption(placeId, optionId)`,
+`setGuestPrice(tierId, value)`, `clearPlaces()`, `checkout()`. `seatingMap.places[placeId]` names
+each pick: `label`, `section`, `kind` ("seat", "area" or "table"), `tierId`, `remaining`.
+
+```js
+// Only when event.seating, after the event loaded (see the pattern above). When an import
+// rejects, say the seats couldn't load and sell nothing.
+var [{ createSeatingStore }, { mountSeatingPlanViewer }] = await Promise.all([
+  import("/js/wix/seating-store.js"),
+  import("/js/wix/seating-plan-viewer.js"),
+]);
+var seats = createSeatingStore(event, { paths: paths });
+var viewer = null;
+function render(s) {
+  if (s.seatingMap) {
+    var props = {
+      plan: s.seatingMap.plan,
+      categoryColors: s.seatingMap.categoryColors,
+      placesStock: s.seatingMap.placesStock,
+      selectedPlaceIds: s.selectedPlaceIds,
+      onPlaceActivate: function (place) { seats.togglePlace(place.id); },
+    };
+    if (viewer) viewer.update(props);
+    else viewer = mountSeatingPlanViewer(mapEl, props);
+  }
+  // the picks (seatingMap.places[sel.placeId].label, placeTotals), the totals, s.error, the CTA on s.canCheckout
+}
+seats.subscribe(render);
+render(seats.getState());
+seats.start();
+checkoutEl.addEventListener("click", function () { seats.checkout().catch(function () {}); });
+```
+
+The map is the picker. Clicking an area adds one place; its quantity goes in a stepper beside the
+pick (`setAreaQuantity`). A tier with pricing options gets a choice beside each pick
+(`setPlaceOption`), and a donation tier gets an amount field (`setGuestPrice`). Pass
+`categoryColors` as they are: they are the organizer's. A seat taken meanwhile reloads the map,
+and `checkout()` rejects with the message in `error`.
+
 ## Rules
 
 - Registration goes through the registration store and the layer; the sequence (tier read,
   reservation, redirect session, RSVP) stays in them.
 - Branch on the registration state, then the type; an RSVP event never shows a ticket picker, a
-  ticketed event never an RSVP form.
+  ticketed event never an RSVP form, a seated event (`seating`) neither: its seat map, or the note
+  when the install has no seating store.
 - The RSVP form is the organizer's: every control, its inputs by `name`, `mandatory` marked,
   `options` as the only choices.
 - Render form fields once; a render touches the values, the button and the error, not the
@@ -231,7 +304,8 @@ page's code travels as text in the upload call.
 payment method and a premium plan; free and RSVP events work without. Until both are done,
 `checkout()` reports that ticket sales are not switched on yet. Give both links in the close. Tax
 settings, fees, ticket limits and the RSVP form are dashboard settings the site renders as they
-are.
+are. So is a seating map: the organizer builds it in the event's Tickets tab, and the event page
+shows it with no change to the site.
 
 ## Seeding
 

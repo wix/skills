@@ -339,6 +339,9 @@ export function pageUrlOf(value: unknown): string {
   return `${base}${v.path ?? ""}`;
 }
 
+/** The Wix Seating app — a seated event's `registration.tickets.stockManagerAppId`. */
+export const SEATING_APP_ID = "64e6bcf3-b6e2-456a-81f9-b0cfbdd5c2c3";
+
 export function toDetail(raw: Raw, imgSrc: ImgSrc): EventDetail {
   const summary = toSummary(raw, imgSrc);
   const reg: Raw = raw.registration ?? {};
@@ -378,5 +381,7 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): EventDetail {
     taxSettings: toTaxSettings(reg.tickets?.taxSettings),
     // Wix default 20, max 50 — the reservation rejects a larger order with an opaque error.
     ticketLimitPerOrder: Number.isInteger(limit) && limit > 0 ? Math.min(limit, 50) : 20,
+    // Tickets sold from a seating map: the organizer connected one in the dashboard (Tickets → Seating map).
+    seating: summary.registrationType === "TICKETING" && reg.tickets?.stockManagerAppId === SEATING_APP_ID,
   };
 }

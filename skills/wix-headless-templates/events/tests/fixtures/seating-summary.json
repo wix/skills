@@ -1,0 +1,404 @@
+{
+  "summary": {
+    "plan": {
+      "id": "plan-1",
+      "externalId": "wix.events.v1.event:evt-seated",
+      "title": "Seated Free Night map",
+      "sections": [
+        {
+          "id": 0,
+          "title": "Main",
+          "config": {},
+          "elements": [
+            {
+              "id": 1,
+              "title": "Row A",
+              "type": "ROW",
+              "capacity": 6,
+              "categoryId": 1,
+              "sequencing": {
+                "startAt": "1",
+                "labels": [
+                  "1",
+                  "2",
+                  "3",
+                  "4",
+                  "5",
+                  "6"
+                ],
+                "reverseOrder": false
+              },
+              "overrides": [],
+              "places": [
+                {
+                  "index": 0,
+                  "id": "0-1-1",
+                  "label": "1",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 1,
+                  "id": "0-1-2",
+                  "label": "2",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 2,
+                  "id": "0-1-3",
+                  "label": "3",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 3,
+                  "id": "0-1-4",
+                  "label": "4",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 4,
+                  "id": "0-1-5",
+                  "label": "5",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 5,
+                  "id": "0-1-6",
+                  "label": "6",
+                  "capacity": 1,
+                  "elementType": "ROW",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                }
+              ],
+              "uiProperties": {
+                "x": 100,
+                "y": 100,
+                "width": 300,
+                "height": 40,
+                "shapeType": "UNKNOWN_TYPE",
+                "labelPosition": "UNKNOWN_POSITION",
+                "seatLayout": [],
+                "icon": "UNKNOWN_ICON",
+                "seatNumbering": "UNKNOWN_NUMBERING"
+              }
+            },
+            {
+              "id": 2,
+              "title": "Standing",
+              "type": "AREA",
+              "capacity": 10,
+              "categoryId": 1,
+              "overrides": [],
+              "places": [
+                {
+                  "index": 0,
+                  "id": "0-2-A",
+                  "label": "A",
+                  "capacity": 10,
+                  "elementType": "AREA",
+                  "categoryId": 1,
+                  "type": "STANDARD"
+                }
+              ],
+              "uiProperties": {
+                "x": 100,
+                "y": 200,
+                "width": 300,
+                "height": 120,
+                "shapeType": "UNKNOWN_TYPE",
+                "labelPosition": "UNKNOWN_POSITION",
+                "seatLayout": [],
+                "icon": "UNKNOWN_ICON",
+                "seatNumbering": "UNKNOWN_NUMBERING"
+              }
+            },
+            {
+              "id": 3,
+              "title": "Table 1",
+              "type": "TABLE",
+              "capacity": 4,
+              "categoryId": 2,
+              "sequencing": {
+                "startAt": "1",
+                "labels": [
+                  "1",
+                  "2",
+                  "3",
+                  "4"
+                ],
+                "reverseOrder": false
+              },
+              "overrides": [],
+              "places": [
+                {
+                  "index": 0,
+                  "id": "0-3-1",
+                  "label": "1",
+                  "capacity": 1,
+                  "elementType": "TABLE",
+                  "categoryId": 2,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 1,
+                  "id": "0-3-2",
+                  "label": "2",
+                  "capacity": 1,
+                  "elementType": "TABLE",
+                  "categoryId": 2,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 2,
+                  "id": "0-3-3",
+                  "label": "3",
+                  "capacity": 1,
+                  "elementType": "TABLE",
+                  "categoryId": 2,
+                  "type": "STANDARD"
+                },
+                {
+                  "index": 3,
+                  "id": "0-3-4",
+                  "label": "4",
+                  "capacity": 1,
+                  "elementType": "TABLE",
+                  "categoryId": 2,
+                  "type": "STANDARD"
+                }
+              ],
+              "reservationOptions": {
+                "reserveWholeElement": true
+              },
+              "uiProperties": {
+                "x": 500,
+                "y": 120,
+                "width": 120,
+                "height": 80,
+                "shapeType": "UNKNOWN_TYPE",
+                "labelPosition": "UNKNOWN_POSITION",
+                "seatLayout": [],
+                "icon": "UNKNOWN_ICON",
+                "seatNumbering": "UNKNOWN_NUMBERING"
+              }
+            }
+          ],
+          "totalCapacity": 20,
+          "default": true
+        }
+      ],
+      "categories": [
+        {
+          "id": 1,
+          "externalId": "wix.events.v1.ticket_definition:tier-stalls",
+          "title": "Stalls",
+          "config": {},
+          "totalCapacity": 16,
+          "places": [
+            {
+              "index": 0,
+              "id": "0-1-1",
+              "label": "1",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 1,
+              "id": "0-1-2",
+              "label": "2",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 2,
+              "id": "0-1-3",
+              "label": "3",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 3,
+              "id": "0-1-4",
+              "label": "4",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 4,
+              "id": "0-1-5",
+              "label": "5",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 5,
+              "id": "0-1-6",
+              "label": "6",
+              "capacity": 1,
+              "elementType": "ROW",
+              "type": "STANDARD"
+            },
+            {
+              "index": 0,
+              "id": "0-2-A",
+              "label": "A",
+              "capacity": 10,
+              "elementType": "AREA",
+              "type": "STANDARD"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "externalId": "wix.events.v1.ticket_definition:tier-vip",
+          "title": "VIP Table",
+          "config": {},
+          "totalCapacity": 4,
+          "places": [
+            {
+              "index": 0,
+              "id": "0-3-1",
+              "label": "1",
+              "capacity": 1,
+              "elementType": "TABLE",
+              "type": "STANDARD"
+            },
+            {
+              "index": 1,
+              "id": "0-3-2",
+              "label": "2",
+              "capacity": 1,
+              "elementType": "TABLE",
+              "type": "STANDARD"
+            },
+            {
+              "index": 2,
+              "id": "0-3-3",
+              "label": "3",
+              "capacity": 1,
+              "elementType": "TABLE",
+              "type": "STANDARD"
+            },
+            {
+              "index": 3,
+              "id": "0-3-4",
+              "label": "4",
+              "capacity": 1,
+              "elementType": "TABLE",
+              "type": "STANDARD"
+            }
+          ]
+        }
+      ],
+      "totalCapacity": 20,
+      "totalCategories": 2,
+      "uncategorizedPlaces": [],
+      "uiProperties": {},
+      "elementGroups": []
+    },
+    "places": [
+      {
+        "placeId": "0-1-1",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-1-2",
+        "occupied": 1
+      },
+      {
+        "placeId": "0-1-3",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-1-4",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-1-5",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-1-6",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-2-A",
+        "occupied": 4
+      },
+      {
+        "placeId": "0-3-1",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-3-2",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-3-3",
+        "occupied": 0
+      },
+      {
+        "placeId": "0-3-4",
+        "occupied": 0
+      }
+    ]
+  },
+  "ticketDefinitions": [
+    {
+      "id": "tier-vip",
+      "eventId": "evt-seated",
+      "name": "VIP",
+      "hidden": false,
+      "pricingMethod": {
+        "fixedPrice": {
+          "value": "0.00",
+          "currency": "USD"
+        },
+        "pricingType": "STANDARD",
+        "free": true
+      },
+      "feeType": "FEE_INCLUDED",
+      "saleStatus": "SALE_STARTED",
+      "sortIndex": 1,
+      "limitPerCheckout": 4
+    },
+    {
+      "id": "tier-stalls",
+      "eventId": "evt-seated",
+      "name": "Stalls",
+      "hidden": false,
+      "pricingMethod": {
+        "fixedPrice": {
+          "value": "0.00",
+          "currency": "USD"
+        },
+        "pricingType": "STANDARD",
+        "free": true
+      },
+      "feeType": "FEE_INCLUDED",
+      "saleStatus": "SALE_STARTED",
+      "sortIndex": 0,
+      "limitPerCheckout": 8
+    }
+  ]
+}
