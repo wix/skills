@@ -156,7 +156,7 @@ const VERTICAL_DEPS = {
       "@wix/redirects": "^1.0.125",
       "@wix/seatings": "^1.0.151",
       // Wix's seating rules (places, the selection, the invoice, the reservation lines) for the seating store.
-      "@wix/events-registration-core": "^1.11.0",
+      "@wix/events-registration-core": "^1.12.0",
     },
     // The seat picker's map: astro and react render its component; lib mounts its standalone bundle
     // (`@wix/seating-plan-viewer/standalone`, React inside), so it needs no React of its own.

@@ -26,7 +26,7 @@
     "@wix/events": "^1.0.860",
     "@wix/redirects": "^1.0.125",
     "@wix/seatings": "^1.0.151",
-    "@wix/events-registration-core": "^1.11.0",
+    "@wix/events-registration-core": "^1.12.0",
     "@wix/seating-plan-viewer": "^1.0.12",
     "@wix/seo": "^1.0.79"
   },
