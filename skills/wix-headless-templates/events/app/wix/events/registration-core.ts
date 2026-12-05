@@ -241,7 +241,27 @@ const ERROR_COPY: Record<string, string> = {
   INVALID_FORM_RESPONSE: "Please fill in the required fields.",
   UNEXPECTED_RSVP_STATUS: "Registration isn't open for this event.",
   EVENT_NOT_FOUND: "This event is no longer available.",
+  // Seating: someone else took a place between the map loading and the reservation; the store reloads the map.
+  PLACE_RESERVED: "Some of your seats were just taken — the map is updated, pick again.",
+  PLACE_NOT_FOUND: "Some of your seats are no longer on the map — the map is updated, pick again.",
+  WHOLE_ELEMENT_RESERVATION_REQUIRED: "That table is sold as a whole — pick the whole table.",
+  TICKET_LIMIT_PER_ORDER_EXCEEDED: "That's more tickets than one order allows.",
+  TICKETS_UNAVAILABLE: "Those tickets just sold out — please pick again.",
 };
+
+/** The application error code of a failure (SDK envelope or REST error), "" when there is none. */
+export function errorCode(e: unknown): string {
+  const err = e as Raw | null;
+  let code: string | undefined = err?.details?.applicationError?.code ?? err?.code;
+  if (!code && e instanceof Error) {
+    try {
+      code = JSON.parse(e.message)?.details?.applicationError?.code;
+    } catch {
+      /* a plain message */
+    }
+  }
+  return typeof code === "string" ? code : "";
+}
 
 /**
  * One visitor-facing message out of any failure. SDK errors carry a JSON envelope as their message
@@ -270,9 +290,9 @@ export function errorMessage(e: unknown): string {
   return message || "Something went wrong — please try again.";
 }
 
-/** The reservation failure as an Error with visitor copy (see errorMessage). */
+/** The reservation failure as an Error with visitor copy (see errorMessage), keeping Wix's code on `.code`. */
 export function reservationError(e: unknown): Error {
-  return new Error(errorMessage(e));
+  return Object.assign(new Error(errorMessage(e)), { code: errorCode(e) });
 }
 
 /** The reservation id out of either transport's response; throws when the hold didn't happen. */

@@ -159,6 +159,8 @@ export interface EventDetail extends EventSummary {
   taxSettings: TaxSettings | null;
   /** TICKETING: max tickets in one order (Wix default 20, max 50) — the picker caps the total here. */
   ticketLimitPerOrder: number;
+  /** TICKETING with a seating map: guests pick places on the map (each place sets the tier) instead of tier quantities. */
+  seating: boolean;
 }
 
 /** A purchasable ticket tier (TICKETING events, Ticket Definitions V3). */
@@ -207,6 +209,54 @@ export interface TicketSelection {
   optionId?: string;
   /** GUEST tiers: the decimal the guest typed ("25.00"). */
   guestPrice?: string;
+}
+
+/** How a place on the seating map is sold: one seat, a quantity in a general-admission area, or a whole table at once. */
+export type SeatKind = "seat" | "area" | "table";
+
+/** One buyable unit on the seating map, keyed by the place id the map reports when it is clicked. */
+export interface SeatPlace {
+  id: string;
+  kind: SeatKind;
+  /** "Row A · Seat 4", "Standing", "Table 1 (4 seats)". */
+  label: string;
+  /** The section's title ("" for the plan's default section). */
+  section: string;
+  /** The tier this place sells. */
+  tierId: string;
+  /** Seats at a table, places in an area, 1 for a seat. */
+  capacity: number;
+  /** What the place has left, before the guest's picks: 0 when taken or its tier isn't on sale. */
+  remaining: number;
+  /** The seat ids a reservation holds: every seat of a whole table, the place itself otherwise. */
+  seatIds: string[];
+}
+
+/**
+ * One picked entry: a seat or a whole table (its quantity is its seat count), or an area with a
+ * quantity. An area on an OPTIONS tier has one entry per pricing option; a seat or table on one
+ * carries the option every ticket at it takes.
+ */
+export interface SeatSelection {
+  /** The entry: the place id, or `${placeId}_${optionId}` for an area's pricing option. */
+  id: string;
+  placeId: string;
+  quantity: number;
+  optionId?: string;
+}
+
+/** The seating map as the picker needs it. Pass `plan`, `placesStock` and `categoryColors` to the map viewer as they are. */
+export interface SeatingMap {
+  /** The Wix seating plan (sections, elements, places, categories). */
+  plan: unknown;
+  /** Buyable units by the id the viewer reports on activation; a place that sells no ticket on sale isn't here. */
+  places: Record<string, SeatPlace>;
+  /** What every place id on the plan has left after the guest's picks (0 = can't be bought) — the viewer treats a missing entry as available. */
+  placesStock: Record<string, number>;
+  /** The organizer's color per plan category id (set in the dashboard's seating map editor); a category without one is absent and the map draws it in its default color. */
+  categoryColors: Record<number, string>;
+  /** Each tier's map color, for the legend: its first category's in plan order; absent when that category has none. */
+  tierColors: Record<string, string>;
 }
 
 /** The picker's running totals, mirroring Wix's own picker; the hosted checkout is authoritative. */

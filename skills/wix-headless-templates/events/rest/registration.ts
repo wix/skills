@@ -9,6 +9,9 @@
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/events/registration/ticketing/ticket-reservations/create-ticket-reservation.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/events/registration/rsvp-v2/create-rsvp.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
+// Seating (reserved seats): Get Seating Reservation Summary By External Id
+//   (GET /seating/v1/reservations/seating-reservation-summary/{externalId}) — exposure PUBLIC, maturity BETA,
+//   visitor-callable (verified 2026-11-24); no reference page on dev.wix.com yet. A changed shape fails closed (no map, no sale).
 import { wixRequest } from "../../shared/rest/client.js";
 import {
   availableTiersQuery,
@@ -32,6 +35,26 @@ import type { EventDetail, RegistrationResult, TicketSelection, TicketTier } fro
 export { type CheckoutPaths, type RsvpValues, type TierEvent };
 
 /**
+ * A REST response in the shape the SDK hands out, which @wix/events-registration-core and the
+ * seat map read: every `id` is `_id`, `createdDate`/`updatedDate` are `_createdDate`/`_updatedDate`,
+ * and a timestamp (a key ending in `Date`, an ISO string) is a Date. The SDK's own rename, as the
+ * bundled stacks get it.
+ */
+function sdkShape(value: unknown, key = ""): any {
+  if (Array.isArray(value)) return value.map((item) => sdkShape(item));
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value)) {
+      const name = k === "id" ? "_id" : k === "createdDate" || k === "updatedDate" ? `_${k}` : k;
+      out[name] = sdkShape(v, k);
+    }
+    return out;
+  }
+  if (typeof value === "string" && /Date$/.test(key) && /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/.test(value)) return new Date(value);
+  return value;
+}
+
+/**
  * Ticket tiers for a TICKETING event, in the organizer's order — the VISITOR-public V3 read (hidden
  * tiers excluded server-side), never the ticket-definitions management query (403 for a visitor).
  * Pass the EventDetail: sale dates format in its zone, its tax settings price the notes.
@@ -40,6 +63,29 @@ export { type CheckoutPaths, type RsvpValues, type TierEvent };
 export async function fetchTicketTiers(event: TierEvent): Promise<TicketTier[]> {
   const res = await wixRequest<Raw>("/events/v3/ticket-definitions/available/query", { body: { query: availableTiersQuery(event.id) } });
   return toTiers(res?.ticketDefinitions, event);
+}
+
+/**
+ * The same visitor-public read as fetchTicketTiers, in the SDK's shape: Wix's own ticket
+ * definitions, which the seating store hands to @wix/events-registration-core as they are.
+ * POST /events/v3/ticket-definitions/available/query  (as fetchTicketTiers)  → { ticketDefinitions }
+ */
+export async function fetchTicketDefinitions(event: Pick<EventDetail, "id">): Promise<Raw[]> {
+  const res = await wixRequest<Raw>("/events/v3/ticket-definitions/available/query", { body: { query: availableTiersQuery(event.id) } });
+  return sdkShape(res?.ticketDefinitions ?? []);
+}
+
+/**
+ * A seated event's (event.seating) reservation summary, in the SDK's shape: the organizer's plan
+ * and which places are taken, from the visitor-callable read. `externalId` is the event's plan id,
+ * as @wix/events-registration-core's getSeatingPlanExternalId(event.id) builds it (the seating
+ * store passes it). Null when the event has no plan. Read it again after a PLACE_RESERVED refusal:
+ * the occupancy is live.
+ * GET /seating/v1/reservations/seating-reservation-summary/{externalId}  → { plan, places? }
+ */
+export async function fetchSeatingSummary(externalId: string): Promise<Raw | null> {
+  const res = await wixRequest<Raw>(`/seating/v1/reservations/seating-reservation-summary/${encodeURIComponent(externalId)}`, { method: "GET" });
+  return res?.plan ? sdkShape(res) : null;
 }
 
 /**
@@ -81,7 +127,28 @@ export async function startTicketCheckout(
   tiers: TicketTier[] = [],
   origin: string = typeof window !== "undefined" ? window.location.origin : "",
 ): Promise<RegistrationResult> {
-  const tickets = reservationTickets(event.id, selections, tiers);
+  return reserveAndRedirect(event, reservationTickets(event.id, selections, tiers), paths, origin);
+}
+
+/**
+ * Seated checkout (event.seating): reserve the picked places, then the same hosted-checkout
+ * redirect, which lists each seat. `tickets` are the lines @wix/events-registration-core's
+ * getPlaceSelectionReservationLines built — each carries its seat id and the ticket its place
+ * sells; the seating store builds them. Taken places refuse with PLACE_RESERVED (409): read the
+ * summary again and let the guest re-pick.
+ * POST /events/v1/ticket-reservations  { ticketReservation: { tickets: [{ eventId, ticketDefinitionId, quantity, ticketInfo: { seatId, pricingOptionId?, guestPrice? } }] } }
+ */
+export async function startSeatCheckout(
+  event: CheckoutEvent,
+  tickets: Raw[],
+  paths: CheckoutPaths = {},
+  origin: string = typeof window !== "undefined" ? window.location.origin : "",
+): Promise<RegistrationResult> {
+  if (!tickets.length) throw new Error("Pick at least one seat first.");
+  return reserveAndRedirect(event, tickets, paths, origin);
+}
+
+async function reserveAndRedirect(event: CheckoutEvent, tickets: Raw[], paths: CheckoutPaths, origin: string): Promise<RegistrationResult> {
   let reservation: Raw | undefined;
   try {
     // Until the site has a premium plan AND a payment method this is a 403 NO_PAYMENT_METHOD_CONFIGURED — a business gate, not a bug.

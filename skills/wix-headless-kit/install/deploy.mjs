@@ -22,7 +22,10 @@
 //                  with a rest/ folder is supported. `--out <dir>` (default: the project root)
 //                  is the folder the site is served from — the one wix.config.json's
 //                  site.outputDirectory points at — so the modules land where the pages import
-//                  them and nothing else in the project gets uploaded.
+//                  them and nothing else in the project gets uploaded. npm packages a layer
+//                  runs on in the browser (events: the seating rules and the seat map) land
+//                  beside them as their packages' browser bundles, at the versions the
+//                  solution's lock pins (install/vendor.mjs).
 //
 // TWO mechanisms, driven by the same vertical arguments:
 // 1. Recursive file copy with force:false — only files that AREN'T there yet are written, so
@@ -151,6 +154,14 @@ const VERTICAL_DEPS = {
     core: {
       "@wix/events": "^1.0.860",
       "@wix/redirects": "^1.0.125",
+      "@wix/seatings": "^1.0.151",
+      // Wix's seating rules (places, the selection, the invoice, the reservation lines) for the seating store.
+      "@wix/events-registration-core": "^1.11.0",
+    },
+    // The seat picker's map: astro and react render its component; lib mounts its standalone bundle
+    // (`@wix/seating-plan-viewer/standalone`, React inside), so it needs no React of its own.
+    ui: {
+      "@wix/seating-plan-viewer": "^1.0.12",
     },
     astro: {
       "@wix/seo": "^1.0.79",
@@ -197,6 +208,7 @@ const VERTICAL_DEPS = {
 };
 
 const COPY = { recursive: true, force: false, errorOnExist: false };
+
 
 // ---- args ---------------------------------------------------------------------------------------
 const argv = process.argv.slice(2);
@@ -285,6 +297,38 @@ if (stack === "static") {
     console.log(JSON.stringify({ error: `no rest/ layer yet for ${missing.map((v) => `"${v}"`).join(", ")} — the static stack ships: ${VERTICALS.filter((v) => existsSync(join(REF, v, "rest"))).join(", ")}` }));
     process.exit(1);
   }
+  // The npm packages a layer runs on in the browser (install/vendor.mjs), at the versions each
+  // solution's lock pins. A bundle that can't be had (a locked version without it, or a failed fetch)
+  // leaves out the store files that need it.
+  const { VENDOR, bundleSource, packBundles } = await import("./vendor.mjs");
+  const { mkdtempSync: mkdtemp } = await import("node:fs");
+  const { tmpdir: tmp } = await import("node:os");
+  const vendorWork = mkdtemp(join(tmp(), "wix-vendor-"));
+  // tsc reads the imported packages' declarations from here while stripping; it never ships.
+  const TYPES = join(JS, "node_modules");
+  process.on("exit", () => {
+    rmSync(vendorWork, { recursive: true, force: true });
+    rmSync(TYPES, { recursive: true, force: true });
+  });
+  const vendored = [];
+  const leftOut = new Set();
+  for (const vertical of requested) {
+    if (!VENDOR[vertical]) continue;
+    let got;
+    try {
+      got = packBundles(vertical, join(REF, vertical, "project", "package-lock.json"), vendorWork);
+    } catch (e) {
+      console.log(JSON.stringify({ ...result, error: `browser bundles for ${vertical}: ${e.message}` }));
+      process.exit(1);
+    }
+    if (got.missing) {
+      for (const f of VENDOR[vertical].needs) leftOut.add(f);
+      result.vendor = { ...result.vendor, [vertical]: { leftOut: VENDOR[vertical].needs, why: got.missing } };
+    } else {
+      vendored.push(...got.packages);
+      result.vendor = { ...result.vendor, [vertical]: Object.fromEntries(got.packages.map((p) => [`js/wix/${p.as}`, `${p.name}@${p.version}`])) };
+    }
+  }
   // Only files that aren't there yet — a re-run restores, never clobbers (same as the copy below).
   cpSync(join(REF, "shared", "rest"), JS, COPY);
   // The Ricos renderer the cores import (../rich-content in the app layout), the same file on every stack.
@@ -303,6 +347,8 @@ if (stack === "static") {
       // Every vertical has a types.ts; flat in one folder they would collide, so each lands as
       // <vertical>-types.ts and the vertical's own files are pointed at it below.
       if (f === "types.ts") cpSync(join(appWix, f), join(JS, `${vertical}-types.ts`), COPY);
+      // A store file whose browser bundle couldn't be had (install/vendor.mjs): its pages say so.
+      else if (leftOut.has(f)) continue;
       // *.generated.ts: data a core file imports (the forms' per-country address templates).
       else if (f.endsWith("-core.ts") || f.endsWith("-store.ts") || f.endsWith(".generated.ts")) cpSync(join(appWix, f), join(JS, f), COPY);
     }
@@ -332,6 +378,13 @@ if (stack === "static") {
     const src = readFileSync(join(JS, f), "utf8");
     const fixed = src.replace(/(from\s+"\.\/[^"]+?)(?<!\.js)"/g, '$1.js"');
     if (fixed !== src) writeFileSync(join(JS, f), fixed);
+  }
+  // The bundles: replaced on every run (they are the package's, at the locked version). A package
+  // the TypeScript imports gets its declarations under TYPES for the strip; the import is pointed at
+  // the bundle once tsc is done.
+  for (const pkg of vendored) {
+    writeFileSync(join(JS, pkg.as), bundleSource(pkg));
+    if (pkg.importedAs) cpSync(pkg.dir, join(TYPES, ...pkg.importedAs.split("/")), { recursive: true });
   }
   const cfg = join(JS, "config.ts");
   const current = readFileSync(cfg, "utf8");
@@ -389,11 +442,22 @@ if (stack === "static") {
   }
   rmSync(bare, { recursive: true, force: true });
   rmSync(commented, { recursive: true, force: true });
+  rmSync(TYPES, { recursive: true, force: true });
+  // A page imports js/wix/ files and nothing else: a package import becomes its bundle beside it.
+  for (const pkg of vendored.filter((p) => p.importedAs)) {
+    const from = new RegExp(`(from\\s*|import\\s*\\(\\s*)"${pkg.importedAs.replace(/[/]/g, "\\/")}"`, "g");
+    for (const f of readdirSync(JS).filter((f) => /\.(?:js|ts)$/.test(f) && f !== pkg.as)) {
+      const src = readFileSync(join(JS, f), "utf8");
+      const fixed = src.replace(from, `$1"./${pkg.as}"`);
+      if (fixed !== src) writeFileSync(join(JS, f), fixed);
+    }
+  }
   result.js =`${outDir ? outDir.replace(/\/$/, "") + "/" : ""}js/wix/*.js`;
   // The note lists what actually landed, so it holds for every vertical (and several at once).
   const stores = readdirSync(JS).filter((f) => f.endsWith("-store.js")).map((f) => `./js/wix/${f}`);
-  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js"].includes(f)).map((f) => `./js/wix/${f}`);
-  result.note = `import the data layer (${dataFiles.join(", ")})${stores.length ? ` and the stores (${stores.join(", ")})` : ""} relative to ${outDir ?? "the project root"} in a <script type="module">; each .js opens with its declarations (the .ts beside it is the same file with types); point wix.config.json site.outputDirectory at "./${outDir ?? "."}"`;
+  const bundles = vendored.map((p) => p.as);
+  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js", ...bundles].includes(f)).map((f) => `./js/wix/${f}`);
+  result.note = `import the data layer (${dataFiles.join(", ")})${stores.length ? ` and the stores (${stores.join(", ")})` : ""} relative to ${outDir ?? "the project root"} in a <script type="module">; each .js opens with its declarations (the .ts beside it is the same file with types); point wix.config.json site.outputDirectory at "./${outDir ?? "."}"${bundles.length ? `; ${bundles.map((f) => `./js/wix/${f}`).join(", ")} are npm packages' browser bundles at the locked versions, replaced on every run` : ""}`;
   console.log(JSON.stringify(result));
   process.exit(0);
 }
@@ -450,6 +514,7 @@ for (const vertical of requested.filter((v) => VERTICALS.includes(v))) {
   Object.assign(
     wantedDeps,
     deps.core,
+    stack === "astro" || stack === "react" || stack === "lib" ? deps.ui : undefined,
     stack === "astro" ? deps.astro : undefined,
   );
   result.verticals.push(vertical);

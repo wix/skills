@@ -9,8 +9,12 @@
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/events/registration/ticketing/ticket-reservations/create-ticket-reservation.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/events/registration/rsvp-v2/create-rsvp.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
+// Seating (reserved seats): @wix/seatings seatingReservation.getSeatingReservationSummaryByExternalId
+//   (GET /seating/v1/reservations/seating-reservation-summary/{externalId}) — exposure PUBLIC, maturity BETA,
+//   visitor-callable (verified 2026-11-24); no reference page on dev.wix.com yet. A changed shape fails closed (no map, no sale).
 import { rsvpV2, ticketDefinitionsV2, ticketReservations } from "@wix/events";
 import { redirects as redirectsModule } from "@wix/redirects";
+import { seatingReservation } from "@wix/seatings";
 import { wixModule } from "../sdk";
 import {
   availableTiersQuery,
@@ -37,6 +41,7 @@ const ticketDefinitions = wixModule(ticketDefinitionsV2);
 const reservations = wixModule(ticketReservations);
 const rsvps = wixModule(rsvpV2);
 const redirects = wixModule(redirectsModule);
+const seating = wixModule(seatingReservation);
 
 /**
  * Ticket tiers for a TICKETING event, in the organizer's order, with pricing method, availability,
@@ -47,8 +52,28 @@ const redirects = wixModule(redirectsModule);
  * the notes.
  */
 export async function fetchTicketTiers(event: TierEvent): Promise<TicketTier[]> {
+  return toTiers(await fetchTicketDefinitions(event), event);
+}
+
+/**
+ * The same visitor-public read as fetchTicketTiers, unmapped: Wix's own ticket definitions, which
+ * the seating store hands to @wix/events-registration-core as they are.
+ */
+export async function fetchTicketDefinitions(event: Pick<EventDetail, "id">): Promise<Raw[]> {
   const res: Raw = await ticketDefinitions.queryAvailableTicketDefinitions(availableTiersQuery(event.id) as any);
-  return toTiers(res.ticketDefinitions, event);
+  return res.ticketDefinitions ?? [];
+}
+
+/**
+ * A seated event's (event.seating) reservation summary: the organizer's plan and which places are
+ * taken, from the visitor-callable read. `externalId` is the event's plan id, as
+ * @wix/events-registration-core's getSeatingPlanExternalId(event.id) builds it (the seating store
+ * passes it). Null when the event has no plan. Read it again after a PLACE_RESERVED refusal: the
+ * occupancy is live.
+ */
+export async function fetchSeatingSummary(externalId: string): Promise<Raw | null> {
+  const res: Raw = await seating.getSeatingReservationSummaryByExternalId(externalId);
+  return res?.plan ? res : null;
 }
 
 /**
@@ -92,7 +117,22 @@ export async function startTicketCheckout(
   paths: CheckoutPaths = {},
   tiers: TicketTier[] = [],
 ): Promise<RegistrationResult> {
-  const tickets = reservationTickets(event.id, selections, tiers);
+  return reserveAndRedirect(event, reservationTickets(event.id, selections, tiers), paths);
+}
+
+/**
+ * Seated checkout (event.seating): reserve the picked places, then the same hosted-checkout
+ * redirect, which lists each seat. `tickets` are the lines @wix/events-registration-core's
+ * getPlaceSelectionReservationLines built — each carries its seat id and the ticket its place
+ * sells; the seating store builds them. Taken places refuse with PLACE_RESERVED (409): read the
+ * summary again and let the guest re-pick.
+ */
+export async function startSeatCheckout(event: CheckoutEvent, tickets: Raw[], paths: CheckoutPaths = {}): Promise<RegistrationResult> {
+  if (!tickets.length) throw new Error("Pick at least one seat first.");
+  return reserveAndRedirect(event, tickets, paths);
+}
+
+async function reserveAndRedirect(event: CheckoutEvent, tickets: Raw[], paths: CheckoutPaths): Promise<RegistrationResult> {
   let reservation: Raw;
   try {
     reservation = await reservations.createTicketReservation({ tickets } as any);

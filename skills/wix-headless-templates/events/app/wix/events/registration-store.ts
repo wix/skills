@@ -3,7 +3,9 @@
 // from Vue/Svelte, or as the specification for a port. Branched on event.registrationType:
 // TICKETING loads the tier picker (quantities per tier or per pricing option, a named price for
 // donation tiers, Wix's running totals) and checkout() reserves → redirects to Wix's hosted
-// checkout; RSVP renders the ORGANIZER'S form (event.rsvpForm) and submits it in place. All
+// checkout; RSVP renders the ORGANIZER'S form (event.rsvpForm) and submits it in place. A seated
+// event (event.seating) sells places on its map, not tier quantities: this store loads no tiers
+// for it — ./seating-store does the seated flow. All
 // correctness (the visitor-public tier read, the reservation payload, the redirect callbacks,
 // rsvpV2, the form body) lives in the data layer — this store orchestrates; the page owns how it
 // looks.
@@ -45,7 +47,7 @@ export interface RegistrationState {
   ticketLimitPerOrder: number;
   /** Wix's running totals for the selection (formatted); null with nothing selected. The hosted checkout is authoritative. */
   totals: SelectionTotals | null;
-  /** True when ≥ 1 ticket is selected, within the order cap, and every donation tier has a valid amount — gate the checkout CTA on this. */
+  /** True when ≥ 1 ticket is selected, within the order cap, and every donation tier has a valid amount — gate the checkout CTA on this. Always false for a seated event. */
   canCheckout: boolean;
   /** RSVP: the form to render — the organizer's (event.rsvpForm) or the built-in name + email. */
   rsvpForm: RsvpForm;
@@ -85,7 +87,8 @@ export interface RegistrationStore {
 }
 
 export function createRegistrationStore(event: EventDetail, { paths }: RegistrationStoreOptions = {}): RegistrationStore {
-  const ticketed = event.registrationType === "TICKETING";
+  // A seated event's tiers are sold through its map (./seating-store), so the tier picker never loads.
+  const ticketed = event.registrationType === "TICKETING" && !event.seating;
   const rsvpForm = rsvpFormOf(event);
   let tiers: TicketTier[] | null = ticketed ? null : [];
   let quantities: Record<string, number> = {};

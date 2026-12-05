@@ -3,13 +3,18 @@
 // by the organizer), scheduled ("opens <date>"), paused; then TICKETING renders the tier picker
 // (fixed, free, donation and pricing-option tiers, steppers clamped to what can still be bought,
 // sold-out and sale-period badges, the tax/fee lines, Wix's running totals, the CTA gated by
-// canCheckout), RSVP the ORGANIZER'S form (every control type, the guest picker, the waitlist and
+// canCheckout) or, for a seated event (event.seating), the seat picker on the organizer's map
+// (./SeatingPicker, with its own totals and CTA), RSVP the ORGANIZER'S form (every control type, the guest picker, the waitlist and
 // members-only copy) with its confirmed / waitlisted / declined states, EXTERNAL a link out — on
 // the @theme tokens. The event page's layout around it is yours; build your own on
 // useEventRegistration only when the brief wants more. Mount client:only — it runs
 // visitor-session SDK calls and redirects.
+import { lazy, Suspense } from "react";
 import { useEventRegistration } from "../../hooks/events/useEventRegistration";
 import type { EventDetail, RsvpFormControl, RsvpFormInput, TicketTier } from "../../wix/events/types";
+
+// The map and the seating rules load only on a seated event.
+const SeatingPicker = lazy(() => import("./SeatingPicker"));
 
 const input =
   "w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-shadow focus:ring-2 focus:ring-primary";
@@ -260,6 +265,17 @@ export default function EventRegistrationView({ event }: { event: EventDetail })
       <a href={event.externalUrl} className={`${cta} inline-block no-underline`} target="_blank" rel="noreferrer">
         Register
       </a>
+    );
+  }
+
+  if (event.registrationType === "TICKETING" && event.seating) {
+    return (
+      <div>
+        <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-muted-foreground">Seats</p>
+        <Suspense fallback={<p className="text-sm text-muted-foreground">Loading the seating map…</p>}>
+          <SeatingPicker event={event} />
+        </Suspense>
+      </div>
     );
   }
 

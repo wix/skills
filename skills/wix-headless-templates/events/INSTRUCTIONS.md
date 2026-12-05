@@ -2,8 +2,9 @@
 
 The events machinery ships as files — event reads (paged list, by slug, by id, a recurring
 series' dates, the category pills), the visitor-public ticket-tier read (every pricing method,
-availability, sale period, the tax and fee lines checkout adds), the exact `reserve →
-hosted-checkout redirect` sequence, RSVP on the organizer's own form, the post-checkout order read,
+availability, sale period, the tax and fee lines checkout adds), assigned seating on the
+organizer's seating map, the exact `reserve → hosted-checkout redirect` sequence, RSVP on the
+organizer's own form, the post-checkout order read,
 the registration controls, and the SEO plumbing, typed end-to-end. **The presentation doesn't ship
 — you build it** on the shipped hooks/DTOs: the event card and the events index, the event page's
 layout, the home page, and the brand. You never write registration logic; you never skip designing.
@@ -24,15 +25,18 @@ and your home page.
 |---|---|
 | `wix/config.ts` · `wix/sdk.ts` | shared auth seam (deploy configures it — nothing to set by hand) |
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes, ratio)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(e.imageUrl, "33vw", 2 / 3)} alt={e.title} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath |
-| `wix/events/types.ts` | the DTOs (`EventSummary`, `EventDetail`, `TicketTier`, `TicketSelection`, `SelectionTotals`, `RsvpForm`, `OrderSummary`, `RegistrationResult`) — contracts inlined below |
+| `wix/events/types.ts` | the DTOs (`EventSummary`, `EventDetail`, `TicketTier`, `TicketSelection`, `SelectionTotals`, `SeatingMap`, `SeatPlace`, `SeatSelection`, `RsvpForm`, `OrderSummary`, `RegistrationResult`) — contracts inlined below |
 | `wix/events/events.ts` | `fetchEventsPage` / `fetchEvents` (live events, soonest first, paged), `fetchEventBySlug`, `fetchEventById` (the post-checkout confirmation read), `fetchOccurrences` (a recurring series' dates), `fetchCategories` (the pills) — the transport; the rules and DTO mappers are in `events-core.ts` beside it (shared with the REST layer) |
-| `wix/events/registration.ts` | `fetchTicketTiers`, `startTicketCheckout`, `submitRsvp` — the exact reserve→redirect sequence and the RSVP body built from the organizer's form; rules in `registration-core.ts` beside it |
+| `wix/events/registration.ts` | `fetchTicketTiers`, `startTicketCheckout`, `submitRsvp`, and the seated reads `fetchTicketDefinitions` / `fetchSeatingSummary` / `startSeatCheckout` — the exact reserve→redirect sequence (tier quantities, or seats on a seated event) and the RSVP body built from the organizer's form; rules in `registration-core.ts` beside it |
 | `wix/events/orders.ts` | `fetchOrder(eventId, orderNumber)` — the confirmation page's order (invoice, status, ticket PDF); mapper in `orders-core.ts` |
 | `wix/events/events-store.ts` · `registration-store.ts` · `events-order-store.ts` | the listing, registration and confirmation state machines, framework-free (`createEventsStore()`, `createRegistrationStore(event)`, `createOrderStore({ orderNumber, eventId })` — `getState`/`subscribe` + actions, one instance per surface); the hooks below bind them to React, every other stack uses them directly |
+| `wix/events/seating-store.ts` | the seated checkout for one event (`event.seating`), framework-free (`createSeatingStore(event)`): the map, the picked places, the order limit, the preliminary invoice, checkout. Every seating rule in it is `@wix/events-registration-core`'s, Wix's package for them, fed Wix's own objects — never re-derive one |
 | `hooks/events/useEvents.ts` | React binding of `events-store.ts`: listing, category filter, load more — contract below |
 | `hooks/events/useEventRegistration.ts` | React binding of `registration-store.ts`: tiers, quantities, donation amounts, totals, checkout, the RSVP form — contract below |
+| `hooks/events/useEventSeating.ts` | React binding of `seating-store.ts`: the map, the picked places, their prices, totals, checkout — contract below |
 | `hooks/events/useEventConfirmation.ts` | React binding of `events-order-store.ts`: the event, the order, the tickets-ready poll — contract below |
-| `components/events/EventRegistrationView.tsx` | the registration controls for one event — branches on the registration state and type (closed / scheduled / paused; the tier picker with fixed, free, donation and pricing-option tiers, sold-out and sale-period badges, tax and fee lines, running totals and the gated CTA; the organizer's RSVP form with the guest picker and its confirmed / waitlisted / declined states; the external link) — **wire as-is** in your event page's registration column (`<EventRegistrationView client:only="react" event={event} />`); build your own on `useEventRegistration` only when the brief wants more |
+| `components/events/EventRegistrationView.tsx` | the registration controls for one event — branches on the registration state and type (closed / scheduled / paused; the tier picker with fixed, free, donation and pricing-option tiers, sold-out and sale-period badges, tax and fee lines, running totals and the gated CTA; on a seated event the seat picker instead of the tier rows; the organizer's RSVP form with the guest picker and its confirmed / waitlisted / declined states; the external link) — **wire as-is** in your event page's registration column (`<EventRegistrationView client:only="react" event={event} />`); build your own on `useEventRegistration` only when the brief wants more |
+| `components/events/SeatingPicker.tsx` | the seat picker `EventRegistrationView` renders for a seated event (`event.seating`), on `useEventSeating`: the organizer's map drawn by `@wix/seating-plan-viewer` (pan, zoom, keyboard and screen-reader access built in), a legend of the tiers in their map colors, the picked places with each one's price (an area's quantity per price, a seat's or table's price, a donation tier's amount), the totals and the CTA — **wire as-is** (it comes with `EventRegistrationView`) |
 | `components/events/EventConfirmationView.tsx` | the hosted checkout's thank-you island — reads `?orderNumber=&eventId=`, the order's status, invoice and ticket download once Wix has generated the tickets, the event for context, an honest "no order" state on a direct visit, and a confirmation without details when the order can't be read — **wire as-is** |
 | `components/events/EventsView.tsx` (+ `EventCard`) | **reference** listing — correct and plain; the shipped `events.astro` mounts it so the site works before you design; you build your own on `useEvents` and swap the import |
 | `styles/global.css` | **the design system**: Tailwind v4 + the `@theme` token block (colors, radii, fonts — shared across verticals). Everything, shipped and yours, styles from these tokens |
@@ -106,7 +110,14 @@ else. Look at the seeded events before designing (how many, ticketed or RSVP, im
 //   registrationOpensAtIso, registrationOpensAtLabel /* SCHEDULED_RSVP */, registrationPaused, waitlistOnly, membersOnly,
 //   rsvpResponseType: "YES_ONLY"|"YES_AND_NO", rsvpForm: RsvpForm | null, externalUrl, eventPageUrl,
 //   addToCalendar: { google, ics }, taxSettings: { name, ratePercent, includedInPrice, appliedToDonations } | null,
-//   ticketLimitPerOrder.
+//   ticketLimitPerOrder, seating /* TICKETING sold from a seating map: guests pick places, each place sets its tier */.
+// SeatingMap: { plan /* the Wix plan, for the map viewer */, places: { [placeId]: SeatPlace },
+//   placesStock /* every place id → what's left, 0 = can't be bought */, categoryColors /* plan category → the organizer's color; absent = the map's default */,
+//   tierColors /* tier id → its map color, for a legend; absent = no swatch */ }
+// SeatPlace: { id, kind: "seat"|"area"|"table" /* a table sold whole */, label /* "Row A · Seat 4" | "Standing" | "Table 1 (4 seats)" */,
+//   section, tierId, capacity, remaining /* before the guest's picks; 0 = taken or its tier isn't on sale */, seatIds }
+// SeatSelection: { id, placeId, quantity /* 1 for a seat, a whole table's seat count, an area's count */,
+//   optionId? /* OPTIONS tier; an area has one entry per price */ }
 // RsvpForm: { controls: [{ id, type: "INPUT"|"TEXTAREA"|"DROPDOWN"|"RADIO"|"CHECKBOX"|"NAME"|"ADDRESS_SHORT"|"ADDRESS_FULL"|"DATE",
 //   system, inputs: [{ name /* the key you answer under */, label, mandatory, type, options, maxLength }] }],
 //   guestControl: { label, maxGuests, namesLabel } | null }
@@ -137,7 +148,7 @@ else. Look at the seeded events before designing (how many, ticketed or RSVP, im
 //   guestPrices, setGuestPrice(tierId, "25.00"),               // GUEST tiers: the amount the visitor pays
 //   selections, ticketCount, ticketLimitPerOrder,
 //   totals: { subtotal, tax, fee, total } | null,             // Wix's running totals, formatted; the hosted checkout is authoritative
-//   canCheckout,                                              // gate the tickets CTA on canCheckout
+//   canCheckout,                                              // gate the tickets CTA on canCheckout; false for a seated event
 //   checkout(): Promise<RegistrationResult>,                  // reserve → the browser redirects to Wix checkout
 //   rsvpForm, rsvpValues, setRsvpValue(inputName, value | string[]),   // the organizer's form; CHECKBOX answers are arrays
 //   guestCount, guestNames, setGuestCount(n), setGuestName(i, name),  // when rsvpForm.guestControl
@@ -146,7 +157,22 @@ else. Look at the seeded events before designing (how many, ticketed or RSVP, im
 //   submitting, confirmed, error }                            // confirmed: { kind: "rsvpConfirmed", status: "YES"|"NO"|"WAITLIST" }
 // checkout() and rsvp() reject on refusal (sold out, sale ended, closed registration, payment
 // method not configured, a missing mandatory answer) AND record .error as visitor copy — render
-// it where the control is. Changing the selection clears a stale error.
+// it where the control is. Changing the selection clears a stale error. A seated event loads no
+// tiers here: its picker is useEventSeating.
+
+// useEventSeating(event: EventDetail) →                      // a seated event (event.seating) only
+// { tiers: TicketTier[]|null, seatingMap: SeatingMap|null, loading,  // null + loading = loading; null alone = no map (say so, sell nothing)
+//   seatSelections, selectedPlaceIds,                          // selectedPlaceIds is what the map shows as selected (every seat of a picked table)
+//   togglePlace(placeId),                                      // the map's onPlaceActivate passes the PLACE: onPlaceActivate={(place) => togglePlace(place.id)}; a place that can't be added sets .error with why
+//   setAreaQuantity(placeId, n, optionId?), setPlaceOption(placeId, optionId), setGuestPrice(tierId, "25.00"), guestPrices,
+//   clearPlaces(), reload(),
+//   placeTotals: { [placeId]: string },                        // each picked place's price before tax and fees
+//   ticketCount, ticketLimitPerOrder,                          // a whole table counts all its seats toward the limit
+//   totals: { subtotal, tax, fee, total } | null, canCheckout, // gate the CTA on canCheckout
+//   checkout(): Promise<RegistrationResult>, submitting, error }
+// Every rule behind it (what can be picked, prices, the reservation lines with each seat's id) is
+// @wix/events-registration-core's. A seat taken meanwhile (PLACE_RESERVED) reloads the map and
+// drops that seat before checkout() rejects.
 
 // useEventConfirmation({ orderNumber, eventId }) →
 // { event: EventDetail|null, order: OrderSummary|null, orderUnavailable, polling, loading }
@@ -205,7 +231,17 @@ read these first; they are tested code for exactly that behaviour:
    `submitting`; `error` rendered beside the control; the organizer's form rendered control by
    control (text, textarea, select, radio, checkbox, date; the guest count select and one name
    input per guest); the waitlist-only and members-only copy; the confirmed vs waitlisted vs
-   declined copy.
+   declined copy. For a seated event (`event.seating`) it renders `SeatingPicker.tsx` instead of
+   the tier rows, on `useEventSeating` (`createSeatingStore` elsewhere): the map viewer fed
+   `seatingMap.plan`, `placesStock`, `categoryColors` and `selectedPlaceIds`, its activation
+   calling `togglePlace(place.id)` (the viewer passes the place, not its id), the legend from
+   `tierColors`, the picked places with their prices, an area's stepper per price, the option
+   picker and a donation tier's amount, then the totals and the CTA. `@wix/seating-plan-viewer` is a
+   React component. Without React (`lib`, `static`) its standalone bundle carries React inside and
+   mounts with `mountSeatingPlanViewer(container, props)`, which returns `update(props)` and
+   `unmount()`: on `lib` import it from `@wix/seating-plan-viewer/standalone` (deploy adds the
+   package; no React install), on `static` from the copy at `/js/wix/seating-plan-viewer.js` —
+   see `static.md`.
 2. `components/events/EventConfirmationView.tsx` — the honest "no order" state on a direct visit;
    the order's status, invoice lines and ticket download once `ticketsReady`; the event fetched by
    `eventId` for context; the calendar links; the confirmation without details when
@@ -232,8 +268,8 @@ Read the reference files listed above before writing any surface.
 
 `deploy.mjs events --stack lib` put the data layer in `src/wix/` and nothing else: `sdk.ts` (the
 visitor client, configured with the public client id), `media.ts`, `money.ts`, and `wix/events/`
-— `events.ts`, `registration.ts`, `orders.ts`, `types.ts`, the `*-core.ts` rules, and the three
-stores `events-store.ts`, `registration-store.ts`, `events-order-store.ts`. None of it is React. The hooks
+— `events.ts`, `registration.ts`, `orders.ts`, `types.ts`, the `*-core.ts` rules, and the four
+stores `events-store.ts`, `registration-store.ts`, `seating-store.ts`, `events-order-store.ts`. None of it is React. The hooks
 and components don't ship on this stack; the stores replace the hooks, and you write the components
 in your framework to the contracts on this page:
 
@@ -241,9 +277,10 @@ in your framework to the contracts on this page:
   `subscribe`; Svelte: `readable(store.getState(), (set) => store.subscribe(() => set(store.getState())))`;
   Solid: a signal set in `subscribe`). `createEventsStore({ initialEvents?, initialTotal? })` per
   listing (`start()` when mounted, `stop()` when unmounted), `createRegistrationStore(event)` per
-  event page, `createOrderStore({ orderNumber, eventId })` on the confirmation page. State in,
+  event page (`createSeatingStore(event)` instead for a seated event), `createOrderStore({ orderNumber, eventId })` on the confirmation page. State in,
   actions out — exactly the hooks' contracts above;
-- your tier picker, RSVP form, and confirmation to the reference files above.
+- your tier picker, RSVP form, and confirmation to the reference files above, and the seat
+  picker for an event with `seating` (an owner can add a seating map to any ticketed event later).
 
 Routes `/events`, `/events/:slug` (via `fetchEventBySlug`, null → your 404), `/event-confirmation`
 (the checkout callbacks point at it); dev server on 4321; a static build goes through
@@ -308,6 +345,14 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   `createRedirectSession({ eventsCheckout })`, rsvpV2 with the organizer's form). Never re-derive
   any of it, never hand-build a checkout/ticket-form URL, never route it through an API route or
   elevate — the whole flow runs client-side as the visitor.
+- **A seated event sells places, not tier quantities** — when `event.seating` is true, the
+  picker is the seating map (`EventRegistrationView` switches by itself); render no tier
+  steppers for it. The place decides the tier and the price; what can be bought is
+  `placesStock` / `remaining` from Wix, and every seating rule is the seating store's
+  (`@wix/events-registration-core`) — never compute or mock seat availability. The map fills
+  its container: keep an explicit height on it. Its colors are the organizer's, set per category in
+  the dashboard's seating map editor: pass `categoryColors` as they are, take the legend's from
+  `tierColors`, and never invent a palette — a category without a color draws in the map's default.
 - **Branch on the registration state, then the type** — `registrationClosed` (sold out vs
   closed), `registrationStatus === "SCHEDULED_RSVP"` (opens at `registrationOpensAtLabel`),
   `registrationPaused`; then `registrationType`: never render an RSVP event with a ticket picker
@@ -361,10 +406,14 @@ payment method and a premium plan** (free/RSVP events work without) — until th
 Hand both links in the close: Accept payments `{dashboardUrl}/wix-cashier/payments` and Upgrade the
 plan `https://www.wix.com/upgrade/website?metaSiteId={siteId}`; don't treat it as a code failure. The
 organizer's tax settings, fee type, ticket limits, RSVP form fields and guest control are all
-dashboard settings the site renders as-is.
+dashboard settings the site renders as-is, and so is a seating map: the organizer builds it in the
+event's Tickets tab ("Create seating map") and assigns each category to a ticket tier; the event
+page then shows the map with no code change (Astro, React and static; on `lib`, once you built
+the seat picker).
 
 ## Seeding
 
 Per `seed/SEED.md` — plain-data `plan.json` into `seed-events.mjs` from the project root. Seed
 events that exercise the UI (a ticketed event with 2 tiers, another ticketed one, a free RSVP
-event; future dates; an image per event) unless the brief says otherwise.
+event; future dates; an image per event) unless the brief says otherwise. The seed makes no
+seating maps; seated events come from the dashboard.
