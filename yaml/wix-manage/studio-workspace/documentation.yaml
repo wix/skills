@@ -26,3 +26,7 @@ apiDoc:
       title: Track a Client's Site Status
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace
       tags: [studio-workspace]
+    - file: ../../../skills/wix-manage/references/studio-workspace/hand-over-site-to-client.md
+      title: Hand Over a Site to a Client
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/studio-workspace
+      tags: [studio-workspace]
