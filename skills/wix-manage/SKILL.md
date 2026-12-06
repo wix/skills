@@ -569,6 +569,9 @@ Runs a client review round on a Wix site with Studio workspace Feedback — open
 ### [Manage a Wix Partner Profile](references/studio-workspace/manage-a-wix-partner-profile.md)
 For a user who asks to see, create, update or delete their Wix Partner profile, asks for their partner profile link or page, asks whether their profile changes passed verification, or asks about another partner's public profile, in any language: works with the agency or freelancer profile shown in the Partner Directory, the Wix Marketplace and the Templates Marketplace through the Partner Profile API, and reads any partner's published profile by ID or slug.
 
+### [Hand Over a Site to a Client](references/studio-workspace/hand-over-site-to-client.md)
+Hands a finished client site over to the client. A handover is one of three models, not only a transfer: transfer ownership, transfer and stay on as Co-Owner, or keep ownership and give the client dashboard access; the partner picks one. Use when an agency or partner is done building a client's site and wants to hand it over, hand it off, deliver it or wrap it up, asks how handover works or which option to pick, or wants to give a client access to a site the partner keeps owning.
+
 ### [Manage Custom Site Templates](references/studio-workspace/manage-custom-site-templates.md)
 For a user who wants to create a new site from one of their own templates, save one of their sites as a reusable template, or see, rename, publish, delete, share or sell the custom templates they made, in any language ("create a site from my template", "save this site as a template", "where is the template I saved?", "how do I sell my template?"): works with a Wix Studio partner's own custom templates through the Templates API, lists them with how many client sites came from each, and explains how to edit, preview, duplicate or download one. Not for a plain "templates" or "show me templates" request, or for choosing a template from Wix's gallery.
 
