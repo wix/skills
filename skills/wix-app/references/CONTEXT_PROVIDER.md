@@ -69,7 +69,7 @@ The scaffold creates `<provider-kebab-case-name>.tsx` and `<provider-kebab-case-
 | --- | --- |
 | Before any provider | [CONTEXT_PROVIDER_SPEC.md](context-provider/CONTEXT_PROVIDER_SPEC.md), [CONTEXT_SPEC_ITEMS.md](context-provider/CONTEXT_SPEC_ITEMS.md), [CONTEXT_SPEC_FUNCTIONS.md](context-provider/CONTEXT_SPEC_FUNCTIONS.md) |
 | Writing the provider and its manifest | [PROVIDER_PATTERN.md](context-provider/PROVIDER_PATTERN.md), [DERIVED_VALUES.md](context-provider/DERIVED_VALUES.md), [MANIFEST.md](context-provider/MANIFEST.md) |
-| Consuming a context | [CONSUMING.md](context-provider/CONSUMING.md) |
+| Consuming or referencing a context | [CONSUMING.md](context-provider/CONSUMING.md) |
 | Any async provider | [LOADING.md](context-provider/LOADING.md), then [LOADING_PATTERN.md](context-provider/LOADING_PATTERN.md), [LOADING_DESIGN.md](context-provider/LOADING_DESIGN.md), [LOADING_RULES.md](context-provider/LOADING_RULES.md), [LOADING_REQUIREMENTS.md](context-provider/LOADING_REQUIREMENTS.md) |
 | Reading Stores, Blog, Bookings or Events data | [VERTICAL_CONTEXTS.md](context-provider/VERTICAL_CONTEXTS.md) |
 | A worked provider | [EXAMPLES.md](context-provider/EXAMPLES.md) |
