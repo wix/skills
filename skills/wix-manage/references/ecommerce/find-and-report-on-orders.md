@@ -5,20 +5,22 @@ description: "Finds a Wix site's eCommerce orders and turns them into answers an
 
 # Find and Report on Orders
 
-Reads orders with [Search Orders](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/search-orders). Every call here is read-only. Orders from Wix Stores, Bookings, Events and other Wix apps that sell through eCommerce all come back from the same endpoint.
+Reads orders with [Search Orders](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/search-orders). Every call here is read-only. **Every Search Orders request below is complete and was run on a live site: send it as written, with your own values, and do not look up the method schema first.** Look up the schema only for a filter or a field this recipe does not show. Orders from Wix Stores, Bookings, Events and other Wix apps that sell through eCommerce all come back from the same endpoint.
 
 To change an order after finding it (fulfil, refund, cancel, edit), use the method for that action in the [Orders API](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/orders/orders/introduction), and confirm the change with the user first.
 
 ## Step 1: Pick the filter
 
-Search Orders accepts filters on a closed list of fields. Use these:
+Search Orders accepts filters and sorts on a closed list of fields. Use the rows below.
 
 | The user gives | Filter |
 |---|---|
 | An order number ("order #10003") | `"number": 10003` |
 | A period ("last month", "since 1 October") | `purchasedDate` with `$gte` and `$lt`, each in its own condition under `$and`; one object holding both operators is rejected with `400` |
 | A buyer's email | `"buyerInfo.email": "jane@example.com"` (case-insensitive; `$startsWith` also works) |
-| A buyer's contact ID | `"buyerInfo.contactId": "<contact id>"` |
+| A buyer's name ("Jane Chen's orders") | `"billingInfo.contactDetails.fullName": "Jane Chen"` (case-insensitive): the billing first name, a space and the last name. With only the first name, `"billingInfo.contactDetails.fullName": { "$startsWith": "Jane" }`, then the two steps in "Buyer by name" below |
+| A buyer's contact ID | `"buyerInfo.contactId": "<contact id>"`; for one buyer with several contacts, `{ "$in": ["<contact id>", "<contact id>"] }` |
+| An order total ("orders over 100") | `"priceSummary.total": { "$gt": 100 }`, with the total as a number; `$gte` for "100 or more". Use `priceSummary.total`, not `priceSummary.total.amount`: a filter on `.amount` fails with `400`. Sort on the same field: `{ "fieldName": "priceSummary.total", "order": "DESC" }` |
 | A product's exact name | `"lineItems.productName.original": { "$hasSome": ["Baseball Cap"] }` (case-insensitive, whole name only) |
 | A product's ID | `"lineItems.catalogReference.catalogItemId": { "$hasSome": ["<product id>"] }` |
 | Unpaid orders | `"paymentStatus": "NOT_PAID"` and `"status": { "$in": ["APPROVED", "PENDING"] }`, so orders still waiting for payment are included |
@@ -26,9 +28,16 @@ Search Orders accepts filters on a closed list of fields. Use these:
 | Orders not shipped yet | `"fulfillmentStatus": "NOT_FULFILLED"` |
 | Cancelled orders | `"status": "CANCELED"` |
 
-These filters are rejected with `400 Unknown token`, although the method schema lists them: `billingInfo.contactDetails.firstName`, `billingInfo.contactDetails.lastName` and `priceSummary.total.amount`. To find orders by the buyer's name, find the contact first and filter on its ID (below). To find orders by their total, read the orders and filter them in code. For a partial product name ("the cap"), find the product first with [Find Products](../stores/find-products-query-and-search-catalog-v3.md) and filter by its ID.
+These filters are rejected with `400 Unknown token`: `billingInfo.contactDetails.firstName`, `billingInfo.contactDetails.lastName` and `priceSummary.total.amount`. For the buyer's name, filter on `billingInfo.contactDetails.fullName` instead, or find the contact and filter on its ID (below). For the order total, filter and sort on `priceSummary.total`. Do not filter a name with `$contains`: it runs a text search over buyer names and emails, product names, SKUs and location names, so it also returns other customers' orders. For a partial product name ("the cap"), find the product first with [Find Products](../stores/find-products-query-and-search-catalog-v3.md) and filter by its ID.
 
-**Buyer by name.** Find the contact with [Query Contacts](https://dev.wix.com/docs/api-reference/crm/members-contacts/contacts/contacts/contact-v4/query-contacts), then filter orders on `buyerInfo.contactId`:
+**Buyer by name.** With the full name, filter on `billingInfo.contactDetails.fullName` as in the table. `fullName` is a filter only: an order in the response holds `firstName` and `lastName`, not `fullName`.
+
+With only the first name, filter on `billingInfo.contactDetails.fullName` with `$startsWith` as in the table, then:
+
+1. Keep the orders whose `billingInfo.contactDetails.firstName` is the name the user gave. `$startsWith` with "Jane" also matches longer names such as "Janet".
+2. When the orders that are left have more than one `billingInfo.contactDetails.lastName`, list the buyers with their names and emails, and ask the user which buyer they mean.
+
+With only a last name, or when the buyer may have ordered under more than one contact, find the contacts with [Query Contacts](https://dev.wix.com/docs/api-reference/crm/members-contacts/contacts/contacts/contact-v4/query-contacts), then filter orders on `buyerInfo.contactId`:
 
 ```bash
 curl -X POST 'https://www.wixapis.com/contacts/v4/contacts/query' \
@@ -37,7 +46,7 @@ curl -X POST 'https://www.wixapis.com/contacts/v4/contacts/query' \
 -d '{ "query": { "filter": { "info.name.last": "Chen" } } }'
 ```
 
-The contacts are in `contacts[]`, each with `id`, `info.name.first`, `info.name.last` and `primaryInfo.email`. Several contacts match: ask the user which one. None matches: read the orders and match `billingInfo.contactDetails.firstName` and `lastName` in code.
+The contacts are in `contacts[]`, each with `id`, `info.name.first`, `info.name.last` and `primaryInfo.email`. Several contacts match: list them with their names and emails, and ask the user which of them are the buyer. Then filter on the IDs the user picks, with `"buyerInfo.contactId": { "$in": ["<contact id>", "<contact id>"] }`. None matches: read the orders and match `billingInfo.contactDetails.firstName` and `lastName` in code.
 
 Use `purchasedDate` for periods, not `createdDate`. They are the same for checkout orders, but `createdDate` is when the order record was created, so it is wrong for orders added later with a past purchase date.
 
@@ -78,6 +87,20 @@ curl -X POST 'https://www.wixapis.com/ecom/v1/orders/search' \
 }'
 ```
 
+**Orders of one buyer by name, largest total first:**
+
+```bash
+curl -X POST 'https://www.wixapis.com/ecom/v1/orders/search' \
+-H 'Content-Type: application/json' \
+-H 'Authorization: <AUTH>' \
+-d '{
+  "search": {
+    "filter": { "billingInfo.contactDetails.fullName": "Jane Chen" },
+    "sort": [{ "fieldName": "priceSummary.total", "order": "DESC" }]
+  }
+}'
+```
+
 **Unpaid orders of one buyer that contain a product:**
 
 ```bash
@@ -96,7 +119,37 @@ curl -X POST 'https://www.wixapis.com/ecom/v1/orders/search' \
 }'
 ```
 
-The response holds `orders` and `metadata`. Without a sort, the newest `createdDate` comes first.
+**The response.** Every request above returns this shape. The order shown is an example, not the result of the last request. Without a sort, the newest `createdDate` comes first.
+
+```json
+{
+  "orders": [
+    {
+      "id": "<order id>",
+      "number": "10003",
+      "purchasedDate": "2026-10-14T09:30:00.000Z",
+      "status": "APPROVED",
+      "paymentStatus": "PAID",
+      "fulfillmentStatus": "NOT_FULFILLED",
+      "currency": "USD",
+      "priceSummary": { "subtotal": { "amount": "88.00" }, "total": { "amount": "88.00" } },
+      "lineItems": [
+        {
+          "productName": { "original": "Baseball Cap" },
+          "quantity": 2,
+          "totalPriceAfterTax": { "amount": "88.00" },
+          "catalogReference": { "catalogItemId": "<product id>" }
+        }
+      ],
+      "buyerInfo": { "email": "jane@example.com", "contactId": "<contact id>" },
+      "billingInfo": { "contactDetails": { "firstName": "Jane", "lastName": "Chen" } }
+    }
+  ],
+  "metadata": { "count": 1, "hasNext": false, "cursors": {} }
+}
+```
+
+Step 3 lists more fields.
 
 **Paging.** `cursorPaging.limit` is at most 100. While `metadata.hasNext` is `true`, send the next request with only `cursorPaging`, holding the same `limit` and `metadata.cursors.next`. The cursor carries the filter and the sort of the first request; a filter sent with a cursor is ignored.
 
