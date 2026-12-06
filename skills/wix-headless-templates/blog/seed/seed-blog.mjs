@@ -6,7 +6,7 @@
 // It mints its own site token via the Wix CLI, installs the Wix Blog app if needed, resolves
 // a real author memberId (every post create requires one), creates categories/tags (idempotent
 // by label, with a fresh-install verify-retry), bulk-creates PUBLISHED posts with Ricos
-// richContent, and imports+attaches cover images (PATCH + re-publish). Prints a JSON result
+// richContent, and imports+attaches cover images (one PATCH with UPDATE_PUBLISH). Prints a JSON result
 // to stdout.
 //
 // Plan shape (see SEED.md):
@@ -201,21 +201,26 @@ export async function createTags(ctx, names) {
 export { importImage } from "../../shared/seed/images.mjs";
 
 // covers: [{ postId, fileId }] where fileId is the Wix Media file.id from importImage. Per
-// post: PATCH /blog/v3/draft-posts/{id} (NOT POST …/{id}/update — that 404s), setting
+// post: ONE PATCH /blog/v3/draft-posts/{id} (NOT POST …/{id}/update — that 404s), setting
 // media.displayed:true + media.custom:true + wixMedia.image.id (the id ALONE is a silent
-// no-op), then RE-PUBLISH — the PATCH sets hasUnpublishedChanges, so the live post stays
-// cover-less until republished. Image failures never block the run.
-// docs: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/update-draft-post.md
-// docs: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/publish-draft-post.md
-export async function attachPostCovers(ctx, covers) {
+// no-op), with action UPDATE_PUBLISH so the live post gets the cover in the same call (the
+// default UPDATE changes only the draft). draftPost.memberId is sent too: an app or API-key
+// call without it fails with 400 "Missing post owner information". Image failures never block
+// the run. docs: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/update-draft-post.md
+export async function attachPostCovers(ctx, covers, { memberId } = {}) {
   let attached = 0;
   for (const { postId, fileId } of covers) {
     try {
+      // memberId is the post's owner: the id the posts were created with, or else read from the
+      // post's own draft, never another member's (UPDATE_PUBLISH writes it to the live post).
+      const author = memberId || (await req(ctx, `/blog/v3/draft-posts/${postId}`, { method: "GET" })).draftPost.memberId;
       await req(ctx, `/blog/v3/draft-posts/${postId}`, {
         method: "PATCH",
-        body: { draftPost: { media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } } },
+        body: {
+          draftPost: { id: postId, memberId: author, media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } },
+          action: "UPDATE_PUBLISH",
+        },
       });
-      await req(ctx, `/blog/v3/draft-posts/${postId}/publish`, { method: "POST" });
       attached++;
     } catch (e) {
       console.error(`cover attach skipped for post ${postId}: ${e.message}`);
@@ -252,7 +257,7 @@ export async function setupBlog(ctx, { posts = [], categories = [], tags = [] } 
   }), { memberId });
 
   // Pass 2 — covers: resolve (import by url / generate by prompt) in one parallel wave, then
-  // attach (PATCH + re-publish per post). Failures leave the post text-only; the seed's exit
+  // attach (one PATCH with UPDATE_PUBLISH per post). Failures leave the post text-only; the seed's exit
   // never depends on images.
   const files = await resolveItemImages(ctx, created.map((c, i) => (
     c?.id && c?.success
@@ -262,13 +267,13 @@ export async function setupBlog(ctx, { posts = [], categories = [], tags = [] } 
   const covers = created
     .map((c, i) => (files[i] ? { postId: c.id, fileId: files[i].id } : null))
     .filter(Boolean);
-  const coversAttached = covers.length ? await attachPostCovers(ctx, covers) : 0;
+  const coversAttached = covers.length ? await attachPostCovers(ctx, covers, { memberId }) : 0;
 
   // Pass 3 — a fresh Blog install can wipe categories (and tags) created in its first minute AFTER
   // the query has confirmed them (run 151: three categories confirmed by the seed, gone by release,
   // the posts left pointing at dead ids). So they are read back BY ID here, at the end; a missing one
-  // is created again and every post that named it is re-linked (PATCH the draft, publish).
-  const relinked = await ensureLabelsPersisted(ctx, { cats, tgs, created, posts, catId, tagId });
+  // is created again and every post that named it is re-linked (one PATCH with UPDATE_PUBLISH).
+  const relinked = await ensureLabelsPersisted(ctx, { cats, tgs, created, posts, catId, tagId, memberId });
 
   return { posts: created, categories: relinked.categories, tags: relinked.tags, coversAttached, relinkedPosts: relinked.posts };
 }
@@ -284,7 +289,7 @@ async function labelExists(ctx, kind, id) {
   }
 }
 
-async function ensureLabelsPersisted(ctx, { cats, tgs, created, posts, catId, tagId }) {
+async function ensureLabelsPersisted(ctx, { cats, tgs, created, posts, catId, tagId, memberId }) {
   const remapCat = new Map();
   const remapTag = new Map();
   const missingCats = [];
@@ -306,8 +311,10 @@ async function ensureLabelsPersisted(ctx, { cats, tgs, created, posts, catId, ta
     const touched = cn.some((n) => [...remapCat.values()].includes(catId.get(n))) || tn.some((n) => [...remapTag.values()].includes(tagId.get(n)));
     if (!touched) continue;
     try {
-      await req(ctx, `/blog/v3/draft-posts/${c.id}`, { method: "PATCH", body: { draftPost: { ...(cn.length ? { categoryIds: wantsCats } : {}), ...(tn.length ? { tagIds: wantsTags } : {}) } } });
-      await req(ctx, `/blog/v3/draft-posts/${c.id}/publish`, { method: "POST" });
+      await req(ctx, `/blog/v3/draft-posts/${c.id}`, { method: "PATCH", body: {
+        draftPost: { id: c.id, memberId, ...(cn.length ? { categoryIds: wantsCats } : {}), ...(tn.length ? { tagIds: wantsTags } : {}) },
+        action: "UPDATE_PUBLISH",
+      } });
       relinked++;
     } catch (e) {
       console.error(`relink skipped for post ${c.id}: ${e.message}`);

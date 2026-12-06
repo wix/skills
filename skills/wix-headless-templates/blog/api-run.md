@@ -89,8 +89,9 @@ async function run() {
     try {
       const fileId = p.coverImageMediaId || (await api('POST', '/site-media/v1/files/import',
         { url: p.coverImageUrl, mimeType: 'image/png', displayName: `post-${i}.png` })).data.file.id;
-      await api('PATCH', `/blog/v3/draft-posts/${c.id}`, { draftPost: { media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } } });
-      await api('POST', `/blog/v3/draft-posts/${c.id}/publish`);
+      // one call: UPDATE_PUBLISH puts the cover on the live post (the default UPDATE changes only the draft);
+      // memberId is required here, or an app/API-key call fails with 400 "Missing post owner information"
+      await api('PATCH', `/blog/v3/draft-posts/${c.id}`, { draftPost: { id: c.id, memberId, media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } }, action: 'UPDATE_PUBLISH' });
       covers++;
     } catch (e) { c.coverError = String(e.message).slice(0, 200); }
   }
