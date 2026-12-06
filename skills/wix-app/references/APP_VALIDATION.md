@@ -85,6 +85,8 @@ npx wix build
 
 ### Step 4: Preview Deployment
 
+**Studio 2 site code: skip this step.** When `wix.config.mjs` has `codeIdentifier: 'companionApp'`, do not run `wix preview`, `wix release` or `wix promote` (or their `wix app` forms), or the `preview`, `release` and `promote` scripts, through any runner (`npx`, `yarn`, `npm run`), and do not tell the user to run them: they put the code on the site behind the Studio 2 editor, and the site then can't open in the editor. Validation ends at Step 3; the site owner previews and saves from the Studio 2 editor. In the report, write `Preview: skipped — Studio 2 site code; preview and save from the Studio 2 editor`.
+
 `npx wix preview` is a one-shot command, not a server: it uploads a preview build, prints the preview URLs and **exits on its own**, in seconds. Run it in the foreground, exactly as written, and read its output:
 
 ```bash
