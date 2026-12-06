@@ -2,7 +2,7 @@
 // The agent requires this and calls the functions with plain data; all Wix Blog V3
 // request/response mechanics (the required author memberId, single-vs-bulk endpoint switch,
 // the flat-per-item bulk shape, Ricos richContent nesting, sequential category/tag creates,
-// the cover-image PATCH + re-publish) live here, once.
+// the cover-image PATCH with UPDATE_PUBLISH) live here, once.
 //
 // Usage (build-time exec_tool):
 //   const { accessToken } = await base44.asServiceRole.connectors.getConnection("wix");  // Base44
@@ -17,9 +17,9 @@
 //       { type: "quote", text: "Great coffee is grown, not made." },
 //     ] },
 //   ], { memberId });
-//   // optional — import each image url to Wix Media (blog binds by file id), then attach covers + re-publish
+//   // optional — import each image url to Wix Media (blog binds by file id), then attach covers (one PATCH with UPDATE_PUBLISH each)
 //   const files = await Promise.all(imageUrls.map((u) => seed.importImage(ctx, u)));   // → [{ id, url }]
-//   await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: files[i].id })));
+//   await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: files[i].id })), { memberId });
 //
 // Live-verified end-to-end (members author, categories, posts single+bulk, tags, covers, idempotent
 // re-runs). If any call ever fails with a shape the caller didn't expect, fall back to the documentation skill available in your environment (search + read the live Wix Blog API reference) — never guess. Source recipe:
@@ -189,23 +189,33 @@ async function importImage(ctx, url, displayName = "image.png") {
 }
 
 // Attach images step (optional). covers: [{ postId, fileId }] where fileId is the WixMedia
-// file.id from importImage (Blog binds the cover by id, not url). Per post:
+// file.id from importImage (Blog binds the cover by id, not url). Per post, ONE call:
 //   PATCH /blog/v3/draft-posts/{id}  (NOT POST …/{id}/update — that 404s for a single post),
 // setting media.displayed:true + media.custom:true + wixMedia.image.id (id ALONE is a silent no-op),
-// then re-publish (the PATCH sets hasUnpublishedChanges, so the live post stays cover-less until republish).
+// with action UPDATE_PUBLISH so the live post gets the cover in the same call (the default UPDATE
+// changes only the draft). draftPost.memberId is sent too: an app or API-key call without it fails
+// with 400 "Missing post owner information".
 // Image failures never block the run — skip a failed cover, leave the post text-only.
-async function attachPostCovers(ctx, covers) {
+async function attachPostCovers(ctx, covers, { memberId } = {}) {
+  let attached = 0;
   for (const { postId, fileId } of covers) {
     try {
+      // memberId is the post's owner: the id the posts were created with, or else read from the
+      // post's own draft, never another member's (UPDATE_PUBLISH writes it to the live post).
+      const author = memberId || (await req(ctx, `/blog/v3/draft-posts/${postId}`, { method: "GET" })).draftPost.memberId;
       await req(ctx, `/blog/v3/draft-posts/${postId}`, {
         method: "PATCH",
-        body: { draftPost: { media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } } },
+        body: {
+          draftPost: { id: postId, memberId: author, media: { displayed: true, custom: true, wixMedia: { image: { id: fileId } } } },
+          action: "UPDATE_PUBLISH",
+        },
       });
-      await req(ctx, `/blog/v3/draft-posts/${postId}/publish`, { method: "POST" });
+      attached++;
     } catch (e) {
       console.warn(`cover attach skipped for post ${postId}: ${e.message}`);
     }
   }
+  return attached;
 }
 
 /**
@@ -259,8 +269,8 @@ async function setupBlog(ctx, { posts = [], categories = [], tags = [] } = {}) {
       covers.push({ postId: created[i].id, fileId: file.id });
     } catch { /* never block on image failure — leave the post cover-less */ }
   }
-  if (covers.length) await attachPostCovers(ctx, covers);
-  return { posts: created, categories: cats, tags: tgs, coversAttached: covers.length };
+  const coversAttached = covers.length ? await attachPostCovers(ctx, covers, { memberId }) : 0;
+  return { posts: created, categories: cats, tags: tgs, coversAttached };
 }
 
 module.exports = {

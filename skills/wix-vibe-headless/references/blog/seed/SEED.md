@@ -59,11 +59,11 @@ const posts = await seed.createPosts(ctx, [
     { type: "paragraph", text: "Every batch starts with beans from a single estate." },
     { type: "quote", text: "Great coffee is grown, not made." },
   ] },
-]);   // → [{ id, index, success }] — check each .success (bulk returns 200 even on partial failure)
+], { memberId });   // → [{ id, index, success }] — check each .success (bulk returns 200 even on partial failure)
 
-// optional — import each url to Wix Media (blog binds by file id), then attach covers (PATCH + re-publish)
+// optional — import each url to Wix Media (blog binds by file id), then attach covers (one PATCH with UPDATE_PUBLISH each)
 const files = await Promise.all(imageUrls.map((u) => seed.importImage(ctx, u)));   // → [{ id, url }]
-await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: files[i].id })));
+await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: files[i].id })), { memberId });   // → covers attached
 ```
 
 ## Functions
@@ -75,7 +75,7 @@ await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: fi
 | `createCategories(ctx, names)` | STEP 3 — sequential creates → `[{id,name}]` (feed into `post.categoryIds`) |
 | `createTags(ctx, names)` | STEP 3 — sequential creates → `[{id,name}]` (feed into `post.tagIds`) |
 | `importImage(ctx, url)` | import an external url into Wix Media → `{id,url}` (file id + wixstatic url); blog binds the cover by this file id |
-| `attachPostCovers(ctx, [{postId,fileId}])` | optional — PATCH cover (`displayed+custom+wixMedia.image.id`) + re-publish; `fileId` MUST be a Wix Media file id from `importImage` |
+| `attachPostCovers(ctx, [{postId,fileId}], { memberId })` | optional — one PATCH per post sets the cover (`displayed+custom+wixMedia.image.id`) with `action: "UPDATE_PUBLISH"`, so the live post shows it; `fileId` MUST be a Wix Media file id from `importImage`; `memberId` is the id the posts were created with; if omitted, each post's own `memberId` is read from its draft → number attached |
 
 `content` blocks: `{type:"heading",text,level?}` · `{type:"paragraph",text}` · `{type:"quote",text}` ·
 `{type:"bulleted"|"ordered",items:[…]}`. For node types the recipe doesn't cover (code, images),
@@ -93,7 +93,7 @@ permission scope, and the response envelope.
 - Import an image into Wix Media: https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/import-file.md
 - Bulk Create Draft Posts: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/bulk-create-draft-posts.md
 - Create Draft Post: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/create-draft-post.md
-- Publish Draft Post: https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/publish-draft-post.md
+- Update Draft Post (`action: "UPDATE_PUBLISH"` updates and publishes in one call): https://dev.wix.com/docs/api-reference/business-solutions/blog/draft-posts/update-draft-post.md
 - Create Category: https://dev.wix.com/docs/api-reference/business-solutions/blog/category/create-category.md
 - Create Tag: https://dev.wix.com/docs/api-reference/business-solutions/blog/tags/create-tag.md
 - Create Member (post authors): https://dev.wix.com/docs/api-reference/crm/members-contacts/members/member-management/members/create-member.md

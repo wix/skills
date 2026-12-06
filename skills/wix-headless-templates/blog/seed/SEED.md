@@ -4,7 +4,7 @@ Seed by **running `seed-blog.mjs` with a plan file** — don't hand-write the RE
 The script mints its own site token via the Wix CLI (logged-in session + `wix.config.json`
 required), installs the Blog app if needed, resolves a real author memberId (every post
 create requires one), and creates everything in the right order — categories/tags first,
-then **published** posts, then imported cover images (PATCH + re-publish).
+then **published** posts, then imported cover images (one PATCH with `UPDATE_PUBLISH` per post).
 
 ```bash
 # from the project root (where wix.config.json lives):
@@ -55,7 +55,7 @@ feed without covers looks broken.
   `coverImageMediaId` (a file already in the site's Media Manager, such as one the user uploaded there: used as it is, no copy; a `static.wixstatic.com/media/<file id>` URL of a site file counts as one), `coverImagePath` (a file on this machine — uploaded to Wix Media) or `coverImageUrl` (their
   own hosted URL; verify it with `curl -sI` → 200) — never a stock-photo or guessed URL. Covers resolve
   in parallel and never block the seed; a failed cover leaves that post text-only (the script
-  re-publishes each post it covers).
+  attaches each cover with one `UPDATE_PUBLISH` update, so the live post shows it).
 - Posts are created **published** — an unpublished post never reaches visitors. The bulk
   create returns 200 even on partial failure: check each `posts[].success` in the result.
 
