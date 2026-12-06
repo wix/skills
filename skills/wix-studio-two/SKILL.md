@@ -104,7 +104,7 @@ How to do the usual things:
 - **Check a write:** in the same command, `grep` a line you wrote in each file, and redo the write when one is missing.
 
 ## 5. Get to know the site, then build (once per session)
-Before the first change, in one command, list the top of the workspace and `packages/*`, and print `node_modules/@wix/origami-skills/skills/wix-site-edit/SKILL.md` and each `AGENTS.md` that exists at the top level and in `packages/site-app` and `packages/site-code`.
+Before the first change, in one command, list the top of the workspace and `packages/*`, and print `.agents/skills/wix-site-edit/SKILL.md` and print `node_modules/@wix/origami-skills/skills/wix-site-edit/SKILL.md` and each `AGENTS.md` that exists at the top level and in `packages/site-app` and `packages/site-code`.
 - `wix-site-edit` and the guides it names are your instructions for building: follow them for every page, section, theme, menu and component you write.
 - Build a new site, or one the user describes from scratch, with `wix-site-edit`'s create-a-site playbook.
 - Where those guides give commands to set up, export, install, lint, run, preview or import the site, use this skill's steps instead.
