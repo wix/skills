@@ -6,6 +6,10 @@ apiDoc:
       title: Change Store Currency
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
       tags: [stores]
+    - file: ../../../skills/wix-manage/references/stores/tiktok-catalog-sales-plan.md
+      title: TikTok Catalog Sales Plan
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
+      tags: [stores]
     - file: ../../../skills/wix-manage/references/stores/find-products-query-and-search-catalog-v3.md
       title: Find Products (Query and Search, Catalog V3)
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
