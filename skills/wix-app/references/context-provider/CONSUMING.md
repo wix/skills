@@ -41,6 +41,15 @@ Each extension is bundled on its own, so a relative import, or a shared file tha
 
 Only context providers can be imported this way — not function libraries or other extensions. Take the `moduleSpecifier` and hook name from the provider's `contextSpecifier` (this app's `.extension.ts`, or what the other app documents); do not guess them.
 
+### Referencing a Context in a Manifest
+
+A manifest reference is not an import. A context provider's `refContexts` and an Editor React component container's `contexts.reference` each list contexts by the **registered specifier of their context provider**. The platform looks every entry up among registered provider specifiers when the extension is saved; a specifier it does not find fails every save with `Missing context dependency mapping for module specifier`.
+
+- **For this app's own provider**, the registered specifier is its `contextSpecifier.moduleSpecifier`, the same string the code imports.
+- **For a Wix business solution context, the import path and the registered specifier differ.** The hook's import path is `@wix/<vertical>/context/<name>`, and that is what `contextDependencies` lists. The registered specifier is `@wix/<vertical>/<name>-context-provider`, with the same `<name>`: `@wix/blog/context/post` is referenced as `@wix/blog/post-context-provider`, and `@wix/stores/context/product-list` as `@wix/stores/product-list-context-provider`. Never put a `@wix/<vertical>/context/<name>` path in `refContexts` or `contexts.reference`.
+- **Confirm the specifier before you reference it:** `grep '"./<name>-context-provider"' node_modules/@wix/<vertical>/package.json`. If it is missing, do not add the reference. Read the hook in code instead, and name the context you could not reference in your final message.
+- **If a save fails with `Missing context dependency mapping for module specifier "<x>"`, `<x>` is the entry to fix.** Replace a `@wix/<vertical>/context/<name>` path with its `-context-provider` specifier. If `<x>` already is one, remove the reference. Never save the same value again.
+
 ### Wix Business Solution Contexts (Stores, Blog, Bookings, Events)
 
 When the prompt needs data a Wix business solution already holds — a product's price or stock, an event's date, a blog post — and the site already has that context, **read it with the vertical's hook instead of creating a provider that fetches or collects the data again** (no settings panel, no data fields, no Wix SDK call). Look the hook up in [VERTICAL_CONTEXTS.md](VERTICAL_CONTEXTS.md); it lists each specifier and links to the properties the hook returns. Use a provider of your own only for logic on top of that data, and read the vertical's hook inside it. A provider declares the specifier at `resources.dependencies.contextDependencies` (not under `resources.client`, which only takes `url`): any other place builds, but bundles a private copy of the context that never sees the page's provider.
