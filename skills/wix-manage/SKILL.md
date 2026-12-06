@@ -581,6 +581,9 @@ Reports a Wix Studio partner's own revenue-share earnings, in USD, through the r
 ### [Track a Client's Site Status](references/studio-workspace/track-client-site-status.md)
 Reports where one client's Wix site stands after launch, for the agency or partner that built it — whether it's published and when it was last updated, whether it has a Premium plan, whether a custom domain is connected, and whether the client has access — as a short read-only status summary with what's set up, what's missing and one suggested next step. Use when a partner asks how a client's site is doing, whether it's live, whether it has a Premium plan, or whether anything is missing on it. Not for traffic, visitors or sales (use Query Site Analytics).
 
+### [Track Partner Program Level](references/studio-workspace/track-partner-program-level.md)
+Reads a Wix partner's standing in the Wix Partners Program — their level (Pioneer, Creator, Icon or Legend), total points, the points left to reach the next level, and the achievements that earned those points, such as Premium plans on client sites and Wix certifications. Use when an agency or partner asks for their partner level, tier, status or points, how far they are from the next level, where their points come from or which of their sites and certifications earned them, or how to earn more points. Not for partner earnings or payouts.
+
 ---
 
 ## Stores
