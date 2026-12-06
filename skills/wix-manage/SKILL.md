@@ -585,6 +585,9 @@ Reports where one client's Wix site stands after launch, for the agency or partn
 ### [Change Store Currency](references/stores/change-store-currency.md)
 Changes the store's payment currency through Site Properties and explains delayed currency updates in catalog responses.
 
+### [TikTok Catalog Sales Plan](references/stores/tiktok-catalog-sales-plan.md)
+Helps a Wix store sell on TikTok after it adds its products to a TikTok for Business catalog through the TikTok Catalog sales channel: a short note on why TikTok suits the business, then a plan the owner picks from, covering product readiness for TikTok's catalog, the TikTok Pixel, a TikTok discount code, TikTok posts and an ad with TikTok Ads. Use when the owner says their store is connected to TikTok, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
+
 ### [Create Product (Catalog V1)](references/stores/create-product-catalog-v1.md)
 Create products using the Catalog V1 Products API. Use this recipe when the site's catalog version is CATALOG_V1. Covers simple product creation, product with options, and key V1 request structure differences from V3.
 
