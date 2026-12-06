@@ -118,7 +118,9 @@ You have two endpoints:
      }'
    ```
 
-   **With `publish: true`, the post is live once this call returns 200, even if the response reads `draftPost.status: "UNPUBLISHED"`.** The same response carries `changeOrigin: "PUBLISH"` and `hasUnpublishedChanges: false`. Do not call Publish Draft Post, search for a publish endpoint, or create the post again. To confirm it is live, read it back with [Get Post](https://dev.wix.com/docs/api-reference/business-solutions/blog/posts-stats/get-post): `GET https://www.wixapis.com/blog/v3/posts/{draftPost.id}` returns 200 with `post.id` equal to `draftPost.id` and a `post.firstPublishedDate`.
+   **With `publish: true`, the post is live once this call returns 200, even if the response reads `draftPost.status: "UNPUBLISHED"`.** The same response carries `changeOrigin: "PUBLISH"` and `hasUnpublishedChanges: false`. Do not make another publish call, search for a publish endpoint, or create the post again. To confirm it is live, read it back with [Get Post](https://dev.wix.com/docs/api-reference/business-solutions/blog/posts-stats/get-post): `GET https://www.wixapis.com/blog/v3/posts/{draftPost.id}` returns 200 with `post.id` equal to `draftPost.id` and a `post.firstPublishedDate`.
+
+   To save the post as a draft, leave out `publish` (or send `false`). To check a draft, read `GET https://www.wixapis.com/blog/v3/draft-posts/{draftPost.id}`: Get Post returns 404 until the post is published.
 
 #### Bulk-create endpoint (preferred for multiple posts)
 
@@ -279,11 +281,11 @@ The natural intuition is "the bulk endpoint reuses the single-post `{draftPost: 
 
 ### Part 3: Handle Categories and Tags (Optional)
 
-1. Resolve category IDs using [List Categories](https://dev.wix.com/docs/api-reference/business-solutions/blog/category/list-categories) if user provides category names.
+1. Categories: [List Categories](https://dev.wix.com/docs/api-reference/business-solutions/blog/category/list-categories), `GET https://www.wixapis.com/blog/v3/categories?paging.limit=100`, returns `categories[]` with `id` and `label`. Match the user's category name against `label` in your code, ignoring case: the query endpoint's `label` filter is case-sensitive. Create a category only when none matches: [Create Category](https://dev.wix.com/docs/api-reference/business-solutions/blog/category/create-category), `POST https://www.wixapis.com/blog/v3/categories` with `{ "category": { "label": "Astronomy" } }`, read `category.id`. Create Category does not check for duplicates, and a second call with the same label makes a second category.
 
-2. Resolve tag IDs using [Query Tags](https://dev.wix.com/docs/api-reference/business-solutions/blog/tags/query-tags) if user provides tag labels.
+2. Tags: [Create Tag](https://dev.wix.com/docs/api-reference/business-solutions/blog/tags/create-tag), `POST https://www.wixapis.com/blog/v3/tags` with `{ "label": "night sky" }` (top level, no `tag` wrapper), returns `tag.id`. It returns the existing tag when the label already exists, so use it for every tag name the user gives, new or not.
 
-3. Include resolved IDs in `categoryIds` and `tagIds` arrays in the draft post object.
+3. Put the ids in the draft post's `categoryIds` and `tagIds` arrays: at most 10 categories and 30 tags per post.
 
 ### IMPORTANT NOTES:
 
