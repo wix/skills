@@ -1,6 +1,6 @@
 {
   "name": "wix",
-  "version": "1.42.1",
+  "version": "1.43.0",
   "description": "Create a professional website from a prompt, or bring a site you built with code or another AI tool and publish it with reliable hosting and your own domain. Then run your business from the same place: sell products and take payments, schedule appointments, manage events, keep track of your customers, and update your content and forms, all just by asking the chat. From a landing page to a full online business, Wix gets you online in minutes and helps you grow.",
   "mcpServers": {
     "wix-mcp": {
