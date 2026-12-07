@@ -30,6 +30,10 @@ apiDoc:
       title: Update Domain DNS
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains
       tags: [domains]
+    - file: ../../../skills/wix-manage/references/domains/update-domain-contact.md
+      title: Update Domain Contact
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains
+      tags: [domains]
     - file: ../../../skills/wix-manage/references/domains/purchase-domain.md
       title: Purchase Domain
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains

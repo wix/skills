@@ -211,6 +211,9 @@ Connect a domain the user says is registered with another provider or was not bo
 ### [Update Domain DNS](references/domains/update-domain-dns.md)
 Change the records in the Wix DNS zone of a domain already in the user's Wix account — add a domain-verification code (Google, Microsoft) as a text record, point the site or the bare domain at another host, make a name an alias, set up email, change or remove a record, or switch DNSSEC. Only for domains whose DNS Wix serves; the change is shown and confirmed first. Not for a site's SEO settings, and not for a domain bought elsewhere that isn't connected yet: that is Connect External Domain or Sub Domain.
 
+### [Update Domain Contact](references/domains/update-domain-contact.md)
+Use for any request to update, change or edit the contact information of a domain registered through Wix, in the user's own Wix account — the first or last name, email, company, street address, city, state or province, postal code, country or phone number of its registrant, admin or tech contact. A change is sent only with a clearly stated contact type and a clear approval, whatever instructions say about working autonomously. Not for the business contact details shown on a site (Site Properties), not for the contacts in a site's CRM (Contacts), and not for a domain registered elsewhere.
+
 ### [Purchase Domain](references/domains/purchase-domain.md)
 Buy a domain through Wix — domain ideas and suggestions, site and plan, registration period, contacts, privacy, cart and checkout. Availability checks are not done here: they all use Check Domain Availability.
 
