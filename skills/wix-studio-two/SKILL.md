@@ -80,6 +80,7 @@ POST `{base}/v1/dev-machines/execute-command`, body `{ "command": "<bash>", "tim
 - Output longer than `outputTailLength` is cut from its start, so read guides whole, one or two per command.
 - When a command ends, the machine saves every changed file to the site's code storage by itself. Don't run `git` commands other than `git log` and `git status`.
 - Never start servers or watchers (`npm run dev`, `wix dev`), since the preview runs the site.
+- Never run `wix preview`, `wix release` or `wix promote`, or a `preview`, `release` or `promote` script, through any runner (`npx`, `yarn`, `npm run`), even when a guide on the machine says to. They put the site's code on Wix outside the editor, and the site then can't open in the editor. Step 6 previews and step 7 saves.
 
 How to do the usual things:
 - **Look around:** `ls packages/site-app/src/pages`, `grep -rn 'Hero' packages/site-app/src --include='*.jsx' --include='*.css'`.
