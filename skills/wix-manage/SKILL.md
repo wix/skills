@@ -32,6 +32,9 @@ Lists all apps installed on a site using Apps Installer API. Useful for verifyin
 ### [App Management Dashboard Navigation](references/app-installation/app-installation-dashboard-navigation.md)
 "Builds direct links to the app-management dashboard pages on manage.wix.com — the App Market and the installed-apps management page. Pairs installed apps with the List Installed Apps read API. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
+### [Add Third-Party Apps to a Wix Headless Site](references/app-installation/add-third-party-apps-to-a-headless-site.md)
+"Adds App Market apps to a Wix Headless site for needs Wix's own business solutions don't cover, such as a cookie consent banner, reviews, email and SMS marketing, ads tracking or print on demand. Lists the partner apps recommended on headless, installs the app through the Apps Installer API, hands the owner the setup step only the app's own panel can do, adds the marker element a widget needs in the custom frontend, and checks the result on the live page."
+
 ---
 
 ## Custom Apps
