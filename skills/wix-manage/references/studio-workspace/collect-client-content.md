@@ -27,7 +27,8 @@ Links to give the user, built from the form ID:
 
 ## Rules
 
-- **Don't create a form until the user gives the client's name and the project.** If either is missing, ask. Never use placeholders. Search first (Step 1): if the client has a form, offer it.
+- **Don't create a form until the user gives the client's name and the project.** If either is missing, ask. Never use placeholders.
+- **If Step 1 finds a form for the client, offer it** and create a new one only once the user confirms, unless the same request already asked for a new one (for example "create it anyway" or "a new one"): then create it without asking again.
 - **Only `clientFormInteraction.submissionDate` means the client submitted.** `lastEditDate` changes whenever the client saves, including before they submit, and the submission read returns saved answers either way.
 - **The client must sign in with an email listed in `clientEmails`.** Wix doesn't email the client a link: give the user the client link to send, and say the client has to sign in with that address.
 - **Never set `context`.** It holds the questionnaire material Content Collector generates. Put the user's description of the project in `sourceMaterials.projectMaterials`.
@@ -128,7 +129,7 @@ POST https://www.wixapis.com/partners/content-collector/v1/intake-forms
 - `sourceMaterials.projectMaterials` is what the user told you about the project; the questionnaire is tailored from it.
 - `language` can be set only at creation (default English).
 
-The response is `{ "intakeForm": { "id": "<form id>", "revision": "1", ... } }`. Give the user the partner view link and tell them the questionnaire is generated when the form is first opened, so they can review it there before sharing.
+The response is `{ "intakeForm": { "id": "<form id>", "revision": "1", ... } }`. Give the user the partner view link (`https://manage.wix.com/content-collector/partner/{intakeFormId}`) as a link in your reply text, even if you also present the result another way, and tell them the questionnaire is generated when the form is first opened, so they can review it there before sharing.
 
 ### 5. Share the form with the client
 
