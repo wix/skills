@@ -18,9 +18,9 @@ import {
   STAFF_RESOURCE_TYPE_ID,
   isKnownType,
   toCategories,
-  toDetail,
   toLocationOptions,
   toSummary,
+  visibleService,
   type Raw,
   type ServicesFilterOptions,
 } from "./services-core";
@@ -60,8 +60,8 @@ export async function fetchServices({ limit = SERVICES_PAGE_SIZE, offset = 0, ca
   return { items: ((res.items ?? []) as Raw[]).filter(isKnownType).map((s) => toSummary(s, imgSrc)), hasMore: res.hasNext() };
 }
 
-/** Fetch one service by its URL slug (mainSlug.name). Null when not found. */
-export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail | null> {
+/** Fetch one service by its URL slug (mainSlug.name). A missing or hidden one throws (test it with isNotFound from ./services-core). */
+export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail> {
   const res = await services
     .queryServices({ conditionalFields: SERVICES_CONDITIONAL_FIELDS as any })
     .eq("mainSlug.name", slug)
@@ -69,8 +69,7 @@ export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail | 
     .eq("hidden", false)
     .limit(1)
     .find();
-  const raw = res.items?.[0] as Raw | undefined;
-  return raw && isKnownType(raw) ? toDetail(raw, imgSrc) : null;
+  return visibleService(res.items?.[0] as Raw | undefined, imgSrc);
 }
 
 /**

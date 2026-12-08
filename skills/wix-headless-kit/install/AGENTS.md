@@ -30,6 +30,9 @@ its copy, under the same names, in the client's own skills folder.
   `<templates>/<solution>/INSTRUCTIONS.md`; `node .agents/skills/{{SKILL}}/install/deploy.mjs <solution> --stack {{STACK}}`
   adds one; `node <templates>/<solution>/seed/read-site.mjs` reads what the
   site holds for it, with the documentation URL of every call it made. A code change ends with a release; the live URL shows it, the dev server does not count.
+  On Astro, a route listed in `routeRules` in `astro.config.mjs` is cached on Wix's CDN and served
+  to every visitor, so its server render holds nothing linked to one visitor or member; the
+  solution's INSTRUCTIONS.md says which of its pages qualify.
   `node .agents/skills/{{SKILL}}/install/check.mjs` says whether the skill or its templates have a newer
   version and prints the update commands; an update touches the skill folder or `templates/`, never `src/`.
   When Wix gets in the way of a change here (a confusing error, a doc gap, a workaround you had to

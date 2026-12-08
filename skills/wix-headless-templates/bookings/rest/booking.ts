@@ -15,7 +15,7 @@
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary.md
 import { wixRequest } from "../../shared/rest/client.js";
-import { DEFAULT_BOOKINGS_SETTINGS, toBookingsSettings } from "../app/wix/bookings/services-core.js";
+import { DEFAULT_BOOKINGS_SETTINGS, isCourseEnded, toBookingsSettings } from "../app/wix/bookings/services-core.js";
 import {
   FALLBACK_FIELDS,
   addOnGroupsRequest,
@@ -155,7 +155,7 @@ export async function fetchOfferedDays(scheduleIds: string[], timeZone?: string)
 /** A COURSE's seats (total, left, full) from its recurring sessions; null once ended or without sessions. Non-fatal. */
 export async function fetchCourseAvailability(service: Pick<ServiceDetail, "scheduleId" | "course">, timeZone?: string): Promise<CourseAvailability | null> {
   if (!service.scheduleId) return null;
-  return courseAvailabilityOf(await queryMasterEvents([service.scheduleId], timeZone), service.course?.ended ?? true);
+  return courseAvailabilityOf(await queryMasterEvents([service.scheduleId], timeZone), !service.course || isCourseEnded(service.course));
 }
 
 /**

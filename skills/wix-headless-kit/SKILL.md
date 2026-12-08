@@ -90,6 +90,14 @@ doesn't express — or once the site exists and the work turns to managing or ex
   one that returns nothing, and the API rarely says why.
 - **Never mock, fail loudly, purchases via Wix.** Live data or an honest empty state; surfaced
   errors, not swallowed ones; checkout/purchase always through the Wix redirect session.
+- **Cached pages (Wix-managed Astro).** `astro.config.mjs` carries Wix's CDN cache provider and a
+  `routeRules` block. A route listed there renders once and goes to every visitor until a
+  release, a change to Wix data it reads through a method marked Cacheable in its API
+  reference, or its `maxAge`. A vertical that caches ships its public routes in
+  `route-rules.json`, which deploy merges into the block; its INSTRUCTIONS.md says which pages
+  you write qualify. A listed page's server render holds nothing linked to one visitor or member
+  (their cart, member details, orders render in a `client:load` island), and a failed read
+  answers 404 or 500 instead of an empty page, which the cache would keep.
 - **Optional capabilities are deployed from the plan.** A vertical can opt into a shared
   capability without copying sensitive code. For a normal file upload, add a named
   `capabilities.mediaUpload.policies` entry to the plan; Fast ships its client helper, Astro

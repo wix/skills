@@ -76,6 +76,7 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     customerCanChangeTimeZone,
     setDisplayTimeZone,
     course,
+    courseEnded,
     offeredDays,
     sessions,
     hasMoreSessions,
@@ -149,7 +150,7 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
           {course && course.spotsLeft != null && (
             <p className="mt-1 text-muted-foreground">{course.full ? "Full" : `${course.spotsLeft} spot${course.spotsLeft === 1 ? "" : "s"} left`}</p>
           )}
-          {service.course?.ended && <p className="mt-1 text-muted-foreground">This course has ended.</p>}
+          {courseEnded && <p className="mt-1 text-muted-foreground">This course has ended.</p>}
         </div>
       )}
 

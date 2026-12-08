@@ -253,23 +253,27 @@ export function toIso(value: unknown): string | null {
 const isMissingOrPast = (iso: string | null, now: number): boolean => !iso || new Date(iso).getTime() <= now;
 
 /**
- * Whether policy already forbids booking (Wix's rule): the late-booking limit before the first
- * session has passed, or the first session started and booking after start is off, or a course's
- * last session ended. Only meaningful for services with a fixed first session (classes, courses).
+ * The instant policy stops booking (Wix's rule), or null when it never does: the first session's
+ * start (less the late-booking limit) unless booking after start is on, and a course's last session
+ * end — a course with no sessions closed from the start (the epoch). Only meaningful for services
+ * with a fixed first session (classes, courses). An instant, not a flag: a cached page is shared
+ * across time, so the visitor's clock decides (isTooLateToBook).
  */
-export function isTooLateToBook(raw: Raw, now = Date.now()): boolean {
+export function bookingClosesAt(raw: Raw): string | null {
   const policy: Raw = raw.bookingPolicy ?? {};
-  const afterStart = policy.bookAfterStartPolicy?.enabled === true;
   const first = toIso(raw.schedule?.firstSessionStart);
-  const last = toIso(raw.schedule?.lastSessionEnd);
-  let tooLate = false;
-  if (!afterStart && first && policy.limitLateBookingPolicy?.enabled) {
-    const latest = new Date(first).getTime() - (policy.limitLateBookingPolicy.latestBookingInMinutes ?? 0) * 60_000;
-    tooLate = now > latest;
+  const cutoffs: number[] = [];
+  if (raw.type === "COURSE") cutoffs.push(new Date(toIso(raw.schedule?.lastSessionEnd) ?? 0).getTime());
+  if (first && policy.bookAfterStartPolicy?.enabled !== true) {
+    const lateMinutes = policy.limitLateBookingPolicy?.enabled ? (policy.limitLateBookingPolicy.latestBookingInMinutes ?? 0) : 0;
+    cutoffs.push(new Date(first).getTime() - lateMinutes * 60_000);
   }
-  const courseEnded = raw.type === "COURSE" && isMissingOrPast(last, now);
-  const started = !!first && isMissingOrPast(first, now);
-  return courseEnded || (started && !afterStart) || tooLate;
+  return cutoffs.length ? new Date(Math.min(...cutoffs)).toISOString() : null;
+}
+
+/** Whether policy already forbids booking at `now`: `bookingClosesAt` has been reached. */
+export function isTooLateToBook(closesAt: string | null, now = Date.now()): boolean {
+  return closesAt !== null && new Date(closesAt).getTime() <= now;
 }
 
 /**
@@ -283,6 +287,11 @@ export function ctaStateOf(service: Pick<ServiceSummary, "type" | "requiresManua
   return "book";
 }
 
+/** Whether a COURSE has ended at `now` (its last session is over, or it has none); false for other types. */
+export function isCourseEnded(course: CourseSpan | null, now = Date.now()): boolean {
+  return !!course && isMissingOrPast(course.endDate, now);
+}
+
 /** A COURSE's span from its schedule; null for other types. */
 export function courseSpanOf(raw: Raw, now = Date.now()): CourseSpan | null {
   if (raw.type !== "COURSE") return null;
@@ -293,12 +302,35 @@ export function courseSpanOf(raw: Raw, now = Date.now()): CourseSpan | null {
 /** True for the three known types; an unknown type never becomes a DTO (Wix's own list would not render it either). */
 export const isKnownType = (raw: Raw): boolean => SERVICE_TYPES.includes(raw.type);
 
+/**
+ * A by-slug read that resolved to no bookable service. The slug lookup is a query, and a query
+ * answers a missing slug with an empty 200, so the miss is raised here, once, for both transports.
+ */
+export class BookingsNotFoundError extends Error {
+  constructor(what: string) {
+    super(`${what} not found`);
+    this.name = "BookingsNotFoundError";
+  }
+}
+
+/** The read threw because the service doesn't exist, is hidden, or is of an unknown type — the page's 404. */
+export function isNotFound(e: unknown): boolean {
+  return e instanceof BookingsNotFoundError;
+}
+
+/** Wix rejected a listing filter as malformed (a `?category=`/`?location=` that isn't an id) — the page's 400. */
+export function isInvalidFilter(e: unknown): boolean {
+  const err = (e ?? {}) as { code?: unknown; details?: { applicationError?: { code?: unknown } } };
+  return (err.details?.applicationError?.code ?? err.code) === "INVALID_FILTER";
+}
+
 export function toSummary(raw: Raw, imgSrc: ImgSrc): ServiceSummary {
   const priced = resolvePrice(raw);
   const durationMinutes: number | null = raw.schedule?.availabilityConstraints?.sessionDurations?.[0] ?? null;
   const type = (isKnownType(raw) ? raw.type : "APPOINTMENT") as ServiceType;
   const requiresManualApproval = raw.onlineBooking?.requireManualApproval === true;
-  const tooLateToBook = isTooLateToBook(raw);
+  const closesAt = bookingClosesAt(raw);
+  const tooLateToBook = isTooLateToBook(closesAt);
   return {
     id: rawId(raw),
     slug: raw.mainSlug?.name ?? raw.supportedSlugs?.[0]?.name ?? "",
@@ -318,6 +350,7 @@ export function toSummary(raw: Raw, imgSrc: ImgSrc): ServiceSummary {
     hasAddOns: hasAddOns(raw),
     requiresManualApproval,
     onlineBookingEnabled: raw.onlineBooking?.enabled !== false,
+    bookingClosesAt: closesAt,
     tooLateToBook,
     ctaState: ctaStateOf({ type, requiresManualApproval, tooLateToBook }),
     defaultCapacity: raw.defaultCapacity ?? null,
@@ -342,6 +375,12 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): ServiceDetail {
     cancellationFeeEnabled: raw.bookingPolicy?.cancellationFeePolicy?.enabled === true,
     course: courseSpanOf(raw),
   };
+}
+
+/** The by-slug query's first row as a detail; none, or an unknown type, throws BookingsNotFoundError (a real 404, never a fallback). */
+export function visibleService(raw: Raw | undefined | null, imgSrc: ImgSrc): ServiceDetail {
+  if (!raw || !isKnownType(raw)) throw new BookingsNotFoundError("Service");
+  return toDetail(raw, imgSrc);
 }
 
 export function toCategory(raw: Raw): BookingCategory {

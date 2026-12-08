@@ -23,9 +23,15 @@ import type { FormDto } from "./types";
 
 export { FORMS_NAMESPACE, applyRules, isClosed, otherText, otherValue };
 
+class FormsReadError extends Error {
+  constructor(path: string, public status: number) {
+    super(`forms: GET ${path} failed (${status}).`);
+  }
+}
+
 async function getJson(path: string): Promise<Raw> {
   const res = await wixFetch(path);
-  if (!res.ok) throw new Error(`forms: GET ${path} failed (${res.status}).`);
+  if (!res.ok) throw new FormsReadError(path, res.status);
   return (await res.json()) as Raw;
 }
 

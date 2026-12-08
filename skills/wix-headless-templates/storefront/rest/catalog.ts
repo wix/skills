@@ -25,6 +25,7 @@ import {
   toFacetData,
   toInventory,
   toSummary,
+  visibleCategory,
   type CatalogSearchOptions,
   type CatalogSort,
   type FacetSelection,
@@ -34,8 +35,6 @@ import { WIX_STORES_APP_ID } from "../app/wix/storefront/cart-core.js";
 import type { Category, Facet, FacetData, ProductDetail, ProductSummary, VariantInventory } from "../app/wix/storefront/types.js";
 
 export { CATALOG_SORTS, choiceAvailability, resolveVariant, sellingPrice, type CatalogSearchOptions, type CatalogSort, type FacetSelection };
-
-const notFound = (e: unknown): boolean => e instanceof WixApiError && e.status === 404;
 
 /**
  * The gallery query: sort, filter, facets, search, and cursor paging, all applied by Wix across the
@@ -102,17 +101,13 @@ export async function fetchProductsByCategory(categoryId: string, { limit = 24 }
 }
 
 /**
- * One complete product for the PDP; null when the slug doesn't resolve — a real 404, never a
- * fallback to another product.  GET /stores/v3/products/slug/{slug}?fields=…&fields=…
+ * One complete product for the PDP; a slug that doesn't resolve throws the API's 404 (test it with
+ * isNotFound from catalog-core) — a real 404, never a fallback to another product; so does any other
+ * failure.  GET /stores/v3/products/slug/{slug}?fields=…&fields=…
  */
-export async function fetchProductBySlug(slug: string): Promise<ProductDetail | null> {
-  try {
-    const res = await wixRequest<Raw>(`/stores/v3/products/slug/${encodeURIComponent(decodeSlug(slug))}`, { method: "GET", query: { fields: DETAIL_FIELDS } });
-    return res?.product ? toDetail(res.product, imgSrc, mediaKey) : null;
-  } catch (e) {
-    if (notFound(e)) return null;
-    throw e;
-  }
+export async function fetchProductBySlug(slug: string): Promise<ProductDetail> {
+  const res = await wixRequest<Raw>(`/stores/v3/products/slug/${encodeURIComponent(decodeSlug(slug))}`, { method: "GET", query: { fields: DETAIL_FIELDS } });
+  return toDetail(res.product, imgSrc, mediaKey);
 }
 
 function decodeSlug(slug: string): string {
@@ -175,21 +170,16 @@ async function readCategoryPages(): Promise<Raw[]> {
 
 /**
  * One category by URL slug (its id feeds searchCatalog; name, description, image, breadcrumbs head
- * the page). The response is WRAPPED: { category }. null when missing or hidden → a real 404.
+ * the page). The response is WRAPPED: { category }. A missing or hidden one throws (isNotFound from
+ * catalog-core) → a real 404.
  * GET /categories/v1/categories/slug/{slug}?treeReference.appNamespace=@wix/stores&fields=BREADCRUMBS_INFO&fields=DESCRIPTION
  */
-export async function fetchCategoryBySlug(slug: string): Promise<Category | null> {
-  try {
-    const res = await wixRequest<Raw>(`/categories/v1/categories/slug/${encodeURIComponent(decodeSlug(slug))}`, {
-      method: "GET",
-      query: { "treeReference.appNamespace": "@wix/stores", fields: ["BREADCRUMBS_INFO", "DESCRIPTION"] },
-    });
-    const raw: Raw | undefined = res?.category;
-    return raw && raw.visible !== false ? toCategory(raw, imgSrc) : null;
-  } catch (e) {
-    if (notFound(e)) return null;
-    throw e;
-  }
+export async function fetchCategoryBySlug(slug: string): Promise<Category> {
+  const res = await wixRequest<Raw>(`/categories/v1/categories/slug/${encodeURIComponent(decodeSlug(slug))}`, {
+    method: "GET",
+    query: { "treeReference.appNamespace": "@wix/stores", fields: ["BREADCRUMBS_INFO", "DESCRIPTION"] },
+  });
+  return visibleCategory(res.category, imgSrc);
 }
 
 // The default Stores location — inventory is per location. Read once per session.

@@ -592,6 +592,33 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc, mediaKey: MediaKey): ProductD
   };
 }
 
+/**
+ * A by-slug read that resolved to no visible item. The category by-slug read also answers with a
+ * hidden category, so that miss is raised here, once, for both transports.
+ */
+export class StorefrontNotFoundError extends Error {
+  constructor(what: string) {
+    super(`${what} not found`);
+    this.name = "StorefrontNotFoundError";
+  }
+}
+
+/**
+ * The read threw because the item doesn't exist or is hidden — the page's 404: a 404, an
+ * application error whose code names NOT_FOUND (NOT_FOUND, CATEGORY_NOT_FOUND), or a hidden category.
+ */
+export function isNotFound(e: unknown): boolean {
+  if (e instanceof StorefrontNotFoundError) return true;
+  const err = (e ?? {}) as { status?: unknown; code?: unknown; details?: { applicationError?: { code?: unknown } } };
+  return err.status === 404 || String(err.details?.applicationError?.code ?? err.code ?? "").includes("NOT_FOUND");
+}
+
+/** One visible category; a missing or hidden one throws StorefrontNotFoundError (a real 404, never a fallback to all products). */
+export function visibleCategory(raw: Raw | undefined | null, imgSrc: ImgSrc): Category {
+  if (!raw || raw.visible === false) throw new StorefrontNotFoundError("Category");
+  return toCategory(raw, imgSrc);
+}
+
 export function toCategory(raw: Raw, imgSrc: ImgSrc): Category {
   const parent: Raw | undefined = raw.parentCategory;
   return {

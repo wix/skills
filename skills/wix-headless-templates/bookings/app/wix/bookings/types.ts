@@ -81,9 +81,11 @@ export interface ServiceSummary {
   /** The owner approves each booking by hand: the CTA is "Request to book", and success is a sent request. */
   requiresManualApproval: boolean;
   onlineBookingEnabled: boolean;
-  /** Late/after-start booking policy already forbids booking (courses: the course started or ended). */
+  /** ISO instant the late/after-start booking policy stops booking (courses: start or end); null = never. */
+  bookingClosesAt: string | null;
+  /** `bookingClosesAt` had passed when this was read — a snapshot; the booking flow re-checks it against the visitor's clock. */
   tooLateToBook: boolean;
-  /** CTA state from the policy alone; a course's fullness is folded in by the booking flow (`ctaState` there). */
+  /** CTA state from the policy when this was read; the booking flow recomputes it with the clock and a course's fullness (`ctaState` there). */
   ctaState: CtaState;
   /** Seats per session (classes/courses) — 1 for appointments; null when unknown. */
   defaultCapacity: number | null;
@@ -99,7 +101,7 @@ export interface CourseSpan {
   /** ISO instants; null when the course has no sessions yet. */
   startDate: string | null;
   endDate: string | null;
-  /** True once the last session is over (or none exists) — the course can't be booked. */
+  /** The last session was over (or none existed) when this was read — a snapshot; the booking flow's `courseEnded` re-checks the clock. */
   ended: boolean;
 }
 

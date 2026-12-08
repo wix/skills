@@ -24,6 +24,7 @@ read first. Files you edit: `SiteLayout.astro` and `styles/global.css`. Files yo
 | `wix/forms/types.ts` | the DTOs (`FormDto`, `FormFieldDto`, `FormStep`, `FormRule`, `FormSuccess`, `FormValues`, `FormErrors`, `SubmissionDto`, `SubmitOutcome`) — contracts below |
 | `wix/forms/forms.ts` | `getForm`, `listForms` — the transport; the flattening of the raw schema into `FormFieldDto[]`, the rule evaluation (`applyRules`) and `isClosed` are in `forms-core.ts` beside it (shared with the REST layer) |
 | `wix/forms/submissions.ts` | `uploadFiles`, `createSubmission`, `checkoutUrl` — the transport; `toSubmissionValues`, `submissionErrors`, `formLevelError`, `normalizePhone`, `normalizeUrl`, `SUBMITTED_OK` and the upload PUT are in `submissions-core.ts` beside it (shared with the REST layer) |
+| `wix/forms/errors.ts` | `readFailureResponse(e, what)` — a server page's answer to a read that threw: 404 when `isNotFound(e)` (in `forms-core.ts`: `getForm` on a missing form id), else 500, logged. The readers never catch |
 | `wix/forms/form-store.ts` | the form state machine, framework-free (`createFormStore({ formId, initialForm? })` — `getState`/`subscribe` + `setValue`/`setValues`/`validate`/`next`/`previous`/`submit`/`reset`/`setCaptchaToken`, one instance per form on the page); `validateValue`, `FORM_ERROR`, `otherValue`/`otherText`; the hook below binds it to React, every other stack uses it directly |
 | `hooks/forms/useWixForm.ts` | React binding of `form-store.ts` — the whole form as state plus `bind` — contract below |
 | `rest/forms.ts` · `rest/submissions.ts` (skill-side) | the REST twin of the two data files: same exports, same DTOs, over `fetch` with the visitor token — what `--stack static` deploys, and the spec a port reads |
@@ -185,20 +186,20 @@ totally; nothing in a render path may throw.
 import SiteLayout from "../layouts/SiteLayout.astro";
 import ContactForm from "../components/forms/ContactForm";
 import { getForm } from "../wix/forms/forms";
+import { readFailureResponse } from "../wix/forms/errors";
 import type { FormDto } from "../wix/forms/types";
 
 const FORM_ID = "…"; // from the seed result (seed-result.json → forms[].formId)
-let form: FormDto | null = null;
+let form: FormDto;
 try {
   form = await getForm(FORM_ID);
-} catch {
-  // Guarded: an unhandled SSR throw truncates the response mid-stream; the island loads the
-  // schema itself and shows the real error if it fails again.
+} catch (e) {
+  return readFailureResponse(e, "Form");
 }
 ---
 <SiteLayout>
   <!-- your heading / intro, then: -->
-  <ContactForm client:load formId={FORM_ID} initialForm={form ?? undefined} />
+  <ContactForm client:load formId={FORM_ID} initialForm={form} />
 </SiteLayout>
 ```
 
@@ -265,7 +266,7 @@ Read the reference file listed above before writing the surface.
 
 `deploy.mjs forms --stack lib` put the data layer in `src/wix/` and nothing else: `sdk.ts` (the
 visitor client, configured with the public client id), `media.ts`, `money.ts`, and `wix/forms/` —
-`forms.ts`, `submissions.ts`, `types.ts`, the `*-core.ts` rule files, and `form-store.ts`.
+`forms.ts`, `submissions.ts`, `errors.ts`, `types.ts`, the `*-core.ts` rule files, and `form-store.ts`.
 None of it is React. The hook doesn't ship on this stack; the store replaces it, and you write
 the controls in your framework to the contracts on this page:
 
@@ -362,6 +363,16 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
 - **Never mock, fail loudly.** A form that cannot load is a setup problem — surface it; never
   fall back to a hand-built form. A closed form (`closed`) is not an error: it renders the
   owner's message.
+- **Caching: decide by what a page's server render shows.**
+  - **Nothing linked to the calling visitor or member, and every Wix call in its server render is
+    cacheable** (the "Cacheable" note on the method's API reference page): cache it by adding its
+    route to the `routeRules` block in `astro.config.mjs`: `"/": { "maxAge": 3600 }`, the form page
+    (`"/contact": { "maxAge": 3600 }`), and the rest, each with `{ "maxAge": 3600 }`. Make a call
+    without the note in a client island, or keep the page out: only cacheable calls refresh the cache.
+  - **Anything linked to the calling visitor or member** (visitor info, member info, their
+    submissions): either keep the page out of `routeRules`, or render that part in a `client:load`
+    island and cache the page. The form's values, submit and outcome already live in the island.
+  - A cached render goes to every visitor, so it never contains anything linked to one.
 - Don't wrap shipped calls in your own API routes — they run client-side by design.
 - Where the shipped code deploys (Astro, React): theme via the `@theme` tokens, and your markup
   uses Tailwind utilities on the same tokens — one design system. Where it doesn't (`lib`,

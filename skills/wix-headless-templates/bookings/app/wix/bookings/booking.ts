@@ -18,7 +18,7 @@ import { availabilityTimeSlots, eventTimeSlots, bookings as bookingsModule, book
 import { createCart, calculateCart, placeOrder } from "@wix/auto_sdk_ecom_cart-v-2";
 import { redirects as redirectsModule } from "@wix/redirects";
 import { wixFetch, wixModule } from "../sdk";
-import { DEFAULT_BOOKINGS_SETTINGS, toBookingsSettings } from "./services-core";
+import { DEFAULT_BOOKINGS_SETTINGS, isCourseEnded, toBookingsSettings } from "./services-core";
 import {
   FALLBACK_FIELDS,
   addOnGroupsRequest,
@@ -160,7 +160,7 @@ export async function fetchOfferedDays(scheduleIds: string[], timeZone?: string)
 /** A COURSE's seats (total, left, full) from its recurring sessions; null once ended or without sessions. Non-fatal. */
 export async function fetchCourseAvailability(service: Pick<ServiceDetail, "scheduleId" | "course">, timeZone?: string): Promise<CourseAvailability | null> {
   if (!service.scheduleId) return null;
-  return courseAvailabilityOf(await queryMasterEvents([service.scheduleId], timeZone), service.course?.ended ?? true);
+  return courseAvailabilityOf(await queryMasterEvents([service.scheduleId], timeZone), !service.course || isCourseEnded(service.course));
 }
 
 /**

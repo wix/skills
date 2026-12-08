@@ -577,6 +577,11 @@ export function toForm(raw: Raw, imgSrc: ImgSrc): FormDto {
   };
 }
 
+/** The read threw because the form doesn't exist: GET /forms/{formId} answers a missing id with 404 FORM_NOT_FOUND. */
+export function isNotFound(e: unknown): boolean {
+  return (e as { status?: unknown } | null)?.status === 404;
+}
+
 /** A form that is not accepting submissions: switched off, or past its deadline (form-validator.ts isFormDisabled). */
 export function isClosed(form: FormDto, now: Date = new Date()): boolean {
   return !form.enabled || (!!form.limits.deadline && new Date(form.limits.deadline).getTime() <= now.getTime());
