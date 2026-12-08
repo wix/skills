@@ -695,10 +695,13 @@ details are already on file — reuse it instead of asking again.
 Do this immediately once contacts are confirmed or collected — before asking about privacy — so
 validation problems surface while the user is still thinking about their details.
 
-Generate a random UUID v4 and use it as `sessionId`, in its plain 8-4-4-4-12 hex form with nothing added
-before or after it — the save rejects anything else (`sessionId is not a valid GUID`). `wsess` is only
-the name §P8 gives this same value in the cart metadata; it is not part of the value. The `sessionId`
-links the contacts to the cart; keep it, §P8 needs the same value.
+Generate a random UUID v4 **once, here**, and use it as `sessionId`, in its plain 8-4-4-4-12 hex form
+with nothing added before or after it — the save rejects anything else (`sessionId is not a valid GUID`).
+`wsess` is only the name §P8 gives this same value in the cart metadata; it is not part of the value.
+The `sessionId` links the contacts to the cart: it is the only session UUID of this purchase. Keep it
+and reuse it on every later save of the same contacts. §P8 copies it into the cart and never generates
+another; a UUID you generate afterwards breaks that link. The one replacement is §R8's fix of a rejected
+`sessionId`, and the replacement then becomes the only one.
 
 ```
 POST https://manage.wix.com/v1/domain-registration-intents/upsert
@@ -895,6 +898,8 @@ Three calls, in order, **silently**:
 }
 ```
 
+- **`wsess` is copied from §P5, never generated here** — both line items carry the `sessionId` the intent
+  was saved with. A cart whose `wsess` differs from it breaks the purchase at payment.
 - The addon cycle duration must match the domain's.
 - `core: "true"` goes on the domain line item only.
 - Include the addon line item for whichever option the user picked in §P6, including "No protection" —
