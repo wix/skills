@@ -19,12 +19,12 @@ All endpoints are under `https://www.wixapis.com/seo/suggestions/v1`. Reads of
 the site's pages and writes of its tags use the SEO Tags API under
 `https://www.wixapis.com/promote/seo/v1`. Every request and response shape a
 flow needs is in this recipe, verified against the live API: build the calls
-from here, including the two SEO Tags calls (List Item SEO Tags, and the
-focus-keyword write). Use these shapes without a schema lookup. To find the
-homepage, complete and inspect the STATIC_PAGE List before any site-URL context
-request, then follow the homepage rule under the List response below. Do not
-replace it with a shortest-path, first-entry, or title-only guess. Other
-reference links cover deeper API cases.
+from here, including the SEO Tags calls (List Item SEO Tags, Get Home Page
+Item SEO Tags, and the focus-keyword write). Use these shapes without a schema
+lookup. To find the homepage, call Get Home Page Item SEO Tags as the homepage
+rule under the List response below says. Do not replace it with a
+shortest-path, first-entry, or title-only guess from the List. Other reference
+links cover deeper API cases.
 
 | User asks for | Call |
 |---|---|
@@ -76,7 +76,8 @@ there is no parameter to change it.
 Every flow except title and description options for a keyword the user named
 needs one read of the site's pages: the others need the page's ID, and title and description need
 the page's focus keyword when the user named none. Most also need to know what
-the page renders today. Read the pages once with
+the page renders today. For the homepage, read it with Get Home Page Item SEO
+Tags (see the homepage rule below). Read any other site page once with
 [List Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/list-item-seo-tags):
 
 ```
@@ -99,19 +100,22 @@ Relevant response fields (other tags omitted; IDs are illustrative):
   page, match its resolved title or canonical URL; if ambiguous, ask which page.
 - The page path is the path of the canonical `link` `href`: `/cart-page` for
   `https://www.example.com/cart-page`.
-- For the homepage, never use a title, custom canonical, or List position. In
-  one function, in this order:
-  1. Run the List and wait for it. Do not read the site URL in parallel with it.
-  2. If exactly one default-pattern canonical is a classic Editor free-site
-     root (HTTPS, a hostname ending in `.wixsite.com`, exactly one nonempty path
-     segment, no port, credentials, query, or fragment), that item is the
-     homepage: make no other read. This is the only rule that works on a
-     never-published site, whose context read and Query Sites return no URL.
-  3. Otherwise get the site URL from the first applicable row of the
-     [Missing site URL](manage-seo-tags.md#missing-site-url) table in Manage SEO
-     Tags, and use the one item whose default-pattern canonical matches it
-     (ignoring one trailing slash). If no URL comes back, or none or several
-     items match, ask the user.
+- For the homepage, never use a title, canonical URL, or List position: no
+  List field marks it. Call
+  [Get Home Page Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/get-home-page-item-seo-tags)
+  instead of the List:
+
+  ```
+  GET https://www.wixapis.com/promote/seo/v1/home-page-item-seo-tags
+  ```
+
+  No body. It returns `itemSeoTags` as a single object, not an array, with
+  the fields of a List entry above: `itemSeoTags.itemId` is the homepage's page ID, and its
+  `focusKeywords` and `resolvedTags` are the homepage's. It also works on a
+  site that was never published. On `404` with `HOME_PAGE_NOT_FOUND`, run the
+  List, show the user each `itemId` with its resolved title and canonical URL,
+  and ask which page they mean.
+
   Homepage optimization always uses `pagePath: "/"`, including free-site URLs
   with a site-address path.
 - `focusKeywords` with `isMain: true` is the focus keyword page optimization uses.
@@ -149,7 +153,8 @@ applies:
 1. The keyword the user named for the page, or one built from what they said
    the page offers ("handmade leather wallet" for a wallet they are about to
    list).
-2. The page's `isMain` focus keyword, from one List Item SEO Tags read. Make
+2. The page's `isMain` focus keyword, from one read of the page (Get Home Page
+   Item SEO Tags for the homepage, List Item SEO Tags otherwise). Make
    this read before you ask the user anything: the page may already answer it.
 3. Neither, after that read: call no generator yet. If a title or meta description the owner
    wrote (any `source` in that read except `TAG_SOURCE_DEFAULT_PATTERN`, which
@@ -160,7 +165,9 @@ applies:
    A location the user gave goes into that keyword or `businessLocation`; it
    is never a business type. A broad stand-in such as "local business in
    Galway" is a guess too, not a fallback: titles built on it fit no real
-   business, so ask instead of generating with it.
+   business, so ask instead of generating with it. Stating the guess as an
+   assumption does not make it allowed: call no generator until the user
+   answers.
 
 `topic` is required on description calls and is never left out: take it from
 the same source as `primaryKeyword` (the user's words, the site's own text, or
@@ -240,7 +247,8 @@ For a store product, get the ID and image URLs from Query Products
 `{ "query": { "cursorPaging": { "limit": 20 } }, "fields": ["MEDIA_ITEMS_INFO"] }`):
 each product's `id` is the `parentItemId`, and `media.itemsInfo.items[].image.url`
 are its image URLs. For a site page, `parentItemId` is the page's `itemId` from
-List Item SEO Tags (listed there under `STATIC_PAGE`), and the alt-text call's
+List Item SEO Tags (listed there under `STATIC_PAGE`), or for the homepage from
+Get Home Page Item SEO Tags, and the alt-text call's
 `itemType` is `STATIC_PAGE_V2`.
 
 [Generate Alt Text Suggestions](https://dev.wix.com/docs/api-reference/business-management/seo/tag-suggestions-v1/generate-alt-text-suggestions),
@@ -346,11 +354,12 @@ things, checked in this order:
    code `SITE_NOT_SUPPORTED`. Stop and tell the user: nothing else in this
    section can work on that site.
 2. **A focus keyword on the page** (`focusKeywords` entry with `isMain: true`
-   from List Item SEO Tags). Without one the trigger fails with
+   from the page read). Without one the trigger fails with
    `FAILED_PRECONDITION`, code `FOCUS_KEYWORD_NOT_SET`. For page optimization,
    set one only on a site page, never on a blog post, store product, or
-   booking service. List Item SEO Tags already returned the page's current
-   `focusKeywords`, so no extra read is needed. Before any write or trigger,
+   booking service. The page read (Get Home Page Item SEO Tags or the List)
+   already returned the page's current `focusKeywords`, so no extra read is
+   needed. Before any write or trigger,
    compare the page's current main keyword with the keyword the user named
    (ignoring case and surrounding spaces):
 

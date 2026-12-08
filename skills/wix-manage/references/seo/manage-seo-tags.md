@@ -80,9 +80,10 @@ and robots settings). Never send `title`, `link`, or `script` tags to
 SEO Patterns for a page-type convention. See the
 [Site SEO Tags object](https://dev.wix.com/docs/api-reference/business-management/seo/site-seo-tags-v1/site-seo-tags-object).
 
-For a homepage request, discover its ID (never assume one such as `home`),
-Get its `STATIC_PAGE` Item SEO Tags, and merge the title into the complete set
-under the static-page publication rules below. Do not substitute `og:title`
+For a homepage request, read it with Get Home Page Item SEO Tags, as in
+[Identify the homepage](#identify-the-homepage) (never assume an ID such as
+`home`), and merge the title into the complete set it returns under the
+static-page publication rules below. Do not substitute `og:title`
 for the SEO title.
 
 Writing one title onto many items duplicates a pattern and is harder to undo. If the request fits more than one level, ask one short question
@@ -98,46 +99,50 @@ For edge cases, reference article URLs follow this pattern:
 |---|---|---|
 | Site | `site-seo-tags-v1` | Get Site SEO Tags (`get-site-seo-tags`), Set Site SEO Tags (`set-site-seo-tags`) |
 | Pattern | `seo-pattern-v1` | Get SEO Pattern (`get-seo-pattern`), List SEO Patterns (`list-seo-patterns`), List SEO Pattern Variables (`list-seo-pattern-variables`), Create SEO Pattern (`create-seo-pattern`), Set SEO Pattern (`set-seo-pattern`), Reset SEO Pattern To Default (`reset-seo-pattern-to-default`) |
-| Item | `item-seo-tags-v1` | Get Item SEO Tags (`get-item-seo-tags`), List Item SEO Tags (`list-item-seo-tags`), Set Item SEO Tags (`set-item-seo-tags`), Bulk Set Item SEO Tags (`bulk-set-item-seo-tags`), Reset Item SEO Tags To Default (`reset-item-seo-tags-to-default`) |
+| Item | `item-seo-tags-v1` | Get Item SEO Tags (`get-item-seo-tags`), List Item SEO Tags (`list-item-seo-tags`), Get Home Page Item SEO Tags (`get-home-page-item-seo-tags`), Set Item SEO Tags (`set-item-seo-tags`), Bulk Set Item SEO Tags (`bulk-set-item-seo-tags`), Reset Item SEO Tags To Default (`reset-item-seo-tags-to-default`) |
 
 ## Identify the homepage
 
-Complete and inspect the `STATIC_PAGE` List before looking up a missing site
-URL, unless that List is already retained; never request both together, in
-parallel, or in the same tool call. An unpublished site's empty `viewUrl` blocks
-neither this read nor a draft update: inspect its default canonicals first.
+Read the homepage with Get Home Page Item SEO Tags. It takes no path
+parameter, query, or body, and returns the homepage's `STATIC_PAGE` Item SEO
+Tags in the shape Get Item SEO Tags returns:
 
-If the site URL is not already known and exactly one default canonical is a
-[classic Editor free-site root](https://support.wix.com/en/article/about-your-site-url-prefix),
-use it as the site URL without a lookup: require HTTPS, a hostname ending in
-`.wixsite.com`, exactly one nonempty path segment, and no port, credentials,
-query, or fragment. Reject malformed URLs. This rule does not generalize to
-other editors. Otherwise follow [Missing site URL](#missing-site-url). Then
-apply the match below.
+```http
+GET https://www.wixapis.com/promote/seo/v1/home-page-item-seo-tags
+```
 
-In the retained `itemSeoTags` List array, inspect only `resolvedTags[]` entries
-with `source: TAG_SOURCE_DEFAULT_PATTERN`, `tag.type: link`, and
-`tag.props.rel: canonical`. Match `tag.props.href` to the selected site's public
-URL, ignoring one trailing slash. Require exactly one matching item with a
-nonempty `itemId`. Never match by title, a custom canonical, or position in the unfiltered
-response. Missing, conflicting, or multiple matches require clarification with
-the page identities; do not repeat List to recover fields already received.
-List has no `isHomePage`, `pageName`, or top-level `title` field.
-Return from the discovery call itself every listed `itemId` with its default
-canonical `href`, not only the match, so the selection can be checked.
+Relevant response:
 
-In a later API-execution call for this request, carry the retained records
-and pick the entry in code by its canonical URL/source, as in the code below,
-not by writing its ID as a literal. Selecting the sole entry after validating one match is valid. Never
-substitute a pattern write for a single-page request.
-See [List Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/list-item-seo-tags).
+```json
+{"itemSeoTags":{"itemType":"STATIC_PAGE","itemId":"<page-id>","tags":[],"focusKeywords":[],"hasOverride":false,"resolvedTags":[{"tag":{"type":"title","children":"Home | Studio Shop"},"source":"TAG_SOURCE_DEFAULT_PATTERN"}]}}
+```
+
+- `itemSeoTags.itemId` is the homepage's page ID for Set and Reset with
+  `STATIC_PAGE`. Carry it from this response in code; never write it as a
+  literal.
+- This response is the homepage's Get: its `tags` and `focusKeywords` are the
+  current draft values to merge. Do not follow it with Get Item SEO Tags for
+  the same page.
+- It reads the saved draft, like Get and List, so it also finds the homepage
+  of a site that was never published.
+- On a site built in the Editor, the homepage is the page the site marks as
+  home, whatever its slug (for example `/home`). On a headless site it is the
+  page at `/`, and its ID is a composite such as `<site-id>_HOME`.
+- Never pick the homepage from List Item SEO Tags by title, canonical URL,
+  slug, or position: no List field marks it.
+- `404` with `HOME_PAGE_NOT_FOUND`: no static page is marked as the homepage.
+  List the `STATIC_PAGE` items, show the user each `itemId` with its resolved
+  title and default canonical URL, ask which page they mean, and write nothing.
+
+See [Get Home Page Item SEO Tags](https://dev.wix.com/docs/api-reference/business-management/seo/item-seo-tags-v1/get-home-page-item-seo-tags).
 
 ## The write sequence
 
-After discovery: one Get, one Set, then a report (not an API call). For page
-changes, keep in the tool output of the calls themselves this run's discovered
-page IDs with their default canonical URLs/sources (including nonselected
-pages), the selected entry, Get's complete `tags`, and the complete Set request
+After discovery: one Get, one Set, then a report (not an API call). For the
+homepage, Get Home Page Item SEO Tags is the Get. For page changes, keep in the
+tool output of the calls themselves the target's page ID and the response that
+identified it (the homepage read, or the List record with its default
+canonical URL), Get's complete `tags`, and the complete Set request
 together with the Set response or error, on success and on failure. A failed
 Set throws, so catch it and return the same evidence; never repeat reads or
 writes to recover it:
@@ -146,20 +151,23 @@ writes to recover it:
 const itemBase = "https://www.wixapis.com/promote/seo/v1/item-seo-tags";
 const newTitle = "<requested title>";
 const publish = false; // true only when the user asked to publish this page
-const homepageUrl = "<site URL from Identify the homepage, or the one free-site root>";
-const pages = [/* every retained List record: { itemId, canonical, source } */];
-const trim = u => u.replace(/\/$/, "");
-const target = pages.filter(p => p.source === "TAG_SOURCE_DEFAULT_PATTERN" && trim(p.canonical) === trim(homepageUrl));
-if (target.length !== 1) return { pages, target, error: "no single homepage match" };
-const get = await wix.request({ scope: "site", method: "GET", url: `${itemBase}/STATIC_PAGE/${target[0].itemId}` });
+// The homepage's Get. For another page, GET `${itemBase}/STATIC_PAGE/<itemId from its List record>`.
+let get;
+try {
+  get = await wix.request({ scope: "site", method: "GET", url: "https://www.wixapis.com/promote/seo/v1/home-page-item-seo-tags" });
+} catch (e) {
+  // On 404 HOME_PAGE_NOT_FOUND: write nothing; List STATIC_PAGE and ask, as in Identify the homepage.
+  return { getError: e?.response?.data ?? e?.message ?? String(e) };
+}
+const itemId = get.data.itemSeoTags.itemId;
 const getTags = get.data.itemSeoTags.tags ?? [];
 const tags = [...getTags.filter(t => t.type !== "title"), { type: "title", children: newTitle }];
 const setRequest = { itemSeoTags: { tags }, fieldMask: "tags", publish };
 try {
-  const set = await wix.request({ scope: "site", method: "PATCH", url: `${itemBase}/STATIC_PAGE/${target[0].itemId}`, body: setRequest });
-  return { pages, target, getTags, setRequest, setResponse: set.data };
+  const set = await wix.request({ scope: "site", method: "PATCH", url: `${itemBase}/STATIC_PAGE/${itemId}`, body: setRequest });
+  return { itemId, getTags, setRequest, setResponse: set.data };
 } catch (e) {
-  return { pages, target, getTags, setRequest, setError: e?.response?.data ?? e?.message ?? String(e) };
+  return { itemId, getTags, setRequest, setError: e?.response?.data ?? e?.message ?? String(e) };
 }
 ```
 
@@ -192,19 +200,23 @@ HTML and inspect its head.
 To make an item inherit again, call **Reset Item SEO Tags To Default** (or
 **Reset SEO Pattern To Default**) — never set an empty list to mean "reset".
 
-**If the publish Set returns `DRAFT_SAVED_NOT_PUBLISHED`, stop.** The site
-has never been published, so the title is saved as a draft and is **not
-live**. Make no further call: no retry, no Publish Site call, no other
+**If the publish Set returns `SITE_NOT_PUBLISHED` or
+`DRAFT_SAVED_NOT_PUBLISHED`, stop.** The title is saved as a draft and is
+**not live**. Make no further call: no retry, no Publish Site call, no other
 publish endpoint, no verification read. "Publish this title" never authorizes
 publishing the whole site, also when told to work autonomously. Tell the user
-the title is saved but not live because the site has never been published,
-and that publishing the site is a separate decision for them. For any
+the title is saved but not live because the site isn't published, and that
+publishing the site is a separate decision for them. Both codes mean the site
+has no published revision: `SITE_NOT_PUBLISHED` comes from the check before
+publication, `DRAFT_SAVED_NOT_PUBLISHED` from the publish step itself. Neither
+is about a single page. For any
 publication failure, follow
 [Saved draft when publication fails](#saved-draft-when-publication-fails).
 
 ## Worked example: publish a static page's title
 
-`<page-id>` is the `itemId` carried from discovery.
+`<page-id>` is the `itemId` carried from discovery. For the homepage, the Get
+is Get Home Page Item SEO Tags, which returns the same `itemSeoTags`.
 
 ```http
 GET https://www.wixapis.com/promote/seo/v1/item-seo-tags/STATIC_PAGE/<page-id>
@@ -254,6 +266,12 @@ No request body. Returns `itemSeoTags` with `tags`, `focusKeywords`,
 `resolvedTags`, `hasOverride`, `publishStatus`, and `hostPageId`. For `STATIC_PAGE`,
 `publishStatus` is `PUBLISH_STATUS_UNSPECIFIED`; it says nothing about live
 state.
+
+### Get Home Page Item SEO Tags — `GET https://www.wixapis.com/promote/seo/v1/home-page-item-seo-tags`
+
+No path parameter or body. Returns the homepage's `itemSeoTags` with the
+fields Get Item SEO Tags returns; `itemId` is its page ID. On
+`HOME_PAGE_NOT_FOUND`, follow [Identify the homepage](#identify-the-homepage).
 
 ### List Item SEO Tags — `GET https://www.wixapis.com/promote/seo/v1/item-seo-tags/{itemType}?paging.limit=100`
 
@@ -496,7 +514,8 @@ In order:
    or booking service: List Item SEO Tags for its item type, matched by its
    resolved title or canonical URL; for these items that List is the lookup.
    If several items match, ask which one.
-2. **Get** the item's tags and read its `focusKeywords`.
+2. **Get** the item's tags and read its `focusKeywords`. For the homepage,
+   the Get Home Page Item SEO Tags response from step 1 is this read.
 3. **Decide** from the current `isMain` entry. Compare terms ignoring case
    and surrounding spaces, here and in step 4.
    - The same term: it is already set. Report that and write nothing.
@@ -563,27 +582,9 @@ Get's `tags` would delete the title. See
 - `resolvedTags` excludes tags that site code or apps add at render time:
   present it as what Wix manages, not a literal copy of the page head.
 
-## Missing site URL
-
-When the free-site root rule above does not apply and the site URL is unknown,
-use the first applicable row:
-
-| Available information | Action |
-|---|---|
-| Existing authorization to read selected-site context | Call the JSON endpoint of [Read Account or Site Context](../sites/read-site-context.md), `POST https://www.wixapis.com/_api/dynamic-context/v1/dynamic-context`, with `{"siteId": "<site-id>"}` for an account token, or `{}` for a site-scoped token (which must be the selected site's). The markdown endpoint returns prose without `sites[]`. Read `sites[].url` only for that exact `id`. |
-| Existing account authorization with `SITE_LIST.READ`, and no confirmation that the site was never published | Follow [Query Sites](../sites/query-sites.md) with `{"query": {"filter": {"id": {"$in": ["<site-id>"]}}}}`; `$eq` and a bare ID are rejected as `malformed_filter`. Read `sites[].viewUrl` only for that exact `id`. |
-| No supported read or no returned URL | Ask for the homepage URL or a page from the retained List; stop without writing. |
-
-An empty `viewUrl` or `PUBLISH_STATUS_UNSPECIFIED` alone does not confirm
-that the site was never published.
-
-Match a context read's URL against the same retained List records. Do not list
-or select other sites, obtain broader permissions, or try another API after
-permission denial.
-
 ## Recovery rules
 
-- **`DRAFT_SAVED_NOT_PUBLISHED`:** follow
+- **`SITE_NOT_PUBLISHED` or `DRAFT_SAVED_NOT_PUBLISHED`:** follow
   [Saved draft when publication fails](#saved-draft-when-publication-fails) and stop.
 - **SEO permission denied:** stop after the first SEO `403` or
   `PERMISSION_DENIED`; do not retry with another item, level, request shape, or
@@ -644,10 +645,14 @@ success.
 
 ### Saved draft when publication fails
 
-A never-published site has no public revision to target: its `publish: true`
-Set saves the draft, then returns `DRAFT_SAVED_NOT_PUBLISHED` with
-`draftSaved: true`, `publicationStatus: "FAILED"`, and `savedItemIds` in
-application error data. That means **draft saved, publication blocked** — not
+A site that isn't published has no public revision to target: its
+`publish: true` Set saves the draft, then fails with `SITE_NOT_PUBLISHED`
+(`FAILED_PRECONDITION`) with `draftSaved: true`, `publicationStatus:
+"NOT_PUBLISHED"`, and `savedItemIds` in application error data. If the
+publish step itself finds no published site revision, the Set fails the same
+way with `DRAFT_SAVED_NOT_PUBLISHED`, with `draftSaved: true`,
+`publicationStatus: "FAILED"`, and `savedItemIds`. Either means **draft saved,
+publication blocked** — not
 item missing, not nothing changed. Decode it as in
 [Retain outcome evidence](#retain-outcome-evidence). For a confirmed
 acknowledgement matching the target, the final reply must say that the draft
@@ -655,7 +660,7 @@ title is saved but not live, and that whole-site publication needs a separate
 user decision. Keep these fields in tool output; repeating them in the reply is
 optional context, not a required format:
 
-- Error code: `<actual code>`, for example `DRAFT_SAVED_NOT_PUBLISHED`
+- Error code: `<actual code>`, for example `SITE_NOT_PUBLISHED`
 - Saved item IDs: `<actual savedItemIds>`, the full IDs
 - Draft saved: `<actual draftSaved>`
 - Publication status: `<actual publicationStatus>`
@@ -665,8 +670,8 @@ optional context, not a required format:
 Example reply, with the optional fields included:
 
 > The new title is saved as a draft but not live: the site has never been
-> published. Error code: `DRAFT_SAVED_NOT_PUBLISHED`. Saved item IDs:
-> `<target-item-id>`. Draft saved: `true`. Publication status: `FAILED`.
+> published. Error code: `SITE_NOT_PUBLISHED`. Saved item IDs:
+> `<target-item-id>`. Draft saved: `true`. Publication status: `NOT_PUBLISHED`.
 > Evidence: Get returned `<complete tags array>`; the publish Set sent
 > `<complete request body>`. Publishing the whole site is a separate decision.
 
@@ -689,10 +694,10 @@ exception object. If that field holds only the envelope's contents (an
 after a plain-text prefix, before reading `details.applicationError`; a field
 named `data` is not necessarily the decoded HTTP body.
 
-A never-published site's saved-draft error body is:
+An unpublished site's saved-draft error body is:
 
 ```json
-{"details":{"applicationError":{"code":"DRAFT_SAVED_NOT_PUBLISHED","data":{"draftSaved":true,"publicationStatus":"FAILED","savedItemIds":["<target-item-id>"]}}}}
+{"details":{"applicationError":{"code":"SITE_NOT_PUBLISHED","data":{"draftSaved":true,"publicationStatus":"NOT_PUBLISHED","savedItemIds":["<target-item-id>"]}}}}
 ```
 
 Confirm a saved draft only from `draftSaved: true` and `savedItemIds`
@@ -705,7 +710,4 @@ uncertainty. Failure does not prove nothing changed; do not retry a rejected
 or uncertain publication. For bulk, apply [Bulk result handling](#bulk-result-handling).
 
 Build the SEO calls from this recipe's request shapes and error handling,
-without a method-reference or schema lookup. The homepage procedure permits
-one linked, already-authorized site-URL read (context or Query Sites, per
-[Missing site URL](#missing-site-url)) when the retained List cannot establish
-the public URL. If that read cannot resolve it, ask.
+without a method-reference or schema lookup.
