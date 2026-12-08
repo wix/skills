@@ -167,7 +167,8 @@ subscribeCart(function (s) {
 ## The listing
 
 `shop.html` on `createShopStore()`; `category.html?slug=…` resolves the slug with
-`fetchCategoryBySlug` first (null is the not-found state) and passes `initialCategoryId`. The
+`fetchCategoryBySlug` first (a throw that `isNotFound` from `/js/wix/catalog-core.js` recognises
+is the not-found state) and passes `initialCategoryId`. The
 state: `products` (null on the first load; the previous page while `loading` during a change,
 dim it rather than blank it), `total`, `categories`, `sort`, `facets`, `priceRange`,
 `selectedChoiceIds`, `hasActiveFilters`, `loading`, `error`, `hasMore`, `loadingMore`. The

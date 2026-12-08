@@ -24,6 +24,7 @@ components, plus your home page.
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(p.imageUrl, "25vw")} alt={p.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath, already used by everything shipped |
 | `wix/storefront/types.ts` | the DTOs (`ProductSummary`, `ProductDetail`, `Cart`, `Category`, `Facet`, `SubscriptionPlan`) — contracts inlined below |
 | `wix/storefront/catalog.ts` | `searchCatalog` (sort/filter/facets/search + cursor paging + result count, all server-side), `fetchFacets` / `fetchFacetData` (from search aggregations — the whole catalog, not a sample), `fetchProducts`, `fetchProductsByCategory`, `fetchProductBySlug`, `fetchCategories`, `fetchCategoryBySlug`, `fetchAllProductsCategoryId`, `fetchInventory` (stock left / pre-order per variant), `fetchBackInStockEnabled` + `requestBackInStock` (notify me), `resolveVariant`, `choiceAvailability` — the transport; the rules and DTO mappers are in `catalog-core.ts` / `cart-core.ts` beside it (shared with the REST layer) |
+| `wix/storefront/errors.ts` | `readFailureResponse(e, what)` — a server page's answer to a read that threw: 404 when `isNotFound(e)` (in `catalog-core.ts`: the by-slug reads throw on a missing product or a missing or hidden category), else 500, logged. The readers never catch |
 | `wix/storefront/cart.ts` · `cart-store.ts` | Cart V2 (add / quantity / remove / coupon / note / checkout; totals from the cart estimate) + shared cart state (module store — spans Astro islands) |
 | `wix/storefront/shop-store.ts` · `product-detail-store.ts` | the listing and product-detail state machines, framework-free (`createShopStore()`, `createProductDetailStore()` — `getState`/`subscribe` + actions, one instance per surface); the hooks below bind them to React, every other stack uses them directly |
 | `hooks/storefront/useCart.ts` | cart state + actions — contract below |
@@ -230,15 +231,15 @@ in a render path may throw.
 import SiteLayout from "../layouts/SiteLayout.astro";
 import ShopView from "../components/storefront/ShopView";
 import { fetchProducts, fetchCategories } from "../wix/storefront/catalog";
+import { readFailureResponse } from "../wix/storefront/errors";
 import type { Category, ProductSummary } from "../wix/storefront/types";
 
-let products: ProductSummary[] = [];
-let categories: Category[] = [];
+let products: ProductSummary[];
+let categories: Category[];
 try {
   [products, categories] = await Promise.all([fetchProducts({ limit: 24 }), fetchCategories()]);
-} catch {
-  // Guarded: an unhandled SSR throw truncates the response mid-stream; the island
-  // renders your empty state instead.
+} catch (e) {
+  return readFailureResponse(e, "The shop");
 }
 ---
 <SiteLayout>
@@ -255,6 +256,7 @@ try {
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import ShopView from "../../components/storefront/ShopView";
 import { fetchCategoryBySlug, fetchProductsByCategory, fetchCategories } from "../../wix/storefront/catalog";
+import { readFailureResponse } from "../../wix/storefront/errors";
 import type { Category, ProductSummary } from "../../wix/storefront/types";
 import { WIX_APPS } from "@wix/essentials";
 import { SEO } from "@wix/seo/components";
@@ -274,28 +276,21 @@ const pageUrl =
     ? forwardedUrl
     : Astro.url.href;
 
-let category: Category | null = null;
-let products: ProductSummary[] = [];
-let categories: Category[] = [];
+let category: Category;
+let products: ProductSummary[];
+let categories: Category[];
 let seoTagsServiceConfig = null;
 try {
   category = await fetchCategoryBySlug(slug);
-  if (category) {
-    // A sub-category is its own SEO item type (the owner's settings differ per type).
-    const itemType = category.parentId ? seoTags.ItemType.STORES_SUB_CATEGORY : seoTags.ItemType.STORES_CATEGORY;
-    [products, categories, seoTagsServiceConfig] = await Promise.all([
-      fetchProductsByCategory(category.id, { limit: 24 }),
-      fetchCategories(),
-      loadSEOTagsServiceConfig({ pageUrl, itemType, itemData: { slug } }),
-    ]);
-  }
-} catch {
-  // Guarded: an unhandled SSR throw truncates the response mid-stream.
-}
-
-// A missing or hidden category is a real 404 — never a fallback to all products.
-if (!category) {
-  return new Response(null, { status: 404 });
+  // A sub-category is its own SEO item type (the owner's settings differ per type).
+  const itemType = category.parentId ? seoTags.ItemType.STORES_SUB_CATEGORY : seoTags.ItemType.STORES_CATEGORY;
+  [products, categories, seoTagsServiceConfig] = await Promise.all([
+    fetchProductsByCategory(category.id, { limit: 24 }),
+    fetchCategories(),
+    loadSEOTagsServiceConfig({ pageUrl, itemType, itemData: { slug } }).catch(() => null),
+  ]);
+} catch (e) {
+  return readFailureResponse(e, `Category page "${slug}"`);
 }
 ---
 <SiteLayout title={category.name}>
@@ -316,6 +311,8 @@ if (!category) {
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import ProductDetailView from "../../components/storefront/ProductDetailView";
 import { fetchProductBySlug } from "../../wix/storefront/catalog";
+import { readFailureResponse } from "../../wix/storefront/errors";
+import type { ProductDetail } from "../../wix/storefront/types";
 import { WIX_APPS } from "@wix/essentials";
 import { SEO } from "@wix/seo/components";
 import { loadSEOTagsServiceConfig } from "@wix/seo/services";
@@ -337,7 +334,7 @@ const pageUrl =
     ? forwardedUrl
     : Astro.url.href;
 
-let product = null;
+let product: ProductDetail;
 let seoTagsServiceConfig = null;
 try {
   [product, seoTagsServiceConfig] = await Promise.all([
@@ -346,14 +343,10 @@ try {
       pageUrl,
       itemType: seoTags.ItemType.STORES_PRODUCT,
       itemData: { slug },
-    }),
+    }).catch(() => null),
   ]);
-} catch {
-  // Guarded: an unhandled SSR throw truncates the response mid-stream.
-}
-
-if (!product) {
-  return new Response(null, { status: 404 });
+} catch (e) {
+  return readFailureResponse(e, `Product page "${slug}"`);
 }
 ---
 <SiteLayout title={product.name}>
@@ -444,6 +437,7 @@ export default function ProductDetailView(props: {
   const d = useProductDetail(props);   // full contract above — selection lives HERE
   // …you implement the render. Handle in order:
   //   d.notFound  → a "doesn't exist (anymore)" message
+  //   !d.product && d.error → a short "couldn't load" message (a SPA's client read failed)
   //   !d.product  → a loading placeholder
   //   else the product view, laid out for the brand:
   //     • gallery from d.product.gallery (urls, main first): show ONE primary
@@ -520,7 +514,7 @@ Read the reference files listed above before writing any surface.
 
 `deploy.mjs storefront --stack lib` put the data layer in `src/wix/` and nothing else: `sdk.ts`
 (the visitor client, configured with the public client id), `media.ts`, `money.ts`, and
-`wix/storefront/` — `catalog.ts`, `cart.ts`, `types.ts`, the `*-core.ts` rules, and the three
+`wix/storefront/` — `catalog.ts`, `cart.ts`, `errors.ts`, `types.ts`, the `*-core.ts` rules, and the three
 stores `shop-store.ts`, `product-detail-store.ts`, `cart-store.ts`. None of it is React. The
 hooks and components don't ship on this stack; the stores replace the hooks, and you write the
 components in your framework to the contracts on this page:
@@ -535,7 +529,8 @@ components in your framework to the contracts on this page:
   shows" — the shipped `FilterPanel.tsx`, `QuickAdd.tsx`, `CartDrawer.tsx` are readable as
   behaviour specs (the overlay contract, the three purchase paths, the sidebar/sheet split).
 
-Routes `/shop`, `/category/:slug` (via `fetchCategoryBySlug`, null → your 404), `/products/:slug`;
+Routes `/shop`, `/category/:slug` (via `fetchCategoryBySlug`; a throw `isNotFound` recognises → your 404),
+`/products/:slug` (`createProductDetailStore({ slug })`, `notFound` → your 404);
 dev server on 4321; a static build goes through `npx @wix/cli@latest release` with
 `site.outputDirectory` pointing at the build folder, an SSR build is hosted by you. Item-page tags
 from the entity's `seoData`.
@@ -583,7 +578,8 @@ the catalog reach the site when that command runs; cart and checkout are live re
 Import `./styles/global.css` once at the app entry (needs `@tailwindcss/vite` in the vite
 config plugins — deploy already added the dep). Write route wrappers in the project's router:
 `/shop` → your shop component; `/category/:slug` → the same shop component with
-`initialCategoryId` resolved from `fetchCategoryBySlug(slug)` (null → your 404 view);
+`initialCategoryId` resolved from `fetchCategoryBySlug(slug)` (a throw `isNotFound` from
+`wix/storefront/catalog-core.ts` recognises → your 404 view);
 `/products/:slug` → your detail component (`useProductDetail({ slug })` — components fetch
 client-side when no `initial` is passed).
 Mount the shipped `CartButton` in the header and `CartDrawer` once. Deploy wrote the public
@@ -611,6 +607,19 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   (`lib`, `static`, a port): style with whatever your stack does well, on one token set of your
   own; the rule that survives is the token set, not Tailwind.
 - Checkout only through the shipped cart (`checkout()`) — never a hand-built checkout URL.
+- **Caching: decide by what a page's server render shows.**
+  - **Nothing linked to the calling visitor or member:** cache it by adding its route to the
+    `routeRules` block in `astro.config.mjs`: `"/": { "maxAge": 3600 }`,
+    `"/shop": { "maxAge": 3600 }`, `"/category/[slug]": { "maxAge": 3600 }`,
+    `"/products/[slug]": { "maxAge": 3600 }`.
+  - **Anything linked to the calling visitor or member** (visitor info, member info, their cart,
+    orders): either keep the page out of `routeRules`, or render that part in a `client:load` island
+    and cache the page. The cart already loads in islands, and a member price goes in one too; an
+    order or thank-you page stays out.
+  - **Every Wix call in its server render must be cacheable** (the "Cacheable" note on the method's
+    API reference page): only those refresh a cached page when the data changes. Make a call
+    without the note in a client island, or keep the page out of `routeRules`.
+  - A cached render goes to every visitor, so it never contains anything linked to one.
 - Live data or an honest empty state — never mock products, prices, reviews, or counts.
 - **Prices and ribbons come from the DTOs as-is** — no computed percent-off, no "Sale" badge
   inferred from `compareAtPrice`, no struck price beside a range (the DTO already withholds it);

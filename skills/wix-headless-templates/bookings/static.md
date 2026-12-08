@@ -8,7 +8,8 @@ how to drive the layer. The skeletons show the calls and the fields and leave th
 ## The layer
 
 `/js/wix/services.js`: `fetchServices({ limit, offset, categoryId, locationId })`,
-`fetchServiceBySlug(slug)` (null when the slug resolves to nothing), `fetchBookingCategories()`,
+`fetchServiceBySlug(slug)` (throws when the slug resolves to nothing: `isNotFound(e)` from
+`/js/wix/services-core.js` tells that apart from a failed read), `fetchBookingCategories()`,
 `fetchLocations()`. `/js/wix/booking.js`: `fetchSlots`, `fetchNextAvailableSlots`,
 `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`,
 `fetchAddOnGroups`, `fetchBookingForm`, `bookService`; the pages reach these through the flow

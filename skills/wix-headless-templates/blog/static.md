@@ -9,10 +9,11 @@ to you.
 ## The layer
 
 `/js/wix/posts.js`: `fetchPosts(options)` returns `{ posts, nextCursor }`, pinned first then
-newest first; `fetchPostBySlug(slug)` (null when the slug resolves to nothing);
+newest first; `fetchPostBySlug(slug)` (throws when the slug resolves to nothing: `isNotFound(e)` from
+`/js/wix/posts-core.js` tells that apart from a failed read);
 `fetchRelatedPosts(post)`; `fetchPostMetrics(postId)`. `/js/wix/taxonomy.js`:
 `fetchBlogCategories()`, `fetchBlogTags()`, `fetchCategoryBySlug(slug)`, `fetchTagBySlug(slug)`
-(null when nothing matches). `/js/wix/authors.js`, `/js/wix/post-likes.js` and
+(throw when nothing matches, the same way). `/js/wix/authors.js`, `/js/wix/post-likes.js` and
 `/js/wix/comments.js` are the transports the stores use. Cover and avatar URLs come resolved,
 dates come as `dateLabel` with `dateISO` beside them, counters are numbers or undefined; render
 them as they are.
@@ -56,7 +57,8 @@ The visitor token persists in `localStorage` on its own; never mint one in a pag
 ## The feed
 
 `blog.html` on `createBlogFeedStore()`. `category.html?slug=…` resolves the slug with
-`fetchCategoryBySlug` first (null is the not-found state, nothing else on the page) and passes
+`fetchCategoryBySlug` first (a throw that `isNotFound` recognises is the not-found state, nothing
+else on the page) and passes
 `initialCategoryId`; `tag.html?slug=…` does the same with `fetchTagBySlug` and `initialTagId`.
 From the state:
 

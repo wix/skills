@@ -8,6 +8,8 @@
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import ServiceBookingView from "../../components/bookings/ServiceBookingView";
 import { fetchServiceBySlug } from "../../wix/bookings/services";
+import type { ServiceDetail } from "../../wix/bookings/types";
+import { readFailureResponse } from "../../wix/bookings/errors";
 import { WIX_APPS } from "@wix/essentials";
 import { SEO } from "@wix/seo/components";
 import { loadSEOTagsServiceConfig } from "@wix/seo/services";
@@ -31,7 +33,7 @@ const pageUrl =
     ? forwardedUrl
     : Astro.url.href;
 
-let service = null;
+let service: ServiceDetail;
 let seoTagsServiceConfig = null;
 try {
   [service, seoTagsServiceConfig] = await Promise.all([
@@ -42,12 +44,8 @@ try {
       itemData: { slug },
     }).catch(() => null),
   ]);
-} catch {
-  // Guarded: an unhandled SSR throw truncates the response mid-stream.
-}
-
-if (!service) {
-  return new Response(null, { status: 404 });
+} catch (e) {
+  return readFailureResponse(e, `Service page "${slug}"`);
 }
 ---
 

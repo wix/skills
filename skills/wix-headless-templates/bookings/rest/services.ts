@@ -20,9 +20,9 @@ import {
   isKnownType,
   servicesFilter,
   toCategories,
-  toDetail,
   toLocationOptions,
   toSummary,
+  visibleService,
   type Raw,
   type ServicesFilterOptions,
 } from "../app/wix/bookings/services-core.js";
@@ -59,10 +59,9 @@ export async function fetchServices({ limit = SERVICES_PAGE_SIZE, offset = 0, ca
   return { items: raws.map((s) => toSummary(s, imgSrc)), hasMore: hasMorePage(res?.pagingMetadata, offset, (res?.services ?? []).length, limit) };
 }
 
-/** One service by its URL slug (mainSlug.name) — a query with the slug in the filter. Null when not found. */
-export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail | null> {
-  const raw = ((await queryServices({ slug }, 1, 0))?.services ?? [])[0] as Raw | undefined;
-  return raw && isKnownType(raw) ? toDetail(raw, imgSrc) : null;
+/** One service by its URL slug (mainSlug.name) — a query with the slug in the filter. A missing or hidden one throws (isNotFound from services-core) → a real 404. */
+export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail> {
+  return visibleService(((await queryServices({ slug }, 1, 0))?.services ?? [])[0] as Raw | undefined, imgSrc);
 }
 
 /**

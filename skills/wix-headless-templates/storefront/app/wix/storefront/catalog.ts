@@ -29,6 +29,7 @@ import {
   toFacetData,
   toInventory,
   toSummary,
+  visibleCategory,
   type CatalogSearchOptions,
   type CatalogSort,
   type FacetSelection,
@@ -108,14 +109,10 @@ export async function fetchProductsByCategory(categoryId: string, { limit = 24 }
   return (await searchCatalog({ limit, categoryId })).products;
 }
 
-/** Fetch one product by its URL slug, with options/modifiers/variants/plans/breadcrumbs. Null when not found. */
-export async function fetchProductBySlug(slug: string): Promise<ProductDetail | null> {
-  try {
-    const res = await products.getProductBySlug(decodeSlug(slug), { fields: DETAIL_FIELDS as any });
-    return res.product ? toDetail(res.product as Raw, imgSrc, mediaKey) : null;
-  } catch {
-    return null;
-  }
+/** Fetch one product by its URL slug, with options/modifiers/variants/plans/breadcrumbs. A missing slug throws the API's not-found error (test it with isNotFound from ./catalog-core); so does any other failure. */
+export async function fetchProductBySlug(slug: string): Promise<ProductDetail> {
+  const res = await products.getProductBySlug(decodeSlug(slug), { fields: DETAIL_FIELDS as any });
+  return toDetail(res.product as Raw, imgSrc, mediaKey);
 }
 
 // A slug arrives URL-encoded from some routers and plain from others; the API wants it plain.
@@ -176,18 +173,12 @@ async function readCategoryPages(): Promise<Raw[]> {
 /**
  * One category by its URL slug — the data a /category/[slug] page needs (its id feeds
  * searchCatalog / useShop, its name, description, image and breadcrumbs head the page). The
- * response is WRAPPED: { category }. Null when not found or hidden, which the page turns into a
- * real 404 — never a fallback to all products.
+ * response is WRAPPED: { category }. A missing or hidden category throws (test it with isNotFound
+ * from ./catalog-core), which the page turns into a real 404 — never a fallback to all products.
  */
-export async function fetchCategoryBySlug(slug: string): Promise<Category | null> {
-  try {
-    const res: Raw = await categories.getCategoryBySlug(decodeSlug(slug), STORES_TREE, { fields: ["BREADCRUMBS_INFO", "DESCRIPTION"] as any });
-    const raw: Raw | undefined = res?.category;
-    if (!raw || raw.visible === false) return null;
-    return toCategory(raw, imgSrc);
-  } catch {
-    return null;
-  }
+export async function fetchCategoryBySlug(slug: string): Promise<Category> {
+  const res: Raw = await categories.getCategoryBySlug(decodeSlug(slug), STORES_TREE, { fields: ["BREADCRUMBS_INFO", "DESCRIPTION"] as any });
+  return visibleCategory(res.category, imgSrc);
 }
 
 // The default Stores location — inventory is per location, and the product's own flags reflect

@@ -10,7 +10,7 @@
 // Pass the server-fetched ProductDetail as `initial` (SSR) or a `slug` (the store fetches on start).
 // One store per product surface: createProductDetailStore(), not a singleton.
 import { fetchBackInStockEnabled, fetchInventory, fetchProductBySlug, requestBackInStock, resolveVariant } from "./catalog";
-import { choiceAvailability, maxPurchasable, mergeInventory } from "./catalog-core";
+import { choiceAvailability, isNotFound, maxPurchasable, mergeInventory } from "./catalog-core";
 import { addLine } from "./cart-store";
 import type { OptionChoice, ProductDetail, ProductOption, ProductVariant, SubscriptionPlan } from "./types";
 
@@ -34,7 +34,7 @@ export interface PlanView extends SubscriptionPlan {
 }
 
 export interface ProductDetailState {
-  /** null while loading (or when the slug doesn't resolve — check notFound). */
+  /** null while loading (or when the slug doesn't resolve — check notFound; or when the read failed — check error). */
   product: ProductDetail | null;
   notFound: boolean;
   /** Option groups with per-choice `selected` / `inStock` / `exists`, ready to render as pills/swatches. */
@@ -211,8 +211,13 @@ export function createProductDetailStore({ initial, slug }: ProductDetailStoreOp
       if (product) { enrich(); return; }
       if (!slug) return;
       fetchProductBySlug(slug)
-        .then((p) => { if (!started) return; product = p; notFound = p === null; emit(); enrich(); })
-        .catch(() => { if (started) { notFound = true; emit(); } });
+        .then((p) => { if (!started) return; product = p; emit(); enrich(); })
+        .catch((e) => {
+          if (!started) return;
+          if (isNotFound(e)) notFound = true;
+          else error = e instanceof Error ? e.message : String(e);
+          emit();
+        });
     },
     stop() { started = false; },
     selectOption(optionId, choiceId) {

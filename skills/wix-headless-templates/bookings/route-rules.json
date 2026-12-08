@@ -1,0 +1,4 @@
+{
+  "/services": { "maxAge": 3600 },
+  "/services/[slug]": { "maxAge": 3600 }
+}

@@ -6,23 +6,23 @@ import SiteLayout from "../layouts/SiteLayout.astro";
 import ServicesView from "../components/bookings/ServicesView";
 import { fetchServices, fetchBookingCategories, fetchLocations } from "../wix/bookings/services";
 import type { BookingCategory, LocationOption, ServiceSummary } from "../wix/bookings/types";
+import { readFailureResponse } from "../wix/bookings/errors";
 
 const categoryId = Astro.url.searchParams.get("category") || null;
 const locationId = Astro.url.searchParams.get("location") || null;
 
-let services: ServiceSummary[] = [];
-let hasMore = false;
-let categories: BookingCategory[] = [];
-let locations: { locations: LocationOption[]; hasOtherLocations: boolean } = { locations: [], hasOtherLocations: false };
+let services: ServiceSummary[];
+let hasMore: boolean;
+let categories: BookingCategory[];
+let locations: { locations: LocationOption[]; hasOtherLocations: boolean };
 try {
   const [page, cats, locs] = await Promise.all([fetchServices({ categoryId, locationId }), fetchBookingCategories(), fetchLocations()]);
   services = page.items;
   hasMore = page.hasMore;
   categories = cats;
   locations = locs;
-} catch {
-  // An unguarded SSR throw truncates the response mid-stream; the island renders the
-  // empty state instead.
+} catch (e) {
+  return readFailureResponse(e, "The services listing");
 }
 ---
 

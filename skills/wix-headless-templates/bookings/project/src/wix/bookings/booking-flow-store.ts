@@ -19,7 +19,7 @@ import {
   fetchSlots,
   resolveDisplayTimeZone,
 } from "./booking";
-import { ctaStateOf } from "./services-core";
+import { ctaStateOf, isCourseEnded, isTooLateToBook } from "./services-core";
 import { addressComplete, addressPartsForCountry, formSubmissionOf } from "./booking-address-core";
 import {
   addOnsDuration,
@@ -60,6 +60,8 @@ export interface BookingFlowState {
   customerCanChangeTimeZone: boolean;
   /** COURSE only: seats from its sessions (null while loading, once ended, or for other types). */
   course: CourseAvailability | null;
+  /** COURSE only: its last session is over (or it has none), by the visitor's clock. */
+  courseEnded: boolean;
   /** Weekdays a class/course meets ("MONDAY"…), from its recurring sessions; [] for appointments or until loaded. */
   offeredDays: Weekday[];
   /** Upcoming sessions of a class (or a running course); null while loading, [] for appointments. */
@@ -164,7 +166,8 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     for (const fn of listeners) fn();
   };
 
-  const ctaState = (): CtaState => ctaStateOf(service, course?.full ?? false);
+  const courseEnded = (): boolean => isCourseEnded(service.course);
+  const ctaState = (): CtaState => ctaStateOf({ ...service, tooLateToBook: isTooLateToBook(service.bookingClosesAt) }, course?.full ?? false);
   const formComplete = () =>
     formFields.every((f) =>
       f.type === "ADDRESS" ? addressComplete(f, addresses[f.target]) : !f.required || (values[f.target] ?? "").trim().length > 0,
@@ -174,7 +177,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
   function getState(): BookingFlowState {
     if (snapshot) return snapshot;
     const cta = ctaState();
-    const target = isCourse ? !service.course?.ended && cta !== "viewCourse" && !!service.scheduleId : !!selectedSlot?.bookable;
+    const target = isCourse ? !courseEnded() && cta !== "viewCourse" && !!service.scheduleId : !!selectedSlot?.bookable;
     snapshot = {
       days: slots === null ? null : groupSlotsByDay(slots),
       windowStart,
@@ -186,6 +189,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       displayTimeZone: settings.displayTimeZone,
       customerCanChangeTimeZone: settings.customerCanChange,
       course,
+      courseEnded: courseEnded(),
       offeredDays,
       sessions,
       hasMoreSessions: !!sessionsCursor,
@@ -251,7 +255,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
   // Sessions: a class always, a course while it still runs, never an appointment.
   function loadSessions(): void {
     const scheduleId = service.scheduleId;
-    if (!started || !scheduleId || service.type === "APPOINTMENT" || (isCourse && service.course?.ended)) {
+    if (!started || !scheduleId || service.type === "APPOINTMENT" || (isCourse && courseEnded())) {
       sessions = sessions ?? [];
       return;
     }

@@ -24,6 +24,7 @@ pages' island imports. Files you **create**: your listing and booking components
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(s.imageUrl, "33vw")} alt={s.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath |
 | `wix/bookings/types.ts` | the DTOs (`ServiceSummary`, `ServiceDetail`, `BookingCategory`, `LocationOption`, `Slot`, `Session`, `CourseAvailability`, `AddOnGroup`, `BookingFormField`, `BookingResult`) — contracts below |
 | `wix/bookings/services.ts` | `fetchServices` (one page, filtered), `fetchServiceBySlug`, `fetchBookingCategories`, `fetchLocations` — the transport; the rules and DTO mappers (price by rate type, deposits, CTA state, locations) are in `services-core.ts` beside it (shared with the REST layer) |
+| `wix/bookings/errors.ts` | `readFailureResponse(e, what)` — a server page's answer to a read that threw: 404 when `isNotFound(e)` (in `services-core.ts`: `fetchServiceBySlug` throws on a missing or hidden service), 400 when `isInvalidFilter(e)` (a malformed `?category=`/`?location=`), else 500, logged. The readers never catch |
 | `wix/bookings/booking.ts` | `fetchSlots`, `fetchNextAvailableSlots`, `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`, `fetchAddOnGroups`, `fetchBookingForm`, `bookService` — the transport; the request bodies, the slot/session/add-on mappers, and the checkout-or-place rule are in `booking-core.ts` beside it (shared with the REST layer) |
 | `wix/bookings/services-store.ts` · `booking-flow-store.ts` | the listing and booking state machines, framework-free (`createServicesStore()`, `createBookingFlowStore(service)` — `getState`/`subscribe` + actions, one instance per surface); the hooks below bind them to React, every other stack uses them directly |
 | `hooks/bookings/useServices.ts` | React binding of `services-store.ts`: listing + category/location filters + paging — contract below |
@@ -117,13 +118,14 @@ Everything you need to build on the shipped code; read the source only when some
 //   free, durationMinutes|null, durationLabel /* "1 hr 30 min" | "" */, imageUrl /* https or "" */,
 //   categoryId|null, categoryName, scheduleId|null,
 //   staff: [{ id, name, imageUrl }], locations: [{ id|null, name, type: "BUSINESS"|"CUSTOM"|"CUSTOMER" }],
-//   conferencing, hasAddOns, requiresManualApproval, onlineBookingEnabled, tooLateToBook,
-//   ctaState: "book"|"requestToBook"|"viewCourse" /* from policy; the flow adds a course's fullness */,
+//   conferencing, hasAddOns, requiresManualApproval, onlineBookingEnabled,
+//   bookingClosesAt|null /* ISO instant policy stops booking */, tooLateToBook /* at read time */,
+//   ctaState: "book"|"requestToBook"|"viewCourse" /* at read time; the flow re-checks the clock and adds a course's fullness */,
 //   defaultCapacity|null, maxParticipantsPerBooking|null,
 //   deposit: { amount /* "€20" | "" (percentage) */, fullUpfrontAllowed } | null,
 //   offeredDays: Weekday[] /* "MONDAY"… — classes/courses, filled by the listing store */ }
 // ServiceDetail adds: description, formId, paymentOption, cancellationFeeEnabled,
-//   course: { startDate|null, endDate|null, ended } | null   /* ISO instants; COURSE only */.
+//   course: { startDate|null, endDate|null, ended /* at read time */ } | null   /* ISO instants; COURSE only */.
 // BookingCategory = { id, name }.  LocationOption = { id, name }.
 
 // useServices({ initialServices?, initialHasMore?, initialCategories?, initialLocations?,
@@ -146,6 +148,7 @@ Everything you need to build on the shipped code; read the source only when some
 //   timeZone|null, timeZoneLabel /* "Eastern Time (EDT)" | "" */,
 //   displayTimeZone: "BUSINESS"|"CUSTOMER", customerCanChangeTimeZone, setDisplayTimeZone(zone),
 //   course: { totalCapacity|null, spotsLeft|null, full } | null,   // COURSE seats; null while loading / ended
+//   courseEnded,                                          // COURSE: over by the visitor's clock — not service.course.ended
 //   offeredDays: Weekday[],                               // a class/course's weekdays ("MONDAY"…); [] for appointments
 //   sessions: Session[] | null, hasMoreSessions, loadMoreSessions(),  // class (and running course) sessions, 7 a page
 //   // Session = { id, title, startLocal, endLocal, dayKey, dayLabel, label, durationMinutes, staff, totalCapacity|null, spotsLeft|null, isFullyBooked, isCancelled }
@@ -207,7 +210,7 @@ Read the reference files listed above before writing any surface.
 
 `deploy.mjs bookings --stack lib` put the data layer in `src/wix/` and nothing else: `sdk.ts`
 (the visitor client, configured with the public client id), `media.ts`, `money.ts`, and
-`wix/bookings/` — `services.ts`, `booking.ts`, `types.ts`, the `*-core.ts` rules, and the two
+`wix/bookings/` — `services.ts`, `booking.ts`, `types.ts`, `errors.ts`, the `*-core.ts` rules, and the two
 stores `services-store.ts`, `booking-flow-store.ts`. None of it is React. The hooks and components
 don't ship on this stack; the stores replace the hooks, and you write the components in your
 framework to the contracts on this page:
@@ -221,7 +224,7 @@ framework to the contracts on this page:
 - your tiles, slot picker, form, and CTA to the defaults in "What a complete booking site shows" —
   the shipped `ServiceBookingView.tsx` and `ServicesView.tsx` are readable as behaviour specs.
 
-Routes `/services`, `/services/:slug` (via `fetchServiceBySlug`, null → your 404); dev server on
+Routes `/services`, `/services/:slug` (via `fetchServiceBySlug`, a throw that `isNotFound` from `services-core.ts` → your 404); dev server on
 4321; a static build goes through `npx @wix/cli@latest release` with `site.outputDirectory`
 pointing at the build folder, an SSR build is hosted by you. Service-page tags from the
 `ServiceDetail` (name, tagLine, description).
@@ -267,7 +270,7 @@ live regardless.
 
 Import `./styles/global.css` once at the app entry (needs `@tailwindcss/vite` in the vite
 plugins — deploy added the dep). Routes: `/services` → your listing; `/services/:slug` →
-fetch with `fetchServiceBySlug(slug)` client-side, then your booking surface on
+fetch with `fetchServiceBySlug(slug)` client-side (a throw that `isNotFound` → your 404), then your booking surface on
 `useBookingFlow(service)`. Deploy wrote the public client id into `wix/config.ts`; nothing else
 to configure.
 
@@ -305,6 +308,20 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   survives is the token set, not Tailwind.
 - Live data or an honest empty state — never mock services, slots, or availability.
 - Keep the detail page's SEO pieces exactly as shipped (Astro).
+- **Caching: decide by what a page's server render shows.** `/services` and `/services/[slug]`
+  ship cached on Wix's CDN for an hour (`routeRules` in `astro.config.mjs`, with the adapter's
+  `cacheWix()` provider). Only 200s are stored; a release and any change to the site's Wix data
+  refresh them. A page is cached only when its URL matches a route in `routeRules`.
+  - **Nothing linked to the calling visitor or member, and every Wix call in the server render is
+    cacheable** (a "Cacheable" note on the method's Wix API reference page): cache it by adding its
+    route to `routeRules` (e.g. `"/about": { "maxAge": 3600 }`).
+  - **A Wix call without that note** fires no invalidation, so its data would go stale: make it in a
+    client island, or keep the page out of `routeRules`.
+  - **Anything linked to the calling visitor or member** (visitor info, member info, their cart,
+    orders, bookings, submissions): either keep the page out of `routeRules`, or render that part in
+    a `client:load` island and cache the page. Availability, the booking form and checkout are in
+    the `client:only` booking island for this reason.
+  - A cached render goes to every visitor, so it never contains anything linked to one.
 - **Browsing and booking need no login.** They run on the Wix visitor session the shipped client
   already holds; don't gate services or booking behind sign-in unless the brief asks for accounts.
 - **Call every hook before any conditional return.** Hooks first, branches after.
