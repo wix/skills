@@ -14,6 +14,10 @@ apiDoc:
       title: Assign Domain
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains
       tags: [domains]
+    - file: ../../../skills/wix-manage/references/domains/change-domain-nameservers.md
+      title: Change Domain Nameservers
+      docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains
+      tags: [domains]
     - file: ../../../skills/wix-manage/references/domains/check-domain-availability.md
       title: Check Domain Availability
       docsEntry: https://dev.wix.com/docs/api-reference/account-level/domains

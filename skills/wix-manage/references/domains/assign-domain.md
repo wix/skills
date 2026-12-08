@@ -17,7 +17,7 @@ primary domain). A domain is on one site at a time, or on none.
 |---|---|
 | Connect (assign) a domain to a site, as primary or as a redirect. A domain that isn't in the account yet is handed back (gate 1) | Buy a domain: [Purchase Domain](purchase-domain.md). Bring in a domain registered elsewhere, or a subdomain, that isn't in the account yet: [Connect External Domain or Sub Domain](connect-external-domain-or-sub-domain.md) |
 | Make a redirect the site's primary domain, or swap the primary for another of the site's domains | Report a domain's expiry or renewal: [Analyse Domain](analyse-domain.md) |
-| Move a domain from one site to another | Change DNS records, or explain DNS, nameservers or propagation |
+| Move a domain from one site to another | Change DNS records: [Update Domain DNS](update-domain-dns.md). Change nameservers: [Change Domain Nameservers](change-domain-nameservers.md). Explain DNS, nameservers or propagation: [Analyse Domain DNS](analyse-domain-dns.md) |
 | Take a domain off its site | Check whether a name can be registered: [Check Domain Availability](check-domain-availability.md) |
 
 Every call runs in the user's own context, as the signed-in user, at account scope. No API key or
