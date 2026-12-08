@@ -65,8 +65,9 @@ there.
 
 A question about the state of a domain already in the user's account — when it expires, whether it
 renews, which site it is on — belongs to [Analyse Domain](analyse-domain.md). A question about its DNS
-records, nameservers or propagation belongs to [Analyse Domain DNS](analyse-domain-dns.md), and a change
-to them to [Update Domain DNS](update-domain-dns.md). A request to change which site a domain already in
+records, nameservers or propagation belongs to [Analyse Domain DNS](analyse-domain-dns.md), a change
+to its records to [Update Domain DNS](update-domain-dns.md), and a change to its nameservers to [Change Domain
+Nameservers](change-domain-nameservers.md). A request to change which site a domain already in
 the account is on, or its role there — *"make X the primary domain"*, *"remove X from my site"*,
 *"move X to my other site"* — belongs to [Assign Domain](assign-domain.md).
 

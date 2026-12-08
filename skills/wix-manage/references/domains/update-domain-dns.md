@@ -1,6 +1,6 @@
 ---
 name: "Update Domain DNS"
-description: Change the records in the Wix DNS zone of a domain already in the user's Wix account — add a domain-verification code (Google, Microsoft) as a text record, point the site or the bare domain at another host, make a name an alias, set up email, change or remove a record, or switch DNSSEC. Only for domains whose DNS Wix serves; a change that replaces or removes a record, or moves the site or mail, is shown and confirmed first. Not for a site's SEO settings, and not for a domain bought elsewhere that isn't connected yet: that is Connect External Domain or Sub Domain.
+description: Change the records in the Wix DNS zone of a domain already in the user's Wix account — add a domain-verification code (Google, Microsoft) as a text record, point the site or the bare domain at another host, make a name an alias, set up email, change or remove a record, or switch DNSSEC. Only for domains whose DNS Wix serves; a change that replaces or removes a record, or moves the site or mail, is shown and confirmed first. Not for changing a domain's nameservers: that is Change Domain Nameservers. Not for a site's SEO settings, and not for a domain bought elsewhere that isn't connected yet: that is Connect External Domain or Sub Domain.
 ---
 
 # Update Domain DNS
@@ -24,11 +24,11 @@ technical name in brackets once. Say "DNS" only if they did. Never name an endpo
 ## Flow
 
 1. **Normalize the domain**: lowercase, trim whitespace, strip `http://`, `https://` and any path. Keep
-   every label the user typed, `www.` included.
+   every label the user typed, `www.` included. If the user asks to change the domain's nameservers, hand over
+   to [Change Domain Nameservers](change-domain-nameservers.md) and stop: this recipe never changes them.
 2. **Read the settings in one call** ([below](#read-the-settings-in-one-call)): whether Wix serves them, the
    zone, and the zone preview. If Wix does not serve them, say they are kept at the domain's own provider,
-   where the change has to be made, and stop. If the user asks to move the domain's nameservers away from
-   Wix, or to change them, say that is a change at the registrar and make no write.
+   where the change has to be made, and stop.
 3. **Use the zone it returned.** Every change is worked out from the records that are there now.
 4. **Work out the change** from [What the user wants](#what-the-user-wants) and show a before/after table:
    record type, host, value now, value after, plus a "DNSSEC" row when it changes. "Value now" lists the
@@ -134,9 +134,10 @@ For any other record, use its values, never ones from memory. In a zone Wix serv
   done at their provider, and that it must include `pki.goog` or `letsencrypt.org` for the certificate.
 - **MX can't change for 48 hours** on a newly bought or transferred domain. If an `MX` change is refused,
   say so and when to retry.
-- **`NS` and `SOA`**: leave them alone. Edit the zone's `NS` or `SOA` record only when the user names that
-  record and Wix serves the zone, and say first that the domain can stop working. "Change my nameservers"
-  is not that request: it is a registrar change, with no write (flow step 2).
+- **`NS` and `SOA`**: leave them alone. Never edit the zone's `NS` record: a request to change the nameservers,
+  by that name or as an `NS` record, is [Change Domain Nameservers](change-domain-nameservers.md)'s (flow
+  step 1). Edit the `SOA` record only when the user names it and Wix serves the zone, and say first that the
+  domain can stop working.
 - **Records that break the site or the mail**: the apex `A` and the `www` `CNAME` stop the site loading;
   `MX` stops mail arriving at the old host. Name that in the confirmation.
 - **Plain words for the types.** `A`: the address the domain points to. `AAAA`: the same, for the newer
