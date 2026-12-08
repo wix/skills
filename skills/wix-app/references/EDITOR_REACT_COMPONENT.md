@@ -157,6 +157,7 @@ are leaves.
 - No arrays inside array items; keep group fields flat (no object props).
 - Autoplay/loop: play/pause control, honor reduced motion, suppress autoplay in
   editor design mode.
-- Resizable layout: keep required content usable at 320px, per `OVERFLOW.md`.
+- Resizable layout: keep required content usable at 320px with no text
+  overlap, per `OVERFLOW.md`.
 - Preview: `withDefaults` outermost, one crucial data field, matching root
   class, per [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md).
