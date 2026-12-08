@@ -5,7 +5,7 @@ description: "Organizes a Wix Store's products into categories with the Catalog 
 
 # Manage Store Categories (Catalog V3)
 
-> These calls need the Wix Stores app on the site (`appDefId` `215238eb-22a5-4c36-9e7b-e7c08025e04e`); a `428`, a `400` naming the app, or an empty result on a site that should have content means it is not there. [List Installed Apps](../app-installation/list-installed-apps.md) shows what the site has; [Install Wix Apps](../app-installation/install-wix-apps.md) adds it by that id.
+> These calls need the Wix Stores app on the site (`appDefId` `215238eb-22a5-4c36-9e7b-e7c08025e04e`); if the API reports that Wix Stores is missing, check the site's apps. [List Installed Apps](../app-installation/list-installed-apps.md) shows what the site has; [Install Wix Apps](../app-installation/install-wix-apps.md) adds it by that id.
 
 Wix Stores categories form one tree per site, up to 4 levels deep and up to 1,000 categories. A product can be in any number of categories.
 
@@ -20,10 +20,13 @@ Every call in this recipe is complete and was run as written on a live store: se
 
 A product is referenced as an item: `{ "catalogItemId": "<product id>", "appId": "215238eb-22a5-4c36-9e7b-e7c08025e04e" }`. The `appId` is Wix Stores and is the same for every product.
 
-**Confirmation.** A request that names the category and the change ("create a category Shoes", "rename Dresses to Beauty", "move all products from Pipes to Pipes > Brass") is the user's confirmation: make the change. Ask first when:
-- several categories match the name the user gave (list them with their parent);
-- you decide which products go where (for example "sort my products into categories"): show the plan, category by category, and apply it after the user agrees;
-- the user asks to delete a category that has subcategories or products: say how many of each are affected, because deleting also deletes the subcategories.
+**Confirmation.** Treat a request to delete categories as a read-only preview until the user explicitly confirms the deletion and its effects. This applies to empty categories too. Follow step 4.
+
+Get explicit confirmation in these other cases:
+- Several categories match the name the user gave. List the matches with their parents and ask which one they mean.
+- You decide which products go where (for example, "sort my products into categories"). Show the plan by category and apply it after the user agrees.
+
+For creates, updates, visibility changes (hide or show), moves, and product assignments with clear targets, the request itself is confirmation.
 
 ## Step 1: Read the category tree
 
@@ -41,7 +44,7 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories/query' \
 }'
 ```
 
-Without `"returnNonVisibleCategories": true`, hidden categories (and the subcategories of a hidden category) are left out. The categories are in `categories[]`:
+Without `"returnNonVisibleCategories": true`, hidden categories (and the subcategories of a hidden category) are left out. The response's `categories[]` is a flat list. A row with no `parentCategory.id` is top-level. For example, `{ "parentCategory": { "index": 1 } }` is a top-level row. Check the ID even when the `parentCategory` object is present. A child points to its parent's `id` through `parentCategory.id`.
 
 | Field | What it holds |
 |---|---|
@@ -54,7 +57,7 @@ Without `"returnNonVisibleCategories": true`, hidden categories (and the subcate
 | `slug` | The category page's URL path |
 | `breadcrumbsInfo.breadcrumbs[]` | Ancestors from the top level down, each with `categoryId` and `categoryName` (only with `BREADCRUMBS_INFO`) |
 
-To show the tree, group the categories by `parentCategory.id` and order each group by `parentCategory.index`; the response order is not the display order. When you list categories for the user, mark each hidden one (`visible: false`) in the answer, for example "Sale (hidden)": the user cannot tell from a name alone that visitors do not see it.
+Use the same tree read to resolve all named categories and their IDs. To show the tree, group the categories by `parentCategory.id` and order each group by `parentCategory.index`. When you list categories for the user, mark each hidden one (`visible: false`) in the answer, for example "Sale (hidden)": the user cannot tell from a name alone that visitors do not see it.
 
 **Find a category by name.** Filter on `name`, with the other fields of the request above unchanged:
 
@@ -70,20 +73,24 @@ To show the tree, group the categories by `parentCategory.id` and order each gro
 
 ## Step 2: Create a category
 
+Use this step when the user asks to create a category. A request to put an existing category under another is a move (step 4).
+
 The API does not stop a duplicate: Create Category with a name that already exists under the same parent makes a second category with that name and a slug such as `shoes-1`. "Create a Shoes category" does not mean that no Shoes category exists. So, for every category the request names, the parents included, do these in this order before any create call:
 
-1. Look it up: Query Categories (step 1) with `"returnNonVisibleCategories": true` and `"query": { "filter": { "name": "<name>" } }`. Keep the result whose `parentCategory.id` is the intended parent's ID (no `parentCategory.id` for a top-level category).
-2. Found: use its `id` and do not create it.
-3. Not found: create it with `POST https://www.wixapis.com/categories/v1/categories` (below).
+1. For one category, query by name as in step 1, including hidden categories. For a parent and child, use the complete tree from step 1 and resolve the path from the top level down.
+2. Match each category by name and its intended parent's ID. Reuse the matching category's ID. At the top level, match rows with no `parentCategory.id`.
+3. Send Create Category only after a successful, complete lookup shows the category is missing under its intended parent. If the lookup fails, resolve the read error before creating anything.
 
-Keep track of which categories you created and which already existed, and say so in the answer ("Shoes already existed; I created Sneakers under it"), never "created" for one that existed.
+**Example.** For "create Clothing with a Jackets subcategory", find the existing top-level Clothing in `categories[]`. Check the same list for Jackets with `parentCategory.id` equal to the Clothing ID. If that child is missing, make one Create Category request for Jackets with that parent ID.
+
+Keep track of which categories you created and which already existed, and say so in the answer ("Clothing already existed. I created Jackets under it."), never "created" for one that existed.
 
 ```bash
 curl -X POST 'https://www.wixapis.com/categories/v1/categories' \
 -H 'Content-Type: application/json' \
 -H 'Authorization: <AUTH>' \
 -d '{
-  "category": { "name": "Shoes" },
+  "category": { "name": "<CATEGORY_NAME>" },
   "treeReference": { "appNamespace": "@wix/stores" }
 }'
 ```
@@ -92,7 +99,7 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories' \
 - **Description:** add `"description": "<plain text, up to 600 characters>"`. It is returned only when the request has `"fields": ["DESCRIPTION"]`.
 - **Hidden from the start:** add `"visible": false`. Under a hidden parent, always send `"visible": false`: `"visible": true` returns `428 PARENT_CATEGORY_HIDDEN`, and a category created without `visible` reports `visible: true` although its parent hides it.
 
-The new category is in `category`, with its `id`, `revision` and `parentCategory.id`; a `200` with this body is the proof that it exists, so do not query or read it again to confirm. The new category is last among its siblings; to place it elsewhere, move it (step 4).
+The response returns the new `category` with its `id` and `revision`. For a subcategory, the response also has `parentCategory.id`. A successful response confirms the creation. The new category is last among its siblings; to place it elsewhere, move it (step 4).
 
 ## Step 3: Rename, describe or change the slug
 
@@ -139,6 +146,8 @@ Showing a subcategory while its parent is hidden returns `428 PARENT_CATEGORY_HI
 
 **Reorder or move:** `POST https://www.wixapis.com/categories/v1/categories/<CATEGORY_ID>/move`
 
+For "put Sneakers under Shoes", move the existing Sneakers category. Use one tree read (step 1) to find the two IDs, then send one Move Category request with the existing Sneakers ID in the URL and the Shoes ID in `parentCategoryId`. For other moves or reorders, use the same lookup for the source and any destination parent.
+
 ```bash
 curl -X POST 'https://www.wixapis.com/categories/v1/categories/<CATEGORY_ID>/move' \
 -H 'Content-Type: application/json' \
@@ -155,15 +164,16 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories/<CATEGORY_ID>/mov
 - The response holds `categoriesAfterMove`, the sibling IDs in their new order. A read in the next few seconds can still show the old parent; trust the response.
 - A move that would go deeper than 4 levels returns `428 CATEGORY_DEPTH_LIMIT_EXCEEDED`.
 
-**Delete:** `DELETE https://www.wixapis.com/categories/v1/categories/<CATEGORY_ID>?treeReference.appNamespace=@wix/stores`
+**Delete categories.** Deleting a category also deletes its subcategories. Its products stay in the store and in their other categories. Choose the flow from the user's message before sending any requests.
 
-Deleting a category also deletes all its subcategories. Its products stay in the store and in their other categories. The response is `{}`.
+1. **Deletion and effects awaiting confirmation.** Run only the read-only checks below. List the categories and subcategories that would be deleted and how many products would stay in the store. End the turn with a direct confirmation question and wait for a reply. For example, "Deleting Accessories will also delete Belts. One product will stay in your store. Should I delete Accessories and Belts?"
+2. **User already confirmed the deletion and its effects.** Use this flow after the user approves a preview or explicitly confirms the named categories and acknowledges their known effects in the request. A plain request such as "Delete Accessories" starts with the read-only preview. In one operation, run the checks below, verify that the current effects are within what the user approved, then send the DELETE requests and read back the result. If the effects differ, stop before any DELETE and ask the user to confirm the updated effects.
 
-Before the delete, count what it affects:
-- the subcategories: read the whole tree (step 1 without a `name` filter) and take the categories below it (children, and their children);
-- the products: list-items on the category (step 5) with `"includeItemsFromSubcategories": true`, with duplicate IDs removed.
+**Read-only checks.** Use the complete tree from step 1, including hidden categories. Resolve the targets by ID and collect descendants by following `parentCategory.id`. Count distinct products with list-items (step 5), using `includeItemsFromSubcategories: true` and reading all pages. A parent check covers its descendants. If a required read fails, stop before any DELETE and explain what could not be verified. If the user wants to keep subcategories, agree on where to move them before deleting. Products can be moved to other categories first (step 5).
 
-When it has neither, delete it. When it has subcategories or products, do not delete yet: name the subcategories and say how many products are in it, that the subcategories are deleted with it, and that the products stay in the store. Then ask the user to confirm (see **Confirmation**). To keep the subcategories, move them out first. To keep the products in another category, move them first (step 5).
+**Send a confirmed delete.** Use `DELETE https://www.wixapis.com/categories/v1/categories/<CATEGORY_ID>?treeReference.appNamespace=@wix/stores`. The response is `{}`.
+
+**Deleting multiple categories.** In the same operation, await each DELETE before sending the next. A successful parent delete covers its approved descendants. After the last request, re-read the whole tree using step 1, including hidden categories and every page. Compare it with the original target IDs and report which remain. If the read fails, report that the remaining categories could not be verified.
 
 ## Step 5: Products in categories
 
@@ -215,7 +225,7 @@ The bulk calls return `200` even when some items fail. Read `bulkActionMetadata.
 
 **Move all products of one category to another** ("move everything in Pipes to the Brass subcategory"). Do these in this order:
 
-1. List the source category's products with list-items, every page, and keep their IDs.
+1. Resolve the source and destination IDs from one tree read (step 1). List the source category's products with list-items, every page, and keep their IDs.
 2. Add those products to the target category with add-items, up to 100 per request.
 3. Then remove from the source category, with remove-items (up to 100 per request), only the products whose add succeeded or returned `ALREADY_EXISTS`. A product whose add failed with any other code stays in the source category, so it is not lost. Removing first can lose products when an add fails.
 4. Report how many products moved, and name each product that did not move with its error code. To check, list the items of both categories.
