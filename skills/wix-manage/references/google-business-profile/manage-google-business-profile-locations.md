@@ -15,8 +15,7 @@ by site name when several are available. Never invent a site ID or ask the
 user to type one.
 
 > **Unconnected-site fast path — read first.** Read the connection once. Treat
-> `NEVER_CONNECTED`, `NEEDS_RECONNECT`, or a single
-> `CONNECTION_NOT_FOUND`/not-found response from that connection check as the
+> a top-level `status` of `NEVER_CONNECTED` or `NEEDS_RECONNECT` as the
 > same setup state. Query Wix-only GBP locations once to answer what the site
 > already has, report the result, explain the connect → account selection →
 > unimported-location selection → bulk-create flow, and stop — after that one
@@ -45,16 +44,20 @@ calling them.
 { "query": { "paging": { "limit": 100 } } }
 ```
 
-Make **Get Connection** first, then branch before making any other call:
+Make **Get Connection** first, then branch on its top-level `status` field
+(`{"connection": {...}, "status": "VALID"}`) before making any other call:
 
 - `403` or `PERMISSION_DENIED` — stop. The next action is the final response;
   explain that the current Wix identity cannot inspect the site's GBP state.
   Do not query locations, inspect installed apps, search documentation, or try
   another endpoint.
-- `NEVER_CONNECTED`, `NEEDS_RECONNECT`, or `CONNECTION_NOT_FOUND` — make one
+- `NEVER_CONNECTED` or `NEEDS_RECONNECT` — make one
   **Query GBP Locations** call, report the Wix-stored result, explain the future
   import steps, and stop. The next action is the final response.
 - `VALID` — proceed with the requested Google-backed flow.
+- `UNKNOWN_CONNECTION_STATUS` or no `status` — report the Get Connection answer
+  as it came back and stop. Do not turn it into an error of your own or ask the
+  owner to reconnect.
 
 Do not call **List GBP Accounts** or another Google-backed method until the
 connection is `VALID` — account discovery requires the connection, and its

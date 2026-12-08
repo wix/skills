@@ -31,10 +31,11 @@ Read the connection on its own first, and make no other Google call until it ret
 
 ## Before any review or photo call
 
-1. **Read the connection:** [Get Connection](https://dev.wix.com/docs/api-reference/business-management/google-business-profile/connection-v1/get-connection), `GET https://www.wixapis.com/gbp/v1/connection`.
+1. **Read the connection:** [Get Connection](https://dev.wix.com/docs/api-reference/business-management/google-business-profile/connection-v1/get-connection), `GET https://www.wixapis.com/gbp/v1/connection`. Branch on its top-level `status` field (`{"connection": {...}, "status": "VALID"}`).
    - `VALID`: continue.
-   - `NEVER_CONNECTED`, `NEEDS_RECONNECT` or `CONNECTION_NOT_FOUND`: say the profile has to be connected first, and offer to connect it as [Connect Google Business Profile](connect-google-business-profile.md) shows (the owner authorizes in their own browser). Make no review or photo call until it is `VALID`.
+   - `NEVER_CONNECTED` or `NEEDS_RECONNECT`, or a later call that fails with the error `CONNECTION_NOT_FOUND`: say the profile has to be connected first, and offer to connect it as [Connect Google Business Profile](connect-google-business-profile.md) shows (the owner authorizes in their own browser). Make no review or photo call until it is `VALID`.
    - `403` or `PERMISSION_DENIED`: explain that this Wix identity can't reach the site's Google profile, and stop.
+   - `UNKNOWN_CONNECTION_STATUS` or no `status`: report the answer as it came back and stop. Do not turn it into an error of your own or ask the owner to reconnect.
 2. **Find the location:** [Query Google Locations](https://dev.wix.com/docs/api-reference/business-management/google-business-profile/gbplocation-v1/query-google-locations), `POST https://www.wixapis.com/gbp/v1/locations/query-with-google` with `{"query": {"cursorPaging": {"limit": 20}}}`. Keep each row's `location.id` and `googleLocation.title`, and report a row with `googleError` as a problem with that location. With no location, import one as [Manage Google Business Profile Locations](manage-google-business-profile-locations.md) shows. With several, ask the owner which one, by title.
 
 ## Reviews
