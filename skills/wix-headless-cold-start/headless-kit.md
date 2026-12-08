@@ -189,9 +189,10 @@ Do the six steps in this order. For each step: what you do, the call, and the re
   listing first, then its files. The modules export the same functions. If a file imports a
   function and exports it again, the function is written in the file it imports from.
 - Reference, what the functions return: `{TEMPLATES}/{solution}/app/wix/{solution}/types.ts`.
-- Reference, the design: `{TEMPLATES}/{solution}/static.md`, the whole playbook for pages on the
-  modules in one file, with `{TEMPLATES}/shared/DESIGN.md` and `{TEMPLATES}/shared/CONTENT.md`.
-  For a call that these files do not cover: `{DOCS}`.
+- Reference, the design: `{TEMPLATES}/shared/DESIGN.md` and `{TEMPLATES}/shared/CONTENT.md`, the
+  design floor and the copy floor of every site, and `{TEMPLATES}/{solution}/static.md`, the whole
+  playbook for pages on the modules in one file. Read the three. For a call that these files do
+  not cover: `{DOCS}`.
 - Read one file per call, and read it whole. A call that prints several files, or a long file
   with other output, is cut in the middle and the end of the file is lost.
 
@@ -306,8 +307,17 @@ the pages use. A name that a module does not export stops the whole page.
 
 ### Step 5: the design
 
-The modules carry the data. The pages are the design job. `static.md` of the solution tells you
-how to do it, with `DESIGN.md` and `CONTENT.md`.
+The modules carry the data. The pages are the design job. Two files hold its floor, and you read
+both before you write a page, on every route:
+
+- `{TEMPLATES}/shared/DESIGN.md`: the tokens of the look (color, contrast, type, corner shape) and
+  the rules of every surface.
+- `{TEMPLATES}/shared/CONTENT.md`: the copy on the pages, and where pictures come from.
+
+They are the same two files for pages written by hand, for the Astro build and for a site on
+another host. The playbook of the solution adds what is specific to it: `static.md` for pages
+written by hand, `INSTRUCTIONS.md` for the Astro build. What the user gave (a design, a brand, the
+copy) wins over both files, except the rules that each file says always hold.
 
 Set the picture of an item in the plan in step 4. Wix stores it with the item, and the pages
 read it from the modules. Do not write it into the HTML of a page. Put every other picture on a
@@ -452,7 +462,8 @@ step 6.
 
 Use this route when the build check and the upload check pass. Steps 1 to 4 are the same calls.
 Step 5 is different: you do not write the pages by hand, and its references, `static.md` and the
-module install, belong to the hand-written route. The Astro project of `wix-headless-kit` is
+module install, belong to the hand-written route. `DESIGN.md` and `CONTENT.md` belong to both
+routes ("Step 5: the design"). The Astro project of `wix-headless-kit` is
 composed from the shipped, verified templates, built, and released through
 `UploadHeadlessWebsiteFiles` as a server-rendered site. Its source is stored in the Code Store
 repository of the site. The shipped code is copied into the project, not written again from a
@@ -470,8 +481,8 @@ Do these steps:
    after setup. When `.install-exit` is not `0`, read the log and run
    `node {SKILL_ROOT}/install/install.mjs` in the project.
 3. Seed the site as in step 4.
-4. Add the brand layer on the shipped hooks. Follow `INSTRUCTIONS.md` of the solution, `DESIGN.md`
-   and `CONTENT.md`.
+4. Add the brand layer on the shipped hooks. Read `{TEMPLATES}/{solution}/INSTRUCTIONS.md`,
+   `{TEMPLATES}/shared/DESIGN.md` and `{TEMPLATES}/shared/CONTENT.md`, and follow the three.
 5. Run `npx astro build`.
 6. Make a zip of `.wix/` and `dist/` from the project root (`zip -r`, or `zipfile` in Python).
 7. Upload the zip with `UploadHeadlessWebsiteFiles`: one call with the zip as an attachment where
