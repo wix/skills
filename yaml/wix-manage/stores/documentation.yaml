@@ -18,6 +18,10 @@ apiDoc:
       title: Query Products (Catalog V1)
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
       tags: [stores]
+    - file: ../../../skills/wix-manage/references/stores/google-sales-plan.md
+      title: Google Sales Plan
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
+      tags: [stores]
     - file: ../../../skills/wix-manage/references/stores/create-product-catalog-v3.md
       title: Create Product (Catalog V3)
       docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/stores
