@@ -612,6 +612,9 @@ Mandatory first recipe for every Wix Stores Catalog V3 create-product request. B
 ### [Find Products (Query and Search, Catalog V3)](references/stores/find-products-query-and-search-catalog-v3.md)
 Find, search, query, and list products from a Wix Store using Catalog V3 Search Products, Query Products, Get Product, and Query Inventory Items: by name, SKU, option choice, stock status, or price, with sorting and paging; reading one product's variants and details; and listing products with their variant count and stock.
 
+### [Google Sales Plan](references/stores/google-sales-plan.md)
+Helps a Wix store sell on Google after it connects through the Google & YouTube or Google Catalog sales channel: a short note on why Google suits the business, then a plan the owner picks from, covering product readiness for Google's rules, cart reminders, YouTube Shorts and a Shopping campaign with Google Ads with Wix. Use when the owner says their store is connected to Google or YouTube, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
+
 ### [Query Products (Catalog V1)](references/stores/query-products-catalog-v1.md)
 Query and list products from a Wix Store using the Catalog V1 Query Products endpoint. Use this recipe when the site's catalog version is CATALOG_V1. Covers basic queries, filtering, sorting, and paging.
 
