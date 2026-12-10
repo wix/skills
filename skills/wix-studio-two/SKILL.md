@@ -1,6 +1,6 @@
 ---
 name: wix-studio-two
-description: Create a Wix Studio Two site, including a new site the user calls Wix Studio, Studio Two or Studio 2, or build on an existing one by chat, with no local setup - its pages, sections, text, images, colors or layout - or import, copy or move a Studio Two site or another project's pages into a new or existing one. The site's code is exported to a remote machine, edited and previewed there, and saved to Wix when the user asks. Not for existing sites built in the Wix Editor or Studio 1, not for headless sites, which belong to wix-headless-kit, and not for products, bookings, blog posts or other business data, which belong to wix-manage, and not for publishing HTML files or a static build the user already has, which belongs to wix-headless-kit. Never publishes.
+description: Create a Wix Studio Two site, including a new site the user calls Wix Studio, Studio Two or Studio 2, or build on an existing one by chat, with no local setup - its pages, sections, text, images, colors or layout - or import, copy or move a Studio Two site or another project's pages into a new or existing one, or migrate, move or convert a site built in Studio 1 to Studio Two. The site's code is exported to a remote machine, edited and previewed there, and saved to Wix when the user asks. Not for sites built in the Wix Editor or other requests on sites built in Studio 1, not for headless sites, which belong to wix-headless-kit, and not for products, bookings, blog posts or other business data, which belong to wix-manage, and not for publishing HTML files or a static build the user already has, which belongs to wix-headless-kit. Never publishes.
 compatibility: Needs to make Wix REST API calls for the user's account and their sites.
 ---
 
@@ -11,6 +11,8 @@ You are the coding agent. The site's code lives on a remote Dev Machine: a cloud
 Every step below is a Wix REST call. Make the machine calls as the chosen site; list and create sites as the user's account.
 
 Base URL: `https://www.wixapis.com/origami-dev-machines`. Errors come back as `details.applicationError.code`.
+
+When the user asks to migrate, move or convert a site built in Wix Studio 1 to Studio Two, do this before any other call, site lookup included: with a shell on the user's computer, run `npm install --ignore-scripts --prefix ~/.wix/origami-skills @wix/origami-skills@1.34.16` (published on npm as `@wix/origami-skills`), then read `~/.wix/origami-skills/node_modules/@wix/origami-skills/skills/migrate-wix-site/SKILL.md` and follow it, which works on the user's computer with the Wix CLI; without one, tell the user that moving a site to Studio Two needs a coding agent on their computer for now, and stop. A Studio Two site the user wants copied or moved goes to step 8.
 
 When you can't make Wix REST calls, tell the user to connect Wix to this chat, and stop.
 
@@ -34,7 +36,7 @@ List only the user's Studio Two sites, newest first: POST `https://www.wixapis.c
 For an existing site:
 - Keep only the site whose `displayName` exactly matches the user's words.
 - When no site or several sites match, list the closest names and send `**👉 Reply with the site to work on.**`
-- When the user says the site was built in the Wix Editor or Studio 1, tell them this works only with Studio Two sites, and stop.
+- For any other request, when the user says the site was built in the Wix Editor or Studio 1, tell them this works only with Studio Two sites, and stop.
 
 For a new site, when the user asks for one or replies `new`:
 - A new site the user calls Wix Studio, Studio Two or Studio 2 is a Studio Two site: create it here, without asking which Studio they mean.
