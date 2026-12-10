@@ -2,7 +2,7 @@
 
 ## Public Props Contract
 
-Keep identity, platform props, data, and behavior together; `children` is for containers.
+Keep identity, platform props, data, and behavior together.
 
 Shape:
 
@@ -56,8 +56,9 @@ export type RatingProps = {
 };
 ```
 
-Use for ratings, percentages, columns; omit for open-ended values or indices
-tied to a dynamic collection.
+Use for ratings, percentages and columns. Give an open-ended value (a price) a
+`@max` well above any real one: untagged, the panel shows a 0–100 slider and
+clamps a larger default. Omit for indices tied to a dynamic collection.
 
 ## Named Parts and `elementProps`
 
@@ -132,9 +133,8 @@ Do not export `Array<string>`, `Array<Image>`, `Array<Array<T>>`, or nested
 arrays inside items.
 
 The parent owns the array. Item sub-components receive one item, not the
-collection. Do not add an `id` field for React keys—use semantic named fields.
-Prefer: (1) a stable unique field (`value`, `uri`, `label`, …), (2) else slug a
-user-facing string (`name`, `label`), (3) else the index.
+collection. For React keys prefer (1) a stable unique field (`value`, `uri`, `label`, …), (2) else slug a
+user-facing string (`name`, `label`), (3) else the index; never an added `id`.
 
 ## Active-Item Components
 
@@ -160,7 +160,7 @@ import type { ActiveItemIndex } from '@wix/react-component-utils';
 export type Step = { name?: string; body?: string };
 
 export type StepsProps = {
-  // id, className, direction, a11y: as in the shape above
+  // id, className, direction, a11y as above
   steps: Array<Step>;
   activeItem: ActiveItemIndex<'steps'>;
 };
@@ -258,7 +258,7 @@ Do not extract tiny fragments just to pass a line-count threshold.
 - [ ] Fixed-domain numeric props use `@min`/`@max` JSDoc tags.
 - [ ] Named inner parts have `elementProps` wiring; leaf components avoid exported `children`.
 - [ ] One-body-visible arrays use the active-item contract and render all bodies; `name` only when a part renders it.
-- [ ] Array elements are objects with semantic named fields. No separate `id` field added to item types; React keys use item fields (stable unique → slug → index), not a typed `id`.
+- [ ] Array elements are objects with semantic named fields; React keys use item fields (stable unique → slug → index), never an added `id`.
 - [ ] Authored media uses the corresponding Wix media type, not URL/source strings or flattened metadata.
 - [ ] Defaults live only in the props file (no JSX fallbacks).
 - [ ] Every visible text is a prop with a named part; no JSX text literals.

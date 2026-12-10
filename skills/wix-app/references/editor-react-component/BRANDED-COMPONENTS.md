@@ -24,8 +24,10 @@ the same whatever the subject.
 
 Make design decisions that belong to the subject. When the request or subject
 needs a look the theme can't give, like neon, a game or colors that carry
-meaning, the palette and mood can be the component's own too; font families
-stay the theme's unless they clash. Only a basic action, like a submit or a call to action,
+meaning, the palette and mood can be the component's own too, in literal
+colors, or only on the part that needs them (a flag, a rise or a fall); font
+families stay the theme's unless they clash. Only a basic action, like a
+submit or a call to action,
 keeps the theme button; any other control can take the component's look.
 
 ## Tokens by Role
@@ -39,7 +41,7 @@ keeps the theme button; any other control can take the component's look.
 | Primary action | complete `button-primary-*` set | — |
 | Secondary action | complete `button-secondary-*` / `button-tertiary-*` set | — |
 | Play/pause overlay | a bare icon in readable `--icon-color` | `button-*`, the action color |
-| Card or panel surface | `box-primary-*`, or `box-secondary-*` with its border | the page background on both page and card |
+| Card or panel surface | `box-primary-*`, or `box-secondary-*` with its border; depth from the design (`DESIGN-OPTIONS.md`) | the page background on both page and card |
 | Divider between sections | `system-line-1/2-*` | — |
 | Error, success, alert, disabled | `system-*-color` | — |
 
@@ -64,7 +66,7 @@ corners to logical CSS for RTL.
   as themed. Derived tints may decorate non-text areas; photos take a
   scrim under text. Check contrast on the rendered surface.
 - `accent-1..4`, `graphics-1/2` and `shade-*` may fill shapes, icons and
-  decoration; short text may take one where it passes contrast.
+  decoration; short text only alongside a safe move (`DESIGN-OPTIONS.md`).
 
 ## Token Rules
 
@@ -73,6 +75,8 @@ with `@value`; consume with `var()`.
 
 - Never `var(--wst-*)`, a `var()` fallback or `@import`: use the `@value` alias.
 - Import every token you use, `color-mix()` included.
+- A box or button's `-background-image` and `-background-color` go in one
+  `background`, image first; split into longhands, the theme's gradient is lost.
 - Headings and body copy keep their role's full theme style: `font`, `color`,
   `letter-spacing` and `text-decoration-line` (token `-text-decoration`), each
   set on the part itself rather than inherited. Start from the role's `font`
@@ -109,8 +113,7 @@ Use theme tokens directly. Keep named-part styling controls; no universal color-
 @value wst-box-primary-background-color, wst-box-primary-background-image, wst-box-primary-box-shadow, wst-box-primary-border-top-left-radius, wst-box-primary-border-top-right-radius, wst-box-primary-border-bottom-right-radius, wst-box-primary-border-bottom-left-radius, wst-heading-6-font, wst-heading-6-color, wst-heading-6-letter-spacing, wst-heading-6-text-decoration, wst-paragraph-2-font, wst-paragraph-2-color, wst-paragraph-2-letter-spacing, wst-paragraph-2-text-decoration, wst-button-secondary-font, wst-button-secondary-color, wst-button-secondary-background-color, wst-button-secondary-background-image, wst-button-secondary-box-shadow, wst-button-secondary-text-transform, wst-button-secondary-letter-spacing, wst-button-secondary-border-top-width, wst-button-secondary-border-right-width, wst-button-secondary-border-bottom-width, wst-button-secondary-border-left-width, wst-button-secondary-border-top-style, wst-button-secondary-border-right-style, wst-button-secondary-border-bottom-style, wst-button-secondary-border-left-style, wst-button-secondary-border-top-color, wst-button-secondary-border-right-color, wst-button-secondary-border-bottom-color, wst-button-secondary-border-left-color, wst-button-secondary-border-top-left-radius, wst-button-secondary-border-top-right-radius, wst-button-secondary-border-bottom-right-radius, wst-button-secondary-border-bottom-left-radius from "@wix/react-component-schema/theme-variables.module.css";
 
 .card {
-  background-color: var(wst-box-primary-background-color);
-  background-image: var(wst-box-primary-background-image);
+  background: var(wst-box-primary-background-image) var(wst-box-primary-background-color);
   border-start-start-radius: var(wst-box-primary-border-top-left-radius);
   border-start-end-radius: var(wst-box-primary-border-top-right-radius);
   border-end-end-radius: var(wst-box-primary-border-bottom-right-radius);
@@ -122,8 +125,7 @@ Use theme tokens directly. Keep named-part styling controls; no universal color-
 .control {
   font: var(wst-button-secondary-font);
   color: var(wst-button-secondary-color);
-  background-color: var(wst-button-secondary-background-color);
-  background-image: var(wst-button-secondary-background-image);
+  background: var(wst-button-secondary-background-image) var(wst-button-secondary-background-color);
   box-shadow: var(wst-button-secondary-box-shadow);
   text-transform: var(wst-button-secondary-text-transform);
   letter-spacing: var(wst-button-secondary-letter-spacing);

@@ -1,8 +1,9 @@
 # Vector Art
 
-Use this reference when a component shows an icon tied to its content (a
-subject, feature or per-item icon): the site owner can replace it. Fixed UI
-glyphs (chevron, play/pause, close) stay inline per CSS-GUIDELINES.md "SVG Icons".
+Use this reference when a component shows an icon the site owner picks and
+can replace (a subject, feature or per-item icon). Fixed UI glyphs (chevron,
+play/pause, close) and icons the data picks (a weather condition, a status)
+stay inline per CSS-GUIDELINES.md "SVG Icons".
 
 ## The Prop
 
@@ -92,6 +93,10 @@ its `subject` and `tags`. Fill slots in order:
 2. When none match, the `general` icons not used yet.
 3. Then the shapes below, then repeats in the same order.
 
+A shape says nothing about the item, so visitors read a row of circles as
+unfinished; it is the last resort once no subject or `general` icon is left.
+The shape in the example below only shows the fields.
+
 ```ts
 export const defaultProps = {
   icon: {
@@ -118,4 +123,4 @@ For a shape slot substitute `uri` and the path `d` (same `viewBox` and `contentB
 - [ ] A content icon is a `VectorArt` prop, not an inline `<svg>` or URL string.
 - [ ] A list icon is an item field, not picked by index from a constant.
 - [ ] Each icon is its own named part injecting `svgContent` unmodified, with prefixed `--icon-*` properties.
-- [ ] `defaultProps` carries all six fields from `default-vector-art.json` or the shapes.
+- [ ] `defaultProps` carries all six fields from `default-vector-art.json`; shapes only once its icons run out.

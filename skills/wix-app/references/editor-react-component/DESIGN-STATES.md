@@ -15,7 +15,7 @@ in the component's `.tsx` and `.module.css`.
 | Other interactive element whose editable focus appearance the user explicitly requests | `focus` |
 | `button`/`input`/`select`/`textarea`/`fieldset` when asked or its action can be unavailable | `disabled` |
 | `input`/`select`/`textarea` with a constraint or `setCustomValidity`; a `form`/`fieldset` with one | `invalid` |
-| Has a selectable/variant value in its data — `selected`/`active`/`current`/`checked`/`featured` | that custom state |
+| Has a selectable/variant value in its data, or one the design adds — `selected`/`active`/`current`/`checked`/`featured` | that custom state |
 | Whole component opens/collapses or reveals content (expandable panel, disclosure, dropdown, drawer, popup, tooltip) on click, hover or focus | root `isOpen` state, no part `open` state (§6) |
 | None of the above, incl. a non-interactive root or part | no states and no `:hover`/`:active`/`:focus` selectors (each adds an editor state); a decorative pointer effect toggles a module class from code |
 
@@ -81,7 +81,7 @@ Check text contrast on every background it meets, in every state
 .cta:focus-visible {
   outline: 2px solid currentColor;
 } /* keyboard indicator only; not an editor design state */
-.plan-row:global(.pricing-card-plan-row--selected) {
+.planRow:global(.pricing-card-plan-row--selected) {
   border-color: #24507a;
 }
 ```
