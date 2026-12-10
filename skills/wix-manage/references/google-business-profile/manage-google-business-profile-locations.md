@@ -1,6 +1,6 @@
 ---
 name: "Manage Google Business Profile Locations for a Wix Site"
-description: Import Google Business Profile locations into the authenticated Wix site, list and query them with or without live Google data, update Wix-side and Google-side details through the correct method for each, create a new Google listing, check whether a profile is actually live on Google, and remove a location from Wix or delete its Google listing. Checks the site's Google connection first and reports a missing one as a setup step, warns before destructive or Google-visible writes, and respects Google's shared rate budget.
+description: Import Google Business Profile locations into the authenticated Wix site, list and query them with or without live Google data, update Wix-side and Google-side details through the correct method for each, create a new Google listing, check whether a profile is actually live on Google, verify a listing with Google (list the methods, start one, enter the PIN), and remove a location from Wix or delete its Google listing. Checks the site's Google connection first and reports a missing one as a setup step, warns before destructive or Google-visible writes, and respects Google's shared rate budget.
 ---
 
 # Manage Google Business Profile Locations for a Wix Site
@@ -160,6 +160,42 @@ can be pending, the profile suspended, or ownership contested. Call
 **Get Voice of Merchant** for the location and act on what Google reports:
 wait, verify, comply, or resolve the conflict.
 
+To verify, call **Get Verification Options** for the location. For a business
+that serves customers only at their own addresses, an address saved first with
+**Update Location** (`"fieldMask": "serviceAreaPostalAddress"`) is
+optional and can widen the options: Update Location only stores it in Wix, and
+Get Verification Options sends it to Google. Put only the street in
+`addressLines` and the city, postal code and country in their own fields. If it
+fails, see `INVALID_VERIFICATION_ADDRESS` under Recovery rules.
+
+```http
+PATCH https://www.wixapis.com/gbp/v1/locations/{locationId}
+```
+
+```json
+{
+  "location": {
+    "id": "<locationId>",
+    "serviceAreaPostalAddress": {
+      "addressLines": ["<street and number>"],
+      "locality": "<city>",
+      "administrativeArea": "<state or region, where the country has one>",
+      "postalCode": "<postal code>",
+      "countryCode": "<two-letter country code, e.g. US>"
+    }
+  },
+  "fieldMask": "serviceAreaPostalAddress"
+}
+```
+
+Get Verification Options only lists the methods; it verifies nothing. Show
+them to the owner and let them pick one, then call **Start Verification** with
+that method. For a method that sends a PIN (postcard, phone call, SMS or
+email), call **Complete Verification** with the `pendingVerificationId` and the
+PIN once the owner has it. A video method is finished on Google's page at its
+action URL, not through the API. Verification succeeding does not make the
+profile live: call **Get Voice of Merchant** again to check.
+
 ## Recovery rules
 
 - **`FAILED_PRECONDITION` with `CONNECTION_NOT_FOUND`:** the site has no
@@ -168,6 +204,12 @@ wait, verify, comply, or resolve the conflict.
 - **`GOOGLE_API_CALL_FAILED`:** read the carried Google code and description.
   Some failures are permanent (profile suspended, field not editable) —
   retrying will not help; explain instead.
+- **`INVALID_VERIFICATION_ADDRESS` from Get Verification Options:** save (or
+  re-save) the service-area address once with **Update Location**
+  (`"fieldMask": "serviceAreaPostalAddress"`, street, city, postal code and
+  country in their own fields), then call **Get Verification Options** once
+  more. If it fails again, stop and send the owner to Google Business Profile
+  to finish verification.
 - **Per-row `googleError` on hydrating reads:** report it per location and
   continue with the rest of the page.
 - **Rate limited (`429`):** wait, then retry; interleaved writes share one
