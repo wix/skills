@@ -531,7 +531,6 @@ Authoritative recipe for hand-authoring valid Ricos rich-content JSON (the richC
 ## Sites
 
 - **Code from an outside service for the whole site** (a tracking pixel, analytics tag, chat widget or verification meta tag, on an uploaded or editor-built site) → use [Add Tracking Codes and Third-Party Scripts](references/marketing/add-tracking-codes-and-third-party-scripts.md), not the site's files.
-
 ### [Create Site from Template](references/sites/create-site-from-template.md)
 Creates new Wix sites from templates using account-level APIs. Covers template search, site creation, and publishing. Not for headless sites.
 
