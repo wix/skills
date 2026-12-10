@@ -53,10 +53,6 @@ optional state pseudo-class or global state modifier.
 Put state overrides before bare classes so the manifest keeps resting defaults.
 
 ```css
-.heading {
-  font-weight: 600;
-}
-
 .cta:global(.profile-card-cta--hover),
 .cta:hover {
   text-decoration: underline;
@@ -93,8 +89,6 @@ panels use normal flow; pinning/scrolling only in Preview/live. Bounded height:
 
 Set `--display` on the root; do not set root `display` directly. Inner
 elements use `display` normally.
-
-Choose the simplest root shape that fits the component:
 
 - column: `--display: flex; flex-direction: column`
 - row: `--display: flex; flex-direction: row`
@@ -137,16 +131,8 @@ Respond to the component container, not the browser viewport. Prefer intrinsic
 flex/grid sizing and tracks that can shrink below content size. Do not add
 viewport `@media` rules; Wix owns page breakpoints.
 
-Use logical inline-axis properties so layout flips automatically in RTL:
-
-```css
-.content {
-  padding-inline: 24px;
-  margin-inline-start: 8px;
-  border-inline-start: 1px solid currentColor;
-  inset-inline-end: 0;
-}
-```
+Use logical inline-axis properties so layout flips automatically in RTL
+(`DIRECTIONALITY.md`).
 
 Avoid `left`, `right`, `margin-left`, `padding-right`, and similar physical
 inline-axis properties. Physical block-axis properties are fine.
@@ -159,11 +145,9 @@ property for routine values that zero config already surfaces.
 
 A part's font and paint are literal too, also when porting the user's code:
 `font: 600 120px/.8 'Geist', sans-serif; color: rgb(21 21 20 / 5%)`, with one
-literal rule per theme or mode. The Design panel shows a `var(--…)` or
-`color-mix()` value as raw text and can't edit it. Keep one only for a value the
-code reads (a canvas color); theme tokens (`var(wst-…)`) are fine. Each text
-part sets its own `color` and font, even when they match the root, or its text
-panel shows them empty.
+literal rule per theme or mode. The owner can't edit a `var(--…)` value: keep one only for a value the code
+reads (a canvas color). Theme tokens (`var(wst-…)`) and `color-mix()` tints are fine, except in a part's border (`PARTS.md`). Each text
+part sets its own `color` and font, even when they match the root.
 
 Use one `px` (default), `%`, `vh` or `vw` spacing value; no CSS math.
 
@@ -185,14 +169,14 @@ JSX; keep the style rule in CSS and expose no visual prop for it.
 ```css
 @value wst-button-primary-font, wst-heading-6-font from "@wix/react-component-schema/theme-variables.module.css";
 
-/* Typography: keep the font token intact; font-size/family/weight/style
-   and line-height overrides make the theme font custom. Tracking and
-   decoration use their matching theme tokens, per BRANDED-COMPONENTS.md. */
+/* Typography: headings and body start from their role's font token; weight,
+   style or size may change on top. Other text may set its own font
+   (BRANDED-COMPONENTS.md). */
 .cta {
   font: var(wst-button-primary-font);
 }
 
-/* Choose a theme token whose size fits the card. */
+/* Start from the token for the text's role. */
 .title {
   font: var(wst-heading-6-font);
 }
@@ -208,9 +192,10 @@ The same applies to paint: a layout-only wrapper stays transparent or becomes
 a named part, so it can't mask the parent's `background`/`border`/`box-shadow`.
 
 An explicit size needs a complete font source on the part that owns the
-typography: `font-family` plus `font-size`, or a full shorthand such as
-`font: 600 32px/1.1 Georgia, serif`. For themed typography, use an unmodified
-`font` token whose size fits; the Font panel shows the token's own size.
+typography: a full shorthand such as `font: 600 32px/1.1 Georgia, serif`.
+Themed headings and body start from their role's `font` token; weight, style
+or size may change on top. Other text may use its own font
+(`BRANDED-COMPONENTS.md`).
 Same-class declarations may sit in separate rules. CSS-wide keywords
 (`inherit`, `unset`, …) are not a family: the manifest extractor turns
 `font-family: inherit` plus a size into an invalid shorthand.
@@ -251,13 +236,13 @@ is only for one that needs its own color; content icons follow
 - Pair native design states (`hover`, `focus`, `disabled`, `invalid`) with
   the matching editor-injected global modifier. Custom modifiers need a class
   toggle from component logic/data or a root prop trigger (`DESIGN-STATES.md` §5).
-- Animate only to show a change of state or a requested effect; list the
+- Use motion wherever it helps the design; list the
   exact transition properties, never `transition: all` or an implicit `all`
   shorthand.
 
 ```css
 .panel {
-  transition: height 0.2s ease;
+  transition: transform 0.2s ease, opacity 0.2s ease;
 }
 ```
 
@@ -272,11 +257,6 @@ is only for one that needs its own color; content icons follow
 - [ ] A sizing chain exists only on bounded growing axes.
 - [ ] Layout is container-driven and uses logical inline properties.
 - [ ] Static styling stays in CSS; custom properties exist only when needed.
-- [ ] Typography is set with the `font` shorthand only, on the part that should
-      own the typography control: no separate `font-family`, `font-size`,
-      `font-weight`, `font-style`, `font-stretch`, `font-variant` or `line-height`.
+- [ ] Typography is one `font` shorthand on the part that owns it; a themed
+      heading or body part may add weight, style or size on top.
 - [ ] Interactive elements expose pointer events and accessible design states.
-- [ ] New non-parts and pseudo-elements paint only `currentColor` from a text
-      part or button, or a `--*-color` declared only on the root or its one
-      using part in one color longhand (photo scrims and `forced-colors` rules
-      aside); ported user code keeps its paint.

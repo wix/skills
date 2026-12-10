@@ -8,8 +8,8 @@ the pool. Give every video slot a default; never leave one empty. Fill slots
 in order:
 
 1. Rows whose tags match the component's purpose.
-2. When those run out, or none match, the `general` rows not used yet: 1, 2,
-   3, then 9. A portrait (tall) slot uses row 11 first.
+2. When those run out, or none match, unused `general` rows that suit the
+   design. A portrait (tall) slot uses row 11 first.
 3. When those run out too, repeat the videos already used, in the same order.
 
 Build each `Video` from its row, where `<id>` is the row's `id`:

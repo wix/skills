@@ -131,7 +131,7 @@ looks, over the `VISUAL-QUALITY.md` defaults.
 
 Match the design, not the `VISUAL-QUALITY.md` defaults: layout, proportions and
 spacing; the closest `@fontsource/*` font of its kind (geometric or humanist
-sans, serif, mono; never Arial) with a generic fallback,
+sans, serif, mono) with a generic fallback,
 its weights, sizes, letter spacing and case; colors, borders, radii, shadows
 and controls. Its text becomes text props. Its photos are images the user wants in the component, even
 when the request calls the screenshot a reference: crop and upload each one.
@@ -139,8 +139,7 @@ Extra screenshots show its states or narrow layouts.
 
 ## Images to put inside the component
 
-Upload each image as it is and make it that slot's default. Don't restyle the
-component around it.
+Upload each image as it is and make it that slot's default.
 
 ## How to upload images
 

@@ -51,6 +51,10 @@ Apply this filter to every candidate:
   `border-bottom-color`; never a shorthand or `border-block-*`) so it gets a
   color picker (photo scrims and `forced-colors` rules aside); ported user code
   keeps its own. Item dividers are a border on the item part, not on wrappers.
+  A part's own border names its width, style and a literal or `wst-…` color
+  in one `border-*` shorthand, never `currentColor` or a separate
+  `border-*-color`, so the owner can recolor it; never a `color-mix()`
+  color, which the panel can't recolor yet.
   A non-part takes its font from its part too; a decoration with its own font
   or size, like a large quote mark, is a named `span` part.
 - A part gets text settings for text placed directly in it (a `button` for

@@ -3,22 +3,12 @@
 Use these rules for component direction, logical layout, nested content, and
 direction-dependent JavaScript.
 
-## Contents
-
-- [Root Contract](#root-contract)
-- [Logical CSS](#logical-css)
-- [Direction-Dependent Transforms](#direction-dependent-transforms)
-- [Direction-Dependent JavaScript](#direction-dependent-javascript)
-- [Nested `ReactNode` Content](#nested-reactnode-content)
-- [Checklist](#checklist)
-
 ## Root Contract
 
 Every component accepts `direction?: Direction`. Put `dir={direction}` and the
 fallback class on the elected root; do not add a wrapper for them. Apply the
 fallback class unconditionally so it works whenever `dir` is absent. Preserve
-the scaffolded `dir`, root class, and `.fallbackDirection:not([dir])` wiring;
-the generated component already demonstrates this contract.
+the scaffolded `dir`, root class, and `.fallbackDirection:not([dir])` wiring.
 
 Do not set fallback direction with a React condition or a custom direction CSS
 variable.
@@ -32,7 +22,7 @@ Use logical inline-axis properties instead of physical left/right properties:
   inset-inline-start: 0;
   padding-inline-start: 8px;
   margin-inline-end: 4px;
-  border-inline-end: 1px solid currentColor;
+  border-inline-end: 1px solid #d9d9d9;
 }
 ```
 
