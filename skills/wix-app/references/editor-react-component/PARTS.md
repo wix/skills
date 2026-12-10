@@ -40,9 +40,11 @@ Apply this filter to every candidate:
 - A hidden and shown version of the same element is one part, not two.
 - A grouping or layout-only wrapper is not a part. A wrapper that isn't
   visually transparent is no longer layout-only — promote it to a named part.
-- A decoration with its own visible styling (an accent line, bar, mark or
-  frame) may be a named part, so the owner can design or remove it; otherwise
-  it paints from its part, as below.
+- A decoration or control piece with its own visible styling (an accent
+  bar, a glow layer, an icon tile or ring, a slider grip, a frame, a large
+  mark) is a named part: parts keep their gradients, shadows and borders, and
+  the owner can design or remove it. Otherwise it paints from its part, as
+  below.
 - The manifest drops a non-part's own colors, borders and shadows, and every
   pseudo-element rule. In new CSS, a non-part or pseudo-element paints only
   `currentColor` from a text part or button, or a `--*-color` declared only on
@@ -133,7 +135,8 @@ For each candidate, ask:
 
 > Would the controls for this element be a strict subset of its parent's controls?
 
-If yes, remove the part, unless it carries a state class. Then check the root in reverse: if it has one child part
+If yes, remove the part, unless it carries a state class or its own paint (a
+decoration part). Then check the root in reverse: if it has one child part
 and no independent surface, remove the wrapper and promote the child.
 
 ## Checklist
@@ -146,4 +149,4 @@ and no independent surface, remove the wrapper and promote the child.
       part has its own name.
 - [ ] States and positional variants are not extra parts. A wrapper is a part
       only if it has its own surface or carries a state class; a decoration
-      with visible styling may be one.
+      with visible styling is one.

@@ -25,7 +25,7 @@ no skim or grep. Unopened references fail.
 | Scope | References |
 | --- | --- |
 | Creating (untouched scaffolds included) | [`BRANDED-COMPONENTS.md`](editor-react-component/BRANDED-COMPONENTS.md) when the request or host rules ask for the theme; then [`COMPONENT-CONTRACT.md`](editor-react-component/COMPONENT-CONTRACT.md), [`PROPS-VS-CSS.md`](editor-react-component/PROPS-VS-CSS.md), [`ACCESSIBILITY.md`](editor-react-component/ACCESSIBILITY.md), [`EDITOR-EXTENSION-CONFIGURATION.md`](editor-react-component/EDITOR-EXTENSION-CONFIGURATION.md) |
-| Writing or porting a view | [`REACT-GUIDELINES.md`](editor-react-component/REACT-GUIDELINES.md), [`PARTS.md`](editor-react-component/PARTS.md), [`CSS-GUIDELINES.md`](editor-react-component/CSS-GUIDELINES.md), [`VISUAL-QUALITY.md`](editor-react-component/VISUAL-QUALITY.md), [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md), [`OVERFLOW.md`](editor-react-component/OVERFLOW.md), [`FUNCTION-HANDLERS.md`](editor-react-component/FUNCTION-HANDLERS.md), [`DEFAULT-IMAGES.md`](editor-react-component/DEFAULT-IMAGES.md) |
+| Writing or porting a view | [`REACT-GUIDELINES.md`](editor-react-component/REACT-GUIDELINES.md), [`PARTS.md`](editor-react-component/PARTS.md), [`CSS-GUIDELINES.md`](editor-react-component/CSS-GUIDELINES.md), [`VISUAL-QUALITY.md`](editor-react-component/VISUAL-QUALITY.md), [`DESIGN-OPTIONS.md`](editor-react-component/DESIGN-OPTIONS.md), [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md), [`OVERFLOW.md`](editor-react-component/OVERFLOW.md), [`FUNCTION-HANDLERS.md`](editor-react-component/FUNCTION-HANDLERS.md), [`DEFAULT-IMAGES.md`](editor-react-component/DEFAULT-IMAGES.md) |
 | Editing React or JSX | [`REACT-GUIDELINES.md`](editor-react-component/REACT-GUIDELINES.md), [`ACCESSIBILITY.md`](editor-react-component/ACCESSIBILITY.md) |
 | Public contract, semantic root, or named parts | [`COMPONENT-CONTRACT.md`](editor-react-component/COMPONENT-CONTRACT.md), [`PARTS.md`](editor-react-component/PARTS.md), [`PROPS-VS-CSS.md`](editor-react-component/PROPS-VS-CSS.md) |
 | Public data props or elected root global class | [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md) |
@@ -38,8 +38,9 @@ no skim or grep. Unopened references fail.
 
 ## Workflow
 
-1. **Scaffold new components if missing.** An untouched scaffold skips only
-   this step. Run in the Wix app (`wix.config.json`).
+1. **Plan, then scaffold new components if missing.** Plan each new
+   component first (`DESIGN-OPTIONS.md`), several too; edits and ports skip
+   it. An untouched scaffold skips only the scaffold. Run in the Wix app (`wix.config.json`).
    Check this directory, then the workspace; never search the OS:
 
    ```bash
@@ -74,10 +75,10 @@ no skim or grep. Unopened references fail.
    }
    ```
 
-3. **Plan.** Identify props, root, parts and states. Read package types only
-   for undocumented APIs or type errors.
+3. **Shape the code.** Props, root, parts, states; package types only for gaps/type errors.
 
-4. **Implement.** Format edited source files with the app's formatter. Never edit or format `*.generated.ts`.
+4. **Implement.** Format edited files; never edit or format
+   `*.generated.ts`.
 
 5. **Check accessibility (mandatory).** After JSX, run from the app root
    (`<SKILL_ROOT>` holds `SKILL.md`):
@@ -106,7 +107,8 @@ no skim or grep. Unopened references fail.
    edit, rebuild and regenerate the manifest, then rerun affected checks.
    Inspect the manifest; never hand-repair it.
 
-   For creation/layout changes, run the overflow resize review.
+   For creation/layout changes, run the overflow resize review; after the
+   first build, the `DESIGN-OPTIONS.md` Review Pass.
 
 8. **Report.** Summarize files, checks, blockers and skipped checks.
    List references read; finish unread ones.
@@ -129,7 +131,7 @@ are leaves.
 | Animation, video, carousel, or other playable/looped/autoplaying content | [`ANIMATED-COMPONENTS.md`](editor-react-component/ANIMATED-COMPONENTS.md), [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md), [`DEFAULT-VIDEOS.md`](editor-react-component/DEFAULT-VIDEOS.md) |
 | Site/runtime/editor context hooks needed | [`SITE-CONTEXT-HOOKS.md`](editor-react-component/SITE-CONTEXT-HOOKS.md) (+ [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md) when design-mode behavior differs) |
 | Editing themed styling, or a requested own look | [`BRANDED-COMPONENTS.md`](editor-react-component/BRANDED-COMPONENTS.md) |
-| Content icon (subject or per-item), not a UI glyph | [`VECTOR-ART.md`](editor-react-component/VECTOR-ART.md) |
+| Owner-picked content icon | [`VECTOR-ART.md`](editor-react-component/VECTOR-ART.md) |
 
 ## Non-Negotiables
 

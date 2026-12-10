@@ -20,6 +20,7 @@ generated `editorElement` and props manifest supply those details.
 - [Preserve the Extension Shape](#preserve-the-extension-shape)
 - [Choose Initial Height](#choose-initial-height)
 - [Choose Resize Direction](#choose-resize-direction)
+- [Add Opacity or a Background Effect](#add-opacity-or-a-background-effect)
 - [Values](#values)
 - [Checklist](#checklist)
 
@@ -92,6 +93,39 @@ container overflow controls for a custom component's internal DOM.
 | `aspectRatio` | Distortion would break the component's identity |
 | `none` | A parent fully owns size; do not use for a top-level component |
 
+## Add Opacity or a Background Effect
+
+Generation gives no part an `opacity` or `backdrop-filter` control, and the
+Appearance section's Opacity ignores a CSS value. When the design fades a part
+or frosts what is behind it, declare that property on the part here, with the
+same value its CSS rule uses. The panel then shows Fill › Opacity, reading the
+value, or Effects › Apply background effect, offering only the functions you
+list. `filter` and `mask` get no control this way, so leave them out.
+
+```ts
+const { blur } = CSS_PROPERTIES.FILTER_FUNCTION;
+const addedControls: Record<string, CssProperties> = {
+  featuredGlow: { opacity: { defaultValue: '0.6' } },
+  glassPanel: { backdropFilter: { defaultValue: 'blur(12px)', backdropFilter: { filterFunctions: [blur] } } },
+};
+const withAdded = (parts: Record<string, ElementItem>): Record<string, ElementItem> => Object.fromEntries(Object.entries(parts).map(([key, part]) => {
+  const inline = part.inlineElement;
+  if (!inline) return [key, part];
+  const cssProperties = addedControls[key] ? { ...inline.cssProperties, ...addedControls[key] } : inline.cssProperties;
+  return [key, { ...part, inlineElement: { ...inline, cssProperties, elements: inline.elements && withAdded(inline.elements) } }];
+}));
+const withAddedControls = <E extends EditorElement>(element: E): E =>
+  element.elements ? { ...element, elements: withAdded(element.elements) } : element;
+```
+
+Key each entry by the part's `elementProps` key and check `*.generated.ts` has
+it at some depth under `elements` as an `inlineElement`; a `refElement` part
+takes its controls from the component it references. Wrap the declaration:
+`withAddedControls(withEditorElementDefaults(editorElement, defaultProps))`,
+importing `CSS_PROPERTIES` and the types `CssProperties`, `ElementItem` and
+`EditorElement` from `@wix/react-component-schema`. Another wrapper on the same
+declaration goes around this one.
+
 ## Values
 
 Every value the scaffold uses comes from `LAYOUT` in
@@ -114,6 +148,8 @@ do not reconstruct the extension from an example. For a new component, size
       overrides are spread in; no `deepmerge(...)` around the override.
 - [ ] An animated component's play/pause button has no width, height,
       blend-mode, margin, or justify controls.
+- [ ] A part whose CSS sets `opacity` or `backdrop-filter` declares it in
+      `addedControls` with the same value.
 - [ ] Client and editor resources still point to their generated entry files.
 - [ ] The extension and `component.tsx` consume the same `defaultProps` source.
 - [ ] Initial sizing and resize axes match component behavior.
