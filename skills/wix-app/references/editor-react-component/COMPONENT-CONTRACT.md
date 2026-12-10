@@ -107,7 +107,7 @@ Export named content props, not `children`, for leaf components — text
 (`label`, `title`), media (`image`, `icon`), links (`link`), collections
 (`items`, `options`). Internal sub-components may use `children`.
 
-Every visible text (eyebrow, subtitle, label) is a text prop with a default in
+Every visible text is a text prop with a default in
 its own named part. No JSX text literals (`aria-label`: ACCESSIBILITY.md).
 Computed text (a clock) gets one too.
 
@@ -144,7 +144,7 @@ steps). Skip for always-visible lists, multi-select, or multi-expand.
 - Declare `name` only when a part renders it; the hat shows `name`, else
   "Item N". A visible per-item trigger label (tabs, steps) is the `name` field.
   Slides, cards, carousels with no per-item label: no `name`. Never declare an
-  item field no part renders.
+  item field the component doesn't use.
 - **Import and use `ActiveItemIndex<'arrayPropName'>`** from
   `@wix/react-component-utils`. The type argument must match the array prop name
   exactly, and `defaultProps` must set the index to `0`.
@@ -155,22 +155,22 @@ steps). Skip for always-visible lists, multi-select, or multi-expand.
 - Keyboard navigation and the matching ARIA pattern.
 
 ```ts
-import type { A11y, Direction } from '@wix/editor-react-types';
 import type { ActiveItemIndex } from '@wix/react-component-utils';
 
-export type Step = { name: string; body: string };
+export type Step = { name?: string; body?: string };
 
 export type StepsProps = {
-  id: string;
-  className?: string;
-  direction?: Direction;
-  a11y?: A11y;
+  // id, className, direction, a11y: as in the shape above
   steps: Array<Step>;
   activeItem: ActiveItemIndex<'steps'>;
 };
 
 export const defaultProps = {
-  steps: [{ name: 'Step 1', body: 'First step' }],
+  steps: [
+    { name: 'Book', body: 'Pick a time slot.' },
+    { name: 'Pay', body: 'Pay online.' },
+    { name: 'Visit', body: 'Show your code.' },
+  ],
   activeItem: 0,
 } satisfies Omit<StepsProps, 'id' | 'className'>;
 ```

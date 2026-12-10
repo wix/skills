@@ -29,7 +29,7 @@ Type a date as `LocalDate` and a time of day as `LocalTime`, both from
 prop, each with a default, and join them as `${date}T${time}` in the component.
 Never type either as `text`, and never use `LocalDateTime`. Neither carries a
 timezone, so read the moment in the visitor's local time. Add a timezone prop
-only when the user asks for an event tied to a place.
+when the moment belongs to a place.
 
 ## Visibility Rules
 

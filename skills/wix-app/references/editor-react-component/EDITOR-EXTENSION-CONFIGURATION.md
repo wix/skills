@@ -86,7 +86,7 @@ container overflow controls for a custom component's internal DOM.
 
 | Value | Use when |
 | --- | --- |
-| `horizontalAndVertical` | Content meaningfully fills both axes; default for framed visuals and most layouts |
+| `horizontalAndVertical` | Content meaningfully fills both axes |
 | `horizontal` | Height is intrinsic or intentionally rigid |
 | `vertical` | Width is intrinsic or intentionally rigid |
 | `aspectRatio` | Distortion would break the component's identity |

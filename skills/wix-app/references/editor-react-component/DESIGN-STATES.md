@@ -17,7 +17,7 @@ in the component's `.tsx` and `.module.css`.
 | `input`/`select`/`textarea` with a constraint or `setCustomValidity`; a `form`/`fieldset` with one | `invalid` |
 | Has a selectable/variant value in its data — `selected`/`active`/`current`/`checked`/`featured` | that custom state |
 | Whole component opens/collapses or reveals content (expandable panel, disclosure, dropdown, drawer, popup, tooltip) on click, hover or focus | root `isOpen` state, no part `open` state (§6) |
-| None of the above, incl. a non-interactive root or part | no states, and no `:hover`/`:active`/`:focus` rules, even decorative; resting style only |
+| None of the above, incl. a non-interactive root or part | no states and no `:hover`/`:active`/`:focus` selectors (each adds an editor state); a decorative pointer effect toggles a module class from code |
 
 An explicit `role` overrides the tag's implicit semantics: `<input role="button">`
 is a non-input control, while `<div role="checkbox">` is an input field.
@@ -61,19 +61,17 @@ Pair the part's module class with its global state:
 Verify selection appears in the generated manifest. Native `:active` press
 feedback stays local; global `--active` needs a data-driven class toggle.
 
-Check text contrast against every background it appears on, including resting,
-hover, and selected states. Normal text needs at least 4.5:1; large text needs
-3:1. Pale gray small text on white or a tinted selected row commonly fails.
-The local static accessibility scan cannot measure rendered color contrast.
+Check text contrast on every background it meets, in every state
+(`VISUAL-QUALITY.md`); the static scan cannot measure it.
 
 ```css
 .cta:global(.pricing-card-cta--hover),
 .cta:hover {
-  background: #4f46e5;
+  background: #1c3d5a;
 }
 .cta {
-  background: #6366f1;
-  font: 14px 'Inter', sans-serif;
+  background: #24507a;
+  font: 14px Georgia, serif;
   color: #ffffff;
 } /* resting */
 .cta:global(.pricing-card-cta--disabled),
@@ -84,7 +82,7 @@ The local static accessibility scan cannot measure rendered color contrast.
   outline: 2px solid currentColor;
 } /* keyboard indicator only; not an editor design state */
 .plan-row:global(.pricing-card-plan-row--selected) {
-  border-color: #6366f1;
+  border-color: #24507a;
 }
 ```
 
@@ -165,10 +163,6 @@ Rules:
 }
 ```
 
-Prefer a native state (interactive markup) or a class trigger (per-item data
-such as `row.selected`) whenever one fits; both work at any depth. Reach for a
-prop trigger only for a root-level boolean switch.
-
 ## 6. Expose Open/Collapsed Toggles
 
 Expose the open state of a component that opens, collapses or reveals content
@@ -207,10 +201,7 @@ React.useEffect(() => setOpen(Boolean(isOpen)), [isOpen]);
 </div>
 ```
 
-```css
-.content { display: none; }
-.contentOpen { display: block; }
-```
+Any closed look works (display, height, grid rows, clip or opacity), so the reveal may animate.
 
 ## Checklist
 

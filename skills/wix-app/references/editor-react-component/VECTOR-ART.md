@@ -46,14 +46,15 @@ control with `a11y.ariaLabel` per `ACCESSIBILITY.md`.
 
 Declare the controls per CSS-GUIDELINES.md "SVG Icons", plus `--*-icon-rotation`
 via `rotate`, on the root when the icon repeats. Add no border, background, or
-padding. `--*-icon-color` matches the text color, as its literal or `wst-*-color`
-token, never `currentColor`.
+padding to the icon itself; a tile behind it is its own named part. `--*-icon-color` is a literal or `wst-*-color` token (text, accent or own
+color), never `currentColor`.
 
 ```css
+@value wst-paragraph-1-color from "@wix/react-component-schema/theme-variables.module.css";
 
 .icon {
   --feature-row-icon-size: 24px;
-  --feature-row-icon-color: #151514;
+  --feature-row-icon-color: var(wst-paragraph-1-color);
   --feature-row-icon-rotation: 0deg;
   display: block;
   inline-size: var(--feature-row-icon-size);

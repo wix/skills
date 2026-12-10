@@ -13,7 +13,7 @@ content and controls usable within its assigned size.
 - **Bounded-height component:** propagate the height constraint through growing
   wrappers (`min-height: 0` for flex/grid items). Fit the content or give the
   intended content region `overflow: auto`; keep essential controls reachable.
-  Choose scrolling only when it suits the requested interaction.
+  Choose scrolling when it suits the design.
 - **Carousel or other intentional overflow:** contain the oversized track in
   its own viewport and provide working navigation/scrolling to every item.
   Treat a requested count such as "show four items at a time" as the
@@ -94,30 +94,20 @@ tracks can exceed the container even when the grid itself is correctly sized.
   under the text or reduce insets before ordinary words fragment, and reflow
   instead of shrinking text below body size. Use truncation only when the
   product intends it and essential content remains available.
-- Let text push the content after it instead of painting over it. Text that
-  sits next to other text (a label and its value, a caption and its year, a
-  table cell and the note under the table) stays in normal flow, flex or grid
-  so a longer value wraps and moves its neighbours. Absolute positioning, a
-  fixed `height`, or a negative margin sized for the default copy makes the
-  second line of a longer value land on top of the next element. Put a label
-  and its value in a flex row with `flex-wrap: wrap` and `min-width: 0` on the
-  text, and let a fixed-height region scroll or grow rather than overlap.
 - Constrain images/media to the space available; preserve aspect ratio or use
   an intentional fitted media frame. Check fixed-size media plus adjacent text,
   padding, borders, and gaps together.
 - Let control rows and pagination adapt without losing buttons, focus rings,
   or usable target sizes. `min-width: 0` does not make fixed children or large
   padding fit by itself.
-- Keep transformed items inside their region. A transform never moves
-  siblings, so `scale()` above 1 or a positive `translateZ()` with
-  `perspective` paints over nearby content such as a counter or caption.
-  Leave room for the largest state, or keep the active item at its layout
-  size and shrink the others.
+- A transform never moves siblings, so a scaled or raised item paints over
+  its neighbors. Overlap is fine when intended; leave room for the largest
+  state wherever it would cover text or controls a visitor needs.
 
 Adapt to the component's width, including a narrow slot on a desktop viewport.
-Do not derive the layout from `window.innerWidth` or viewport breakpoints. If
-container queries are needed, establish the query container on an appropriate
-ancestor; a query cannot restyle its own container based on that container's
+Do not derive the layout from `window.innerWidth` or viewport breakpoints.
+If container queries are needed, establish the query container on an
+appropriate ancestor; a query cannot restyle its own container based on that container's
 size. Do not add size containment on an auto-height component that prevents
 content from establishing its height.
 
@@ -143,9 +133,6 @@ When a runnable browser preview is available, exercise the actual component:
    rounding), and inspect descendant bounds. For bounded height, also compare
    `scrollHeight` and `clientHeight`. An intentional scroll region/track may
    exceed its client size, but its content must remain reachable and contained.
-   With every text prop set to long prose, also check that no two text
-   elements' boxes intersect: overlapping text is a layout failure even when
-   nothing leaves the component.
    Check the component itself: a page ancestor may clip overflow while the
    document has no horizontal scrollbar. Conversely, shadows/overlays do not
    automatically mean the content layout is broken.

@@ -134,8 +134,6 @@ are leaves.
 ## Non-Negotiables
 
 - React 18 only; no React 19 runtime features.
-- Interactive titles keep title typography; action/navigation labels,
-  field labels and captions use control/body typography.
 - Include typed `id`, `className`, `direction`, and `a11y` support.
 - Elected root: `dir={direction}`, fallback-direction class, logical CSS for
   direction-sensitive layout.
@@ -157,7 +155,6 @@ are leaves.
 - No arrays inside array items; keep group fields flat (no object props).
 - Autoplay/loop: play/pause control, honor reduced motion, suppress autoplay in
   editor design mode.
-- Resizable layout: keep required content usable at 320px with no text
-  overlap, per `OVERFLOW.md`.
+- Resizable layout: keep required content usable at 320px, per `OVERFLOW.md`.
 - Preview: `withDefaults` outermost, one crucial data field, matching root
   class, per [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md).

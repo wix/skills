@@ -27,7 +27,7 @@ values the code reads.
 
 ## Size
 
-- Resize from a `ResizeObserver` on the root, never `window` `resize`: the
+- Resize from a `ResizeObserver` on the canvas's frame, never `window` `resize`: the
   editor changes the box without a window resize.
 - A hidden component (`display: none` at a breakpoint) measures 0. Skip the
   resize and keep the last good size; a three.js camera built from 0/0 bakes
@@ -35,7 +35,7 @@ values the code reads.
   size when the first measurement is 0.
 - Size the backing store from the rendered size times `devicePixelRatio`
   (capped at 2), inside the resize handler so moving to another display
-  re-applies it. The `<canvas>` element itself fills the root with CSS
+  re-applies it. The `<canvas>` element itself fills its frame (usually the root) with CSS
   (`display: block; width: 100%; height: 100%`); a canvas the library
   appends into a wrapper gets it through the wrapper (`.stage > canvas`), or
   it shows at its backing-store size and draws off-center.
@@ -198,11 +198,10 @@ breaks `npm install`.
 - [ ] Pause stops ongoing motion, video and sound; paused, the intro is done,
       eased values sit at their targets, and panel edits show at once;
       playing, the intro runs as in the source.
-- [ ] `ResizeObserver` on the root; a zero size keeps the last good one; the
-      `<canvas>` element itself is 100% of the root in CSS.
+- [ ] `ResizeObserver` on the canvas's frame; a zero size keeps the last good
+      one; the `<canvas>` element itself is 100% of its frame in CSS.
 - [ ] Every value the owner edits in the design panel is registered with
       `@property`, declared on the root, in the transition list, and read
       through the cached reader; fonts have their anchor.
 - [ ] Number ranges are in the extension's `cssCustomProperties`, added
       after the first validate.
-- [ ] Cleanup releases what the effect created.
