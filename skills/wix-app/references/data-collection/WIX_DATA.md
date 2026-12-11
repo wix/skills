@@ -225,6 +225,7 @@ const bulkResult = await items.bulkInsert("MyCollection", [
 
 - Apply all required filters to `WixDataQuery` before calling `.find()` to retrieve only the items you need. Loading all collection items into memory and filtering them afterwards is an anti-pattern.
 - Use `.fields()` on `WixDataQuery` before calling `.find()` to retrieve only the fields you need. This reduces response size when items contain large properties that your code does not use.
+- Use `.distinct('field')` on `WixDataQuery` to retrieve the unique values of a field across matching items.
 
 ## Collection Schema Rules
 
