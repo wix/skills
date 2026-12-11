@@ -8,7 +8,7 @@
 
 ## Best Practices
 
-- Avoid loading all content into memory and filtering it afterwards. Chain all necessary filter methods when building `WixDataQuery`, before calling `.find()`.
+- Apply all required filters to `WixDataQuery` before calling `.find()` to retrieve only the items you need. Loading all collection items into memory and filtering them afterwards is an anti-pattern.
 
 ## SDK Methods & Interfaces
 
