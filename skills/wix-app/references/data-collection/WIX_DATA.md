@@ -6,6 +6,10 @@
 
 `Cannot find module '@wix/data'` means it is not installed. Install it — never mock it.
 
+## Best Practices
+
+- Avoid loading all content into memory and filtering it afterwards. Chain all necessary filter methods when building `WixDataQuery`, before calling `.find()`.
+
 ## SDK Methods & Interfaces
 
 All of these come from `import { items } from '@wix/data'`.
