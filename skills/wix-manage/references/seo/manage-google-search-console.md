@@ -190,12 +190,23 @@ Bodies are empty unless shown.
 | Verify ownership | `POST /gsc/v1/verify-site` with `{ "method": "META" }` | Synchronous against Google, allow up to 60 s. Idempotent. Wix already places the meta tag. |
 | Add the property | `POST /gsc/v1/add-site` | Requires a verified site. |
 | Submit the sitemap | `POST /gsc/v1/submit-sitemap` | Wix hosts and generates the sitemap. Google processes it asynchronously. |
-| Request indexing | `POST /gsc/v1/request-site-indexing` | Success means Google accepted the request, not that the site is indexed. |
-| Request one page | `POST /gsc/v1/request-page-indexing` with `{ "url": "https://www.example.com/about" }` | Full URL of a page on this site. |
+| Request indexing | `POST /gsc/v1/request-site-indexing` | Home page only. Success means Google accepted the request, not that the site is indexed. |
 
 All succeed with `{}`. Re-read Get Site Readiness after each step and act on the
 current `blockingReason`. Verify Site on an already-verified site returns `{}` and
 re-stamps the `SITE_VERIFIED` event date: safe, but not a change to report.
+
+Request indexing covers the site's **home page only**, capped per site per day.
+Never request indexing for inner pages, blog posts or product pages: Google finds
+them from the sitemap, so submit the sitemap instead, and use Inspect pages (below)
+to see how Google sees one page. To index the home page, call Request indexing
+above (`POST /gsc/v1/request-site-indexing`, empty body); never call
+`POST /gsc/v1/request-page-indexing`. It accepts only the home page URL, which
+Request indexing already covers, and any other URL fails with `INVALID_ARGUMENT`
+(rule `HOME_PAGE_ONLY`). A site gets 5 indexing
+requests a day, site and page requests counted together. Over that,
+`RESOURCE_EXHAUSTED` (`INDEXING_REQUEST_LIMIT_REACHED`): tell the user to retry
+after the delay the error gives, or tomorrow.
 
 Two Google-side failures are retryable. `RESOURCE_EXHAUSTED` (`GOOGLE_QUOTA_EXCEEDED`):
 the quota is daily, tell the user to retry tomorrow. `UNAVAILABLE`
