@@ -65,7 +65,10 @@ call as the authoritative signal and re-run the connect flow when one appears.
 2. Present `connectUrl` to the site owner as a link to open in their own
    browser, where they sign in to Google and grant access. Never fetch or open
    the URL yourself — it is for a human, single-use, and expires after
-   15 minutes.
+   15 minutes. Show it exactly as returned, as a bare link.
+   Never retype, shorten, re-encode or rebuild it: changing even one
+   character breaks Google sign-in (for example, an altered client ID makes
+   Google answer `invalid_client` before the owner reaches the consent screen).
 3. Explain that completion is asynchronous: Google redirects the owner's
    browser back to Wix, which finishes the OAuth exchange and stores the
    credentials server-side.
