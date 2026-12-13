@@ -83,11 +83,14 @@ if they did. Never name an endpoint, a field or an enum value.
    Content-Type: application/json
 
    { "registeredDomain": { "id": "", "domain": "example.com",
-       "nameServers": [ "ns1.provider.example", "ns2.provider.example" ] } }
+       "nameServers": [ "ns1.provider.example", "ns2.provider.example" ] },
+     "fieldMask": { "paths": [ "name_servers" ] } }
    ```
 
-   Send `id` empty, as the Wix dashboard does in the same call: the domain in the address and in `domain` identifies it, and the
-   `id` the read returned is not needed.
+   The field mask with exactly the path `name_servers` (snake_case, never `nameServers`) is required: without it
+   the call returns success but changes nothing, and it will soon fail with a field-mask-required error instead.
+   Send `id` empty: the domain in the address and in `domain` identifies it, and the `id` the read returned is not
+   needed.
 
    The response repeats the domain with the values you sent, and the next read can still show the values from
    before the change (in upper case, such as `NS13.WIXDNS.NET`): compare them without regard to case. The
