@@ -74,7 +74,7 @@ When updating a rule, always reuse the `discounts.values` entries as returned fr
 }
 ```
 
-Filterable fields: `id`, `name`, `active`, `revision`, `created_date`, `updated_date`, `active_time_info.start`, `active_time_info.end`
+Filterable fields: `id`, `name`, `active`, `revision`, `createdDate`, `updatedDate`, `activeTimeInfo.start`, `activeTimeInfo.end`
 
 **Response**:
 ```json
