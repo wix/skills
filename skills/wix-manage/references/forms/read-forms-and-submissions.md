@@ -1,6 +1,6 @@
 ---
 name: "Read Forms and Submissions"
-description: "Reads a site's Wix forms and the submissions visitors sent to them — what forms do I have, find a form by name, show the latest submissions, who filled in my contact form, how many submissions did I get last week, submissions from one contact, unread submissions. Covers finding the form's namespace instead of guessing it, where that namespace goes on each read, the Form Schemas and Form Submissions endpoints (and the look-alike URLs that 404), forms hidden from a default listing, the closed list of submission fields you can filter and sort by, date ranges, cursor paging, totals per form, and reading answers by field. Read-only; changing a form is Update Form, building one is Create Form."
+description: "Reads a site's Wix forms and the submissions visitors sent to them — what forms do I have, find a form by name, show the latest submissions, who filled in my contact form, how many submissions did I get last week, submissions from one contact, unread submissions. Covers finding the form's namespace instead of guessing it, where that namespace goes on each read, the Form Schemas and Form Submissions endpoints (and the look-alike URLs that 404), forms hidden from a default listing, a named form that no listing returns or a dashboard form count higher than yours (forms from the Wix Forms (Old) app, which no call here reads or deletes), the closed list of submission fields you can filter and sort by, date ranges, cursor paging, totals per form, and reading answers by field. Read-only; changing a form is Update Form, building one is Create Form."
 ---
 # RECIPE: Read Wix Forms and Their Submissions
 
@@ -76,6 +76,7 @@ curl -X GET \
 - **`fieldsets=METADATA`** returns only the top-level properties (`id`, `name`, `enabled`, dates, `namespace`) and leaves out fields, steps and rules. Use it whenever you only need names and IDs. Omit it when you need the fields (to read submission answers, see STEP 5).
 - Response: `forms[]` and **`pagingMetadata`**. When `pagingMetadata.hasNext` is `true`, call again with `paging.cursor=<pagingMetadata.cursors.next>`.
 - To read specific forms, add `formIds=<id>` (repeat the parameter for each ID).
+- **Still not there after both calls, or the user reports more forms than both calls returned?** Make the `enabled=false` call first, always. Then the form may belong to the Wix Forms (Old) app, which these calls never return: follow [Forms from the Wix Forms (Old) app](#forms-from-the-wix-forms-old-app) before you answer.
 
 ### Find a form by name or date
 
@@ -250,6 +251,16 @@ To give the user a link to a form's submissions table, see [Forms Dashboard Navi
 
 ---
 
+## Forms from the Wix Forms (Old) app
+
+A site can also hold forms made with the legacy **Wix Forms (Old)** app (`appDefId` `14ce1214-b278-a7e4-1373-00cebd1bef7c`). They never appear under `wix.form_app.form`, no other namespace or endpoint returns them, and this recipe cannot read, count or delete them: do not probe other namespaces or URLs for them. Follow this section when the user names a form that is not among the site's `wix.form_app.form` forms, disabled ones included, or reports more forms than you found. When the listing is empty, first confirm the Wix Forms app is installed (top of this recipe).
+
+- If a listed form has a similar name, ask whether they meant that one. Otherwise say that no such form exists among the forms you can reach, that it may be a form from the Old app, and that you cannot read or delete that app's forms. Send the user to check: `https://manage.wix.com/dashboard/{metaSiteId}/wix-forms/old-forms`. Removing such a form is done in the site editor, on the page that holds it.
+- **Do not state how many forms the site has in total or how many slots are free.** Your count covers `wix.form_app.form` only; the Forms dashboard counter also includes the Old app's forms.
+- **Do not treat a CMS collection as the missing form.** The Old app stores each form's submissions in a CMS collection: its `displayName` is the form's name, its `ownerAppId` is the Old app's `appDefId`, and its id is `Forms/<key>` or a bare `<key>` (verified live on 2026-12-11, on a site with three Old-app forms). A collection that carries the form's name is that store, not the form. Deleting it erases the submissions, does not remove the form and does not free a form slot. Never offer it as a way to delete a form or to get under the form limit. If the user asks to delete such a collection anyway, tell them it holds that form's submissions and that deleting it removes neither the form nor a used slot. This recipe deletes nothing; the collection is managed in the CMS, at `https://manage.wix.com/dashboard/{metaSiteId}/wix-cms` ([CMS Dashboard Navigation](../cms/cms-dashboard-navigation.md)).
+
+---
+
 ## Troubleshooting
 
 | Error / symptom | Cause | Fix |
@@ -263,6 +274,7 @@ To give the user a link to a form's submissions table, see [Forms Dashboard Navi
 | `Filter contains unsupported operator` on Query Forms | Two operators in one field object | One condition per operator under `$and` |
 | `Field 'createdDate' is using non allowed operator '$ge'` | `$ge` / `$le` | Use `$gte` / `$lte` |
 | The user says a form is missing from the list | List Forms defaults to `enabled=true` | Call again with `enabled=false` |
+| The form is still missing with `enabled=false`, or the user reports more forms than the list shows ("4 of 4" while you see fewer) | The form may belong to the Wix Forms (Old) app, which `wix.form_app.form` never returns | Follow [Forms from the Wix Forms (Old) app](#forms-from-the-wix-forms-old-app) |
 | `"forms": []` | Wrong namespace, no forms there, or (on List Forms) every form is disabled | Check the namespace (STEP 1) and call again with `enabled=false` before reporting "no forms" |
 
 ---

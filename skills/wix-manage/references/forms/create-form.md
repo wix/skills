@@ -72,11 +72,12 @@ The response holds the plan's limits and the form count. A free site returned `r
 
 - `fieldsLimit` counts `INPUT` fields per form; display fields and the submit button do not count. A request with more input fields than the limit fails, so put the choice to the user before the create (§ Plan caps).
 - `totalFormCount` equal to `formsLimit.limit` means no free slot (STEP 0 · 3).
+- `totalFormCount` counts `wix.form_app.form` forms only: a site with one such form and three forms from the Old app (§ Silent breakers · 1) returned `totalFormCount: 1` (verified live on 2026-12-09). So when the user says how many forms they have used, or that they are at their form limit ("4 of 4"), return `totalFormCount` and `formsLimit.limit` from this call, and **do not tell them slots are free or that their count is wrong**: STEP 3 · 4 says what to report. When they name a form to remove, run the STEP 0 · 3 listing to check the name even when a slot is free; if it is not there, follow [Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app.
 - `features` was empty on a free site. Do not decide plan gating from it: the create's error is the gate for premium fields (§ Plan caps).
 
 > **⚠️ Do not read the caps from List Forms Providers Configs.** Its `restrictions` (`maxFields: 151` on a free site) are what the app declares for all sites, not this site's limits.
 
-**3 · Only if you need a free slot:** list what exists — `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA` (repeat with `&enabled=false`) — and `DELETE https://www.wixapis.com/form-schema-service/v4/forms/{formId}` **only** for forms that are obviously the install's own default sample (a "Get in touch" form with `first_name` / `email` / `message`). The site may hold the owner's **real** forms. If it isn't obviously sample data, **ask the user first** — never delete real content unprompted.
+**3 · Only if you need a free slot:** list what exists — `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA` (repeat with `&enabled=false`) — and `DELETE https://www.wixapis.com/form-schema-service/v4/forms/{formId}` **only** for forms that are obviously the install's own default sample (a "Get in touch" form with `first_name` / `email` / `message`). The site may hold the owner's **real** forms. If it isn't obviously sample data, **ask the user first** — never delete real content unprompted. **Never delete a CMS collection to free a slot:** it is not a form ([Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app).
 
 ---
 
@@ -321,6 +322,12 @@ A test submission proves value types and formats only (§ Field types). It is ac
 ```
 Edit it here:      https://manage.wix.com/dashboard/{metaSiteId}/wix-forms/form/{formId}
 See submissions:   https://manage.wix.com/dashboard/{metaSiteId}/wix-forms/form/{formId}/submissions
+```
+
+When the user said how many forms they have used, or that they are at their form limit, add the line below. Say that `totalFormCount` of `formsLimit.limit` (STEP 0 · 2) counts only forms like the one above, so forms made with the Wix Forms (Old) app are not in it:
+
+```
+Forms from the old Wix Forms app:   https://manage.wix.com/dashboard/{metaSiteId}/wix-forms/old-forms
 ```
 
 ---

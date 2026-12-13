@@ -28,7 +28,7 @@ Each call's method page and the response fields the next step reads are below. C
 | `PATCH https://www.wixapis.com/form-schema-service/v4/forms/{formId}` | [Update Form](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/update-form) | `form`, with the new `revision` |
 | `GET https://www.wixapis.com/form-schema-service/v4/forms/{formId}/summary` (read-back 2) | [Get Form Summary](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary) | `formSummary.fields` |
 
-**No `formId` yet** ("my contact form")? List the forms and pick it by `name`: `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA` returns only names and IDs. That call skips disabled forms; if the form isn't there, call again with `&enabled=false`.
+**No `formId` yet** ("my contact form")? List the forms and pick it by `name`: `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA` returns only names and IDs. That call skips disabled forms; if the form isn't there, call again with `&enabled=false`. If it is in neither listing, it may be a form from the Wix Forms (Old) app, which this recipe cannot update: follow [Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app.
 
 ```bash
 # 1 · read the form back: you need its current revision, and every field you intend to keep
