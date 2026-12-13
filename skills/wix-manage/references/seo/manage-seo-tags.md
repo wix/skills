@@ -17,6 +17,14 @@ Which do you mean: the homepage, another specific page, or a title convention
 for a page type (for example all product pages)?" See
 [Choose the level](#choose-the-level).
 
+**A Business Profile is not an SEO tag.** The description, name or hours on
+the business's Google profile in Search and Maps ("my store's profile on
+Google") are changed through
+[Manage Google Business Profile Locations](../google-business-profile/manage-google-business-profile-locations.md),
+not here. When "the text of my store on Google" could mean either, ask once:
+a page's search result (its SEO title and description) or the Business
+Profile. Once the user has named one, follow it and do not ask again.
+
 Use the public **SEO APIs** to read and write a Wix site's titles,
 descriptions, social tags, canonicals, structured data, and indexing
 directives. SEO requests need a site ID, which the API reads from the caller's

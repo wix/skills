@@ -128,14 +128,52 @@ reaches. Check before calling anything destructive:
 
 - **Update Location** is not the way to edit a Business Profile — it writes
   only Wix-stored fields. To change Google-owned data (title, address, hours,
-  categories), call **Update Google Location**, and confirm with the owner
-  first: the change is publicly visible on Google.
+  categories, the business description), call **Update Google Location**, and
+  confirm with the owner first: the change is publicly visible on Google.
 - To create a brand-new Google listing, call **Create Google Location** after
   explicit confirmation. Use the API's reference-data methods (address schema,
   category and region suggestions) rather than inventing values.
 - Google allows roughly 10 profile edits per minute per Business Profile, and
   the budget is shared across every write method. Pace the profile as a whole
   and treat a `429` as worth retrying after a delay, not as a rejection.
+
+### Change the business description
+
+The business description is the text about the business on its Google
+profile in Search and Maps ("the text of my store's profile on Google"). It
+is Google-owned data in `profile.description`, and this API changes it. It is
+not the site's SEO meta description, which only shows under a page's search
+result. Once the owner says they mean the profile, stay here: never ask
+again whether they mean the site's SEO, never send them to SEO settings, and
+never tell them Wix cannot change it.
+
+1. Call **Get Connection**. Not `VALID`: follow the unconnected-site fast
+   path, and tell the owner the description can be changed here once the
+   site is connected and the location imported.
+2. Find the location: **Query GBP Locations**. With several locations, ask
+   which one by title.
+3. Read the current text: `GET https://www.wixapis.com/gbp/v1/locations/google/{locationId}`.
+   It is in `location.googleLocation.profile.description` (absent when the
+   profile has none). A row with `googleError` has no Google data: report the
+   error and stop (see [Recovery rules](#recovery-rules)); never treat it as
+   an empty description.
+4. Use the owner's text, or write one when they ask you to (Google allows up
+   to 750 characters). Ask to confirm with the location's title and the old
+   and new text, and end your turn.
+5. After the yes:
+
+   ```
+   PATCH https://www.wixapis.com/gbp/v1/locations/{locationId}/google
+   { "location": { "profile": { "description": "<new text>" } }, "fieldMask": "profile" }
+   ```
+
+   The mask is the top-level `profile`; `profile.description` is rejected with
+   `INVALID_UPDATE_MASK`. An empty description clears it. Report the text from
+   the response's `location.profile.description`.
+
+   The two paths differ on purpose: **Get Google Location** is
+   `/locations/google/{locationId}` and **Update Google Location** is
+   `/locations/{locationId}/google`. Use each as written; don't swap them.
 
 ## Remove a location
 
