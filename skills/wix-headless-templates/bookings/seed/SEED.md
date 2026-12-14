@@ -123,14 +123,18 @@ parallel and never block the seed; a failed image leaves that service text-only.
   bookings each period covers; omit it for unlimited. `price: 0` makes a free plan: one period, one
   per buyer, never recurring (Wix refuses a free recurring plan; the seed stops on one). The seed
   installs Wix Pricing Plans, reuses a plan with the same name, and reports per plan which services
-  show it (`plans[].linked`: the service lists the plan and takes plan payments) and, in
-  `plans[].error`, a plan Wix refused or a covered service that wasn't created or doesn't show the plan. A service with `requireManualApproval` can't take a plan; the seed stops on
+  show it (`plans[].linked`: the service lists the plan and takes plan payments), which are linked
+  and don't show it yet (`plans[].pending`: Wix lists the plan on a service some seconds after the
+  link, sometimes after the seed's wait; nothing is missing and nothing is run again) and, in
+  `plans[].error`, a plan Wix refused or a covered service that wasn't created. A service with `requireManualApproval` can't take a plan; the seed stops on
   one. A visitor pays with a plan on Wix, not on this frontend, so keep a covered service payable
   online or in person too. A plan's price is in the site currency: set `currency` when the brief
   names one.
 
 **Seeding is additive — never delete or overwrite existing content**; ask first if a cleanup
-seems needed.
+seems needed. A service the site already has under the same name is reused as it is, not created
+again and not changed: the result names it in `preexisting[]` and marks it `existing`. Running the
+seed a second time with the same plan therefore creates nothing twice.
 
 ## Supplied content
 

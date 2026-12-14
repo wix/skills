@@ -153,7 +153,17 @@ async function run() {
     if (s.free || s.price == null) return { rateType: 'NO_FEE', options: { online: false, inPerson: true } };
     return { rateType: 'FIXED', fixed: { price: money(s.price), ...deposit }, options: { ...paid, deposit: !!s.deposit } };
   };
-  const services = plan.services.map((s) => ({
+  // A service the site already has under the same name is reused as it is: no second copy, and none
+  // of its sessions, price option, add-ons or image is written again. Only its plan link is.
+  const haveServices = {};
+  for (let offset = 0; ; offset += 100) {
+    const page = (await api('POST', '/bookings/v2/services/query', { query: { paging: { limit: 100, offset } } })).services || [];
+    for (const s of page) if (s.name && !haveServices[s.name]) haveServices[s.name] = s;
+    if (page.length < 100) break;
+  }
+  const reused = plan.services.filter((s) => haveServices[s.name]).map((s) => ({ plan: s, item: haveServices[s.name] }));
+  const wanted = plan.services.filter((s) => !haveServices[s.name]);
+  const services = wanted.map((s) => ({
     type: s.type, name: s.name, description: s.description, tagLine: s.tagLine,
     defaultCapacity: s.capacity || (s.type === 'APPOINTMENT' ? 1 : undefined),
     onlineBooking: { enabled: true, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
@@ -168,14 +178,14 @@ async function run() {
           staffMemberIds: staffIds(s) }
       : {})
   }));
-  const created = await api('POST', '/bookings/v2/bulk/services/create', { services, returnEntity: true });
+  const created = services.length ? await api('POST', '/bookings/v2/bulk/services/create', { services, returnEntity: true }) : { results: [] };
   // Each result is matched to its request by itemMetadata.originalIndex (the results' order isn't the
   // request's; an index of 0 can be left out once any result has one); a service without an id is not
   // created. A result with the id only is read back for its schedule and slug.
   const made = [];
   const indexed = (created.results || []).some((r) => r.itemMetadata.originalIndex != null);
   for (const [k, r] of (created.results || []).entries()) {
-    const s = plan.services[indexed ? r.itemMetadata.originalIndex || 0 : k];
+    const s = wanted[indexed ? r.itemMetadata.originalIndex || 0 : k];
     const id = (r.item && r.item.id) || r.itemMetadata.id;
     if (!r.itemMetadata.success || !id) {
       failed.push({ name: s.name, error: r.itemMetadata.error || 'no service id returned' });
@@ -281,9 +291,10 @@ async function run() {
     { query: { filter: { name: { $in: plans.map((p) => p.name) } }, cursorPaging: { limit: 100 } } })
     .then((r) => r.plans || [], (e) => { plansReadError = e; return []; }) : [];
   for (const p of plans) {
-    const covered = list(p.services).map((n) => made.find((m) => m.plan.name === n)).filter(Boolean);
-    const notCreated = list(p.services).filter((n) => !made.some((m) => m.plan.name === n));
-    const result = { name: p.name, id: null, services: covered.map((m) => m.plan.name), linked: [], error: null };
+    const onSite = [...made, ...reused];
+    const covered = list(p.services).map((n) => onSite.find((m) => m.plan.name === n)).filter(Boolean);
+    const notCreated = list(p.services).filter((n) => !onSite.some((m) => m.plan.name === n));
+    const result = { name: p.name, id: null, services: covered.map((m) => m.plan.name), linked: [], pending: [], error: null };
     planResults.push(result);
     try {
       if (plansReadError) throw new Error(`the plans couldn't be read: ${plansReadError.message}`);
@@ -332,10 +343,10 @@ async function run() {
           if ((pay.pricingPlanIds || []).includes(result.id) && pay.options && pay.options.pricingPlan === true) result.linked.push(m.plan.name);
         }
       }
-      const unconfirmed = result.services.filter((n) => !result.linked.includes(n));
-      const problems = [...(notCreated.length ? [`not created, so not linked: ${notCreated.join(', ')}`] : []),
-        ...(unconfirmed.length ? [`the service doesn't show the plan yet: ${unconfirmed.join(', ')}`] : [])];
-      if (problems.length) result.error = problems.join('; ');
+      // The link exists; Wix lists the plan on a service some seconds later, sometimes after this
+      // wait. That is `pending`, not an error: nothing is missing and nothing is run again for it.
+      result.pending = result.services.filter((n) => !result.linked.includes(n));
+      if (notCreated.length) result.error = `not created, so not linked: ${notCreated.join(', ')}`;
     } catch (e) {
       result.error = String(e.message).slice(0, 300);
     }
@@ -360,9 +371,11 @@ async function run() {
     }
   }
 
-  return { services: made.map((m) => ({ id: m.item.id, name: m.item.name || m.plan.name, slug: (m.item.mainSlug || {}).name, type: m.item.type || m.plan.type })),
+  return { services: [...made, ...reused].map((m) => ({ id: m.item.id, name: m.item.name || m.plan.name, slug: (m.item.mainSlug || {}).name, type: m.item.type || m.plan.type })),
     staff: staff.map((m) => m.name), categories: Object.keys(categoryId), locations: Object.keys(locationId),
     priceOptions, addOnGroups, sessions, images, plans: planResults, failed,
+    // Already on the site under that name: reused, not changed.
+    preexisting: reused.map((m) => m.plan.name),
     // Services left without their price option: they book at the default price.
     incomplete: failed.filter((f) => f.priceOption).map((f) => f.name) };
 }
@@ -389,7 +402,7 @@ course gets its sessions from `weekly`; a class also from `sessions`. The times 
 for unlimited), `period` (`WEEK`, `MONTH`, the default, or `YEAR`), `recurring` (the default for a
 paid plan: renews until cancelled; `false`: paid once, valid one period) and `description`. `price: 0`
 is a free plan: one period, one per buyer, never recurring. A plan with the same name is reused. The
-result's `plans[]` says per plan which services show the plan (`linked`) and, in `error`, what didn't link.
+result's `plans[]` says per plan which services show the plan (`linked`), which are linked and do not show it yet (`pending`: Wix lists the plan on a service some seconds later; nothing to run again), and, in `error`, what didn't link. A service the site already has under the same name is not created again: it is in `preexisting`, and the function can run twice.
 
 ## Step 5: what the pages import
 

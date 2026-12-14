@@ -77,7 +77,7 @@ test('plan mistakes are caught before any write', () => {
 
 // A stub Wix: answers each path the seed calls and records the requests in order.
 // `respond(path, body)` answers a path first when it returns { status, json }.
-function stubWix({ failPriceOption = false, servicePayment = () => ({ pricingPlanIds: ['plan-1'], options: { pricingPlan: true } }), respond = () => null } = {}) {
+function stubWix({ failPriceOption = false, servicePayment = () => ({ pricingPlanIds: ['plan-1'], options: { pricingPlan: true } }), respond = () => null, existing = [] } = {}) {
   const calls = [];
   let programReads = 0;
   const reply = (status, json) => ({ ok: status < 400, status, json: async () => json });
@@ -90,6 +90,7 @@ function stubWix({ failPriceOption = false, servicePayment = () => ({ pricingPla
     if (path === '/apps-installer-service/v1/app-instance/install') return reply(200, {});
     if (path === '/bookings/v1/staff-members/query') return reply(200, { staffMembers: [{ id: 'st-1', name: 'Owner', resourceId: 'res-1' }] });
     if (path === '/bookings/v2/categories/query') return reply(200, { categories: [{ id: 'cat-1', name: 'Detailing' }, { id: 'cat-2', name: 'Classes' }] });
+    if (path === '/bookings/v2/services/query') return reply(200, { services: existing });
     if (path === '/bookings/v2/bulk/services/create') {
       return reply(200, { results: body.services.map((s, i) => ({ item: { id: `svc-${i + 1}`, name: s.name, type: s.type, revision: '1', schedule: { id: `sch-${i + 1}` }, payment: { fixed: { price: { currency: 'USD' } } } }, itemMetadata: { success: true } })) });
     }
@@ -156,7 +157,7 @@ test('setupBookings: the customer-place service and the plan linked to the class
   const items = calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items;
   assert.deepEqual(items.map((i) => [i.itemSetId, i.externalId, i.displayName]), [['set-1', 'svc-2', 'Morning Yoga']]);
 
-  assert.deepEqual(result.plans, [{ name: 'Yoga Monthly', id: 'plan-1', services: ['Morning Yoga'], linked: ['Morning Yoga'], error: null }]);
+  assert.deepEqual(result.plans, [{ name: 'Yoga Monthly', id: 'plan-1', services: ['Morning Yoga'], linked: ['Morning Yoga'], pending: [], error: null }]);
 });
 
 test('setupBookings rejects a bad plan before it calls Wix', async (t) => {
@@ -198,7 +199,8 @@ test('setupBookings: a plan names the services that did not link — one not cre
   const [plan] = result.plans;
   assert.deepEqual([plan.services, plan.linked], [['Morning Yoga', 'Evening Yoga'], ['Morning Yoga']]);
   assert.match(plan.error, /not created, so not linked: Pilates/);
-  assert.match(plan.error, /doesn't show the plan yet: Evening Yoga/);
+  assert.deepEqual(plan.pending, ['Evening Yoga']);
+  assert.doesNotMatch(plan.error, /Evening Yoga/);
   assert.deepEqual(calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items.map((i) => [i.externalId, i.displayName]), [['svc-1', 'Morning Yoga'], ['svc-2', 'Evening Yoga']]);
 });
 
@@ -282,7 +284,7 @@ test('setupBookings: a failed price option keeps the add-ons, names the service 
 
 // The step 4 script of api-run.md, run with the given plan against a stub wix.request.
 // `respond(path, body)` answers a path first when it returns a value (or throws).
-async function runApiScript(plan, { failPriceOption = false, servicePayment = () => ({ pricingPlanIds: ['plan-1'], options: { pricingPlan: true } }), respond = () => null } = {}) {
+async function runApiScript(plan, { failPriceOption = false, servicePayment = () => ({ pricingPlanIds: ['plan-1'], options: { pricingPlan: true } }), respond = () => null, existing = [] } = {}) {
   const md = readFileSync(new URL('../api-run.md', import.meta.url), 'utf8');
   const code = md.match(/```javascript\n([\s\S]*?)\n```/)[1];
   const start = code.indexOf('  const plan = {');
@@ -300,6 +302,7 @@ async function runApiScript(plan, { failPriceOption = false, servicePayment = ()
         if (path === '/bookings/v1/staff-members/query') return { staffMembers: [{ name: 'Owner', resourceId: 'res-1' }] };
         if (path === '/bookings/v2/categories/query') return { categories: [] };
         if (path === '/bookings/v2/categories') return { category: { id: `cat-${body.category.name}` } };
+        if (path === '/bookings/v2/services/query') return { services: existing };
         if (path === '/bookings/v2/bulk/services/create') {
           return { results: body.services.map((s, i) => ({ item: { id: `svc-${i + 1}`, name: s.name, type: s.type, revision: '1', mainSlug: { name: `s${i + 1}` }, schedule: { id: `sch-${i + 1}` } }, itemMetadata: { success: true } })) };
         }
@@ -395,7 +398,7 @@ test('api-run.md: the customer-place service and the plan linked to the class, l
   assert.deepEqual([pool.programDefinitionIds, pool.details.benefits[0].price, pool.details.creditConfiguration.amount], [['prog-1'], '1', '8']);
   const items = calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items;
   assert.deepEqual(items.map((i) => [i.itemSetId, i.externalId, i.displayName]), [['set-1', 'svc-2', 'Morning Yoga']]);
-  assert.deepEqual(result.plans, [{ name: 'Yoga Monthly', id: 'plan-1', services: ['Morning Yoga'], linked: ['Morning Yoga'], error: null }]);
+  assert.deepEqual(result.plans, [{ name: 'Yoga Monthly', id: 'plan-1', services: ['Morning Yoga'], linked: ['Morning Yoga'], pending: [], error: null }]);
 });
 
 test('api-run.md: a free plan is one period with no credit price; a link the service only half shows is named', async () => {
@@ -411,7 +414,8 @@ test('api-run.md: a free plan is one period with no credit price; a link the ser
   const benefit = calls.find((c) => c.path === '/benefit-programs/v1/pool-definitions').body.poolDefinition.details.benefits[0];
   assert.equal('price' in benefit, false);
   assert.deepEqual(result.plans[0].linked, ['Morning Yoga']);
-  assert.match(result.plans[0].error, /doesn't show the plan yet: Evening Yoga/);
+  assert.deepEqual(result.plans[0].pending, ['Evening Yoga']);
+  assert.equal(result.plans[0].error, null);
 });
 
 test('api-run.md: plan mistakes stop the run before any call', async () => {
@@ -517,4 +521,44 @@ test('api-run.md: only a 404 status waits for the program definition; a 403 that
   } });
   assert.equal(reads, 2);
   assert.equal(result.plans[0].error, null);
+});
+
+test('setupBookings: a service the site already has is reused, not created again; its plan is still linked', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const yoga = { type: 'CLASS', description: '…', price: 20, capacity: 12, category: 'Classes', weekly: { days: ['MONDAY'], time: '09:00', duration: 60, start: '2027-01-04', end: '2027-03-29' },
+    addOns: [{ group: 'Extras', items: [{ name: 'Mat', price: 5 }] }] };
+  const calls = stubWix({ existing: [{ id: 'old-1', name: 'Morning Yoga', type: 'CLASS', revision: '4', mainSlug: { name: 'morning-yoga' }, schedule: { id: 'old-sch' } }] });
+  const result = await setupBookings({ token: 'test', siteId: 'site-1' }, {
+    services: [{ ...yoga, name: 'Morning Yoga' }, { ...yoga, name: 'Evening Yoga' }],
+    plans: [{ name: 'Yoga Monthly', price: 120, services: ['Morning Yoga', 'Evening Yoga'] }],
+  }, { planPoll: { tries: 6, delayMs: 0 } });
+  // Only the new service is created, and only it gets sessions and add-ons.
+  assert.deepEqual(calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services.map((s) => s.name), ['Evening Yoga']);
+  assert.deepEqual(result.services.map((s) => [s.id, !!s.existing]), [['old-1', true], ['svc-1', false]]);
+  assert.deepEqual(result.preexisting, ['Morning Yoga']);
+  assert.deepEqual(calls.filter((c) => c.path === '/calendar/v3/bulk/events/create').flatMap((c) => c.body.events.map((e) => e.event.scheduleId)), ['sch-1']);
+  assert.equal(calls.filter((c) => c.path === '/bookings/v2/services/add-on-groups/create').length, 1);
+  // Both are items of the plan: a second run links what the first could not.
+  assert.deepEqual(calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items.map((i) => i.externalId), ['old-1', 'svc-1']);
+});
+
+test('setupBookings: a second run with the same plan creates no service', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix({ existing: [{ id: 'old-1', name: 'Full Detail', type: 'APPOINTMENT', mainSlug: { name: 'full-detail' } }] });
+  const result = await setupBookings({ token: 'test', siteId: 'site-1' }, { services: [{ type: 'APPOINTMENT', name: 'Full Detail', description: '…', price: 150, duration: 120, category: 'Detailing' }] });
+  // No create call at all: Wix answers 400 to an empty list.
+  assert.equal(calls.some((c) => c.path === '/bookings/v2/bulk/services/create'), false);
+  assert.deepEqual([result.services[0].id, result.preexisting], ['old-1', ['Full Detail']]);
+});
+
+test('api-run.md: a service the site already has is reused, and the function can run twice', async () => {
+  const { result, calls } = await runApiScript({
+    services: [{ type: 'CLASS', name: 'Morning Yoga', price: 20, capacity: 12 }, { type: 'CLASS', name: 'Evening Yoga', price: 20, capacity: 12 }],
+    plans: [{ name: 'Yoga Monthly', price: 120, services: ['Morning Yoga', 'Evening Yoga'] }],
+  }, { existing: [{ id: 'old-1', name: 'Morning Yoga', type: 'CLASS', mainSlug: { name: 'morning-yoga' }, schedule: { id: 'old-sch' } }] });
+  assert.deepEqual(calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services.map((s) => s.name), ['Evening Yoga']);
+  assert.deepEqual(result.preexisting, ['Morning Yoga']);
+  assert.deepEqual(calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items.map((i) => i.externalId).sort(), ['old-1', 'svc-1']);
 });
