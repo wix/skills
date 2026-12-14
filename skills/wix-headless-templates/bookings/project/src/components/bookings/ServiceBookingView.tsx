@@ -1,14 +1,17 @@
 // REFERENCE booking surface: time-zone label, staff filter (with photos), the slot picker ONE DAY AT
 // A TIME (a strip of the days that have availability with the week pagers at its ends, then that
 // day's times bucketed into morning / afternoon / evening) with next availability, a course's dates
-// and seats, a class's upcoming sessions, participants, deposit choice, add-ons, the schema-driven
-// form, and the CTA labelled from ctaState — on the @theme tokens. A week of a busy calendar is well
+// and seats, a class's upcoming sessions, participants, the price option's choices, the online or
+// in-person payment choice, deposit choice, add-ons, the schema-driven form (a phone field with its
+// country-code picker), and the CTA labelled
+// from ctaState and the flow's price — on the @theme tokens. A week of a busy calendar is well
 // over a hundred slots; listing every day at once buries the form and reads as a wall of numbers.
 // Correct and complete; per the skill's model you design and build your own on useBookingFlow.
 // Mount client:only — availability is timezone/session-specific.
 import { useEffect, useState } from "react";
 import { useBookingFlow } from "../../hooks/bookings/useBookingFlow";
-import type { CtaState, ServiceDetail, Slot } from "../../wix/bookings/types";
+import { phoneCountryLabel, phoneCountryOptions } from "../../wix/bookings/phone-core";
+import type { CtaState, PaymentChoice, ServiceDetail, Slot } from "../../wix/bookings/types";
 
 const chip = (selected: boolean, disabled = false) =>
   `rounded-control border px-4 py-1.5 text-sm transition-colors ${
@@ -25,6 +28,8 @@ const pager = "w-[68px] shrink-0 rounded-md border border-border px-1 py-2 text-
 
 const input = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-shadow focus:ring-2 focus:ring-primary";
 const heading = "mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+// The phone field: the country's flag and code, then the number, inside one input-styled box.
+const phoneBox = "flex w-full items-stretch rounded-md border border-border bg-background text-sm text-foreground transition-shadow focus-within:ring-2 focus-within:ring-primary";
 
 // startLocal is "YYYY-MM-DDThh:mm:ss" (no zone): chars 11–13 are the local hour, no Date parsing needed.
 const hourOf = (s: Slot): number => Number(s.startLocal.slice(11, 13));
@@ -50,14 +55,17 @@ const dateLabel = (iso: string | null): string => {
   }
 };
 
-/** The CTA label follows ctaState, then the money: the deposit when one is being paid, else the price. */
-function ctaLabel(service: ServiceDetail, ctaState: CtaState, payDeposit: boolean): string {
+/**
+ * The CTA label follows ctaState, then the money: the deposit when one is being paid online, else
+ * the flow's price (the chosen price choice's, or the service's) with "/ month" for a monthly course.
+ */
+function ctaLabel(service: ServiceDetail, ctaState: CtaState, payDeposit: boolean, paymentOption: PaymentChoice, price: string, priceFrom: boolean): string {
   if (ctaState === "viewCourse") return "Not available";
   const verb = ctaState === "requestToBook" ? "Request to book" : "Book";
   if (service.free) return `${verb} — free`;
-  if (service.deposit && payDeposit && service.deposit.amount) return `${verb} · deposit ${service.deposit.amount}`;
-  if (!service.price) return verb;
-  return `${verb} · ${service.priceFrom ? "from " : ""}${service.price}`;
+  if (service.deposit && payDeposit && paymentOption === "ONLINE" && service.deposit.amount) return `${verb} · deposit ${service.deposit.amount}`;
+  if (!price) return verb;
+  return `${verb} · ${priceFrom ? "from " : ""}${price}${service.pricePer ? ` / ${service.pricePer}` : ""}`;
 }
 
 export default function ServiceBookingView({ service }: { service: ServiceDetail }) {
@@ -86,6 +94,13 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     setParticipants,
     payDeposit,
     setPayDeposit,
+    priceOption,
+    priceChoiceId,
+    setPriceChoice,
+    price,
+    priceFrom,
+    paymentOption,
+    setPaymentOption,
     addOnGroups,
     addOns,
     addOnsTotal,
@@ -97,6 +112,9 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     setValue,
     addresses,
     setAddressPart,
+    phoneCountries,
+    setPhoneCountry,
+    fieldErrors,
     ctaState,
     canBook,
     book,
@@ -135,26 +153,58 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     );
   }
 
+  const courseInfo = isCourse && (
+    <div className="mb-5 rounded-lg border border-border p-4 text-sm">
+      <p className={heading}>Course</p>
+      {service.course?.startDate && (
+        <p>
+          {dateLabel(service.course.startDate)}
+          {service.course.endDate ? ` – ${dateLabel(service.course.endDate)}` : ""}
+        </p>
+      )}
+      {offeredDays.length > 0 && <p className="mt-1 text-muted-foreground">{offeredDays.map((d) => d.slice(0, 3)).join(", ")}</p>}
+      {course && course.spotsLeft != null && (
+        <p className="mt-1 text-muted-foreground">{course.full ? "Full" : `${course.spotsLeft} spot${course.spotsLeft === 1 ? "" : "s"} left`}</p>
+      )}
+      {courseEnded && <p className="mt-1 text-muted-foreground">This course has ended.</p>}
+    </div>
+  );
+
+  // Sold only through a pricing plan: the information and that sentence, no picker, form or CTA.
+  if (service.planOnly) {
+    return (
+      <div>
+        {courseInfo}
+        <p className="mb-5 text-sm text-muted-foreground">This service is booked with a membership plan.</p>
+      </div>
+    );
+  }
+
   return (
     <div>
-      {isCourse && (
-        <div className="mb-5 rounded-lg border border-border p-4 text-sm">
-          <p className={heading}>Course</p>
-          {service.course?.startDate && (
-            <p>
-              {dateLabel(service.course.startDate)}
-              {service.course.endDate ? ` – ${dateLabel(service.course.endDate)}` : ""}
-            </p>
-          )}
-          {offeredDays.length > 0 && <p className="mt-1 text-muted-foreground">{offeredDays.map((d) => d.slice(0, 3)).join(", ")}</p>}
-          {course && course.spotsLeft != null && (
-            <p className="mt-1 text-muted-foreground">{course.full ? "Full" : `${course.spotsLeft} spot${course.spotsLeft === 1 ? "" : "s"} left`}</p>
-          )}
-          {courseEnded && <p className="mt-1 text-muted-foreground">This course has ended.</p>}
+      {courseInfo}
+
+      {service.subscription && service.price && (
+        <p className="mb-5 text-sm text-muted-foreground">
+          {service.price} / month{service.subscription.payments ? `, ${service.subscription.payments} monthly payments` : ""}
+        </p>
+      )}
+
+      {priceOption && (
+        <div className="mb-5">
+          <p className={heading}>{priceOption.name || (priceOption.type === "STAFF_MEMBER" ? "Staff" : "Duration")}</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label={priceOption.name || "Options"}>
+            {priceOption.choices.map((c) => (
+              <button key={c.id} type="button" role="radio" aria-checked={priceChoiceId === c.id} className={chip(priceChoiceId === c.id)} onClick={() => setPriceChoice(c.id)}>
+                {c.label}
+                {c.price ? ` · ${c.price}` : ""}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
-      {service.staff.length > 1 && !isCourse && (
+      {service.staff.length > 1 && !isCourse && priceOption?.type !== "STAFF_MEMBER" && (
         <div className="mb-5">
           <p className={heading}>Staff</p>
           <div className="flex flex-wrap gap-2">
@@ -316,11 +366,11 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
               </div>
             </div>
           ))}
-          {addOnsTotal && <p className="text-sm text-muted-foreground">Add-ons: {addOnsTotal} (added at the venue)</p>}
+          {addOnsTotal && <p className="text-sm text-muted-foreground">Add-ons: {addOnsTotal}</p>}
         </div>
       )}
 
-      {service.deposit?.fullUpfrontAllowed && (
+      {service.deposit?.fullUpfrontAllowed && paymentOption === "ONLINE" && (
         <div className="mt-6">
           <p className={heading}>Payment</p>
           <div className="flex flex-wrap gap-2">
@@ -328,7 +378,21 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
               Pay deposit{service.deposit.amount ? ` · ${service.deposit.amount}` : ""}
             </button>
             <button type="button" className={chip(!payDeposit)} onClick={() => setPayDeposit(false)}>
-              Pay in full{service.price ? ` · ${service.price}` : ""}
+              Pay in full{price ? ` · ${price}` : ""}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {service.paymentOptions.length > 1 && (
+        <div className="mt-6">
+          <p className={heading}>Payment</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Payment">
+            <button type="button" role="radio" aria-checked={paymentOption === "ONLINE"} className={chip(paymentOption === "ONLINE")} onClick={() => setPaymentOption("ONLINE")}>
+              Pay online
+            </button>
+            <button type="button" role="radio" aria-checked={paymentOption === "OFFLINE"} className={chip(paymentOption === "OFFLINE")} onClick={() => setPaymentOption("OFFLINE")}>
+              Pay in person
             </button>
           </div>
         </div>
@@ -361,6 +425,40 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
                 </label>
               ))}
             </fieldset>
+          ) : f.type === "PHONE" && !f.options?.length ? (
+            // The visible flag and code sit under a transparent native <select>: a click opens the
+            // browser's own list (type a name to jump), and a phone gets the OS picker.
+            <div key={f.target}>
+              <label htmlFor={`phone-${f.target}`} className={`block ${heading}`}>{f.label}{f.required ? " *" : ""}</label>
+              <div className={phoneBox}>
+                <span className="relative flex shrink-0 items-center gap-1 border-r border-border pl-3 pr-2">
+                  <span aria-hidden="true">{phoneCountryLabel(phoneCountries[f.target])}</span>
+                  <span aria-hidden="true" className="text-xs text-muted-foreground">▾</span>
+                  <select
+                    aria-label="Country code"
+                    value={phoneCountries[f.target] ?? ""}
+                    onChange={(e) => setPhoneCountry(f.target, e.target.value)}
+                    className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                  >
+                    {phoneCountryOptions(f.allowedCountries).map((c) => (
+                      <option key={c.iso2} value={c.iso2}>{c.label}</option>
+                    ))}
+                  </select>
+                </span>
+                <input
+                  id={`phone-${f.target}`}
+                  type="tel"
+                  autoComplete="tel-national"
+                  value={values[f.target] ?? ""}
+                  required={f.required}
+                  aria-invalid={fieldErrors[f.target] ? true : undefined}
+                  aria-describedby={fieldErrors[f.target] ? `phone-${f.target}-error` : undefined}
+                  onChange={(e) => setValue(f.target, e.target.value)}
+                  className="min-w-0 flex-1 rounded-r-md bg-transparent px-3 py-2 outline-none"
+                />
+              </div>
+              {fieldErrors[f.target] && <p id={`phone-${f.target}-error`} className="mt-1 text-xs text-destructive">{fieldErrors[f.target]}</p>}
+            </div>
           ) : (
           <label key={f.target} className="block">
             <span className={heading}>{f.label}{f.required ? " *" : ""}</span>
@@ -373,7 +471,7 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
               </select>
             ) : (
               <input
-                type={f.type === "EMAIL" ? "email" : f.type === "PHONE" ? "tel" : f.type === "NUMBER" ? "number" : f.type === "URL" ? "url" : "text"}
+                type={f.type === "EMAIL" ? "email" : f.type === "NUMBER" ? "number" : f.type === "URL" ? "url" : "text"}
                 value={values[f.target] ?? ""}
                 required={f.required}
                 onChange={(e) => setValue(f.target, e.target.value)}
@@ -385,15 +483,16 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
         )}
       </div>
 
-      {error && <p className="mt-3 text-sm text-destructive">{error}</p>}
       <button
         type="button"
         disabled={!canBook || booking}
         onClick={() => book().catch(() => {})}
         className="mt-5 rounded-control bg-primary px-8 py-3 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
       >
-        {booking ? "Booking…" : ctaLabel(service, ctaState, payDeposit)}
+        {booking ? "Booking…" : ctaLabel(service, ctaState, payDeposit, paymentOption, price, priceFrom)}
       </button>
+      {/* The store's visitor message (a failed book() is already mapped from the server's code); never the raw error. */}
+      {error && <p role="alert" className="mt-3 text-sm text-destructive">{error}</p>}
     </div>
   );
 }

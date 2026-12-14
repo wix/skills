@@ -20,13 +20,14 @@ const PlainLink = ({ href, className, children }: LinkLikeProps) => (
 const TYPE_LABEL: Record<ServiceSummary["type"], string> = { APPOINTMENT: "Appointment", CLASS: "Class", COURSE: "Course" };
 const DAY_SHORT: Record<Weekday, string> = { MONDAY: "Mon", TUESDAY: "Tue", WEDNESDAY: "Wed", THURSDAY: "Thu", FRIDAY: "Fri", SATURDAY: "Sat", SUNDAY: "Sun" };
 
-/** The price line a tile shows: "From €30", a struck-through base price beside a discount, or the plain price. */
+/** The price line a tile shows: "From €30", "€120 / month" for a monthly course, a struck-through base price beside a discount, or the plain price. */
 export function PriceLine({ service }: { service: ServiceSummary }) {
   if (!service.price) return null;
   return (
     <span className="text-foreground">
       {service.priceFrom ? "From " : ""}
       {service.price}
+      {service.pricePer ? ` / ${service.pricePer}` : ""}
       {service.basePrice && <s className="ml-1 text-muted-foreground">{service.basePrice}</s>}
       {service.discountName && <span className="ml-1 text-xs text-muted-foreground">{service.discountName}</span>}
       {service.calculatedAtCheckout && <span className="ml-1 text-xs text-muted-foreground">(discount at checkout)</span>}

@@ -360,8 +360,9 @@ if (stack === "static") {
       if (f === "types.ts") cpSync(join(appWix, f), join(JS, `${vertical}-types.ts`), COPY);
       // A store file whose browser bundle couldn't be had (install/vendor.mjs): its pages say so.
       else if (leftOut.has(f)) continue;
-      // *.generated.ts: data a core file imports (the forms' per-country address templates).
-      else if (f.endsWith("-core.ts") || f.endsWith("-store.ts") || f.endsWith(".generated.ts")) cpSync(join(appWix, f), join(JS, f), COPY);
+      // *.generated.ts: data a core file imports (the forms' per-country address templates); so is
+      // phone-countries.ts, the list phone-core.ts (Bookings' phone field) imports.
+      else if (f.endsWith("-core.ts") || f.endsWith("-store.ts") || f.endsWith(".generated.ts") || f === "phone-countries.ts") cpSync(join(appWix, f), join(JS, f), COPY);
     }
     const own = new Set([...readdirSync(join(root, "rest")), ...readdirSync(appWix)].filter((f) => f.endsWith(".ts") && f !== "types.ts"));
     for (const f of own) {
@@ -467,7 +468,7 @@ if (stack === "static") {
   // The note lists what actually landed, so it holds for every vertical (and several at once).
   const stores = readdirSync(JS).filter((f) => f.endsWith("-store.js")).map((f) => `./js/wix/${f}`);
   const bundles = vendored.map((p) => p.as);
-  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js", ...bundles].includes(f)).map((f) => `./js/wix/${f}`);
+  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js", "phone-countries.js", ...bundles].includes(f)).map((f) => `./js/wix/${f}`);
   result.note = `import the data layer (${dataFiles.join(", ")})${stores.length ? ` and the stores (${stores.join(", ")})` : ""} relative to ${outDir ?? "the project root"} in a <script type="module">; each .js opens with its declarations (the .ts beside it is the same file with types); point wix.config.json site.outputDirectory at "./${outDir ?? "."}"${bundles.length ? `; ${bundles.map((f) => `./js/wix/${f}`).join(", ")} are npm packages' browser bundles at the locked versions, replaced on every run` : ""}`;
   console.log(JSON.stringify(result));
   process.exit(0);

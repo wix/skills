@@ -1,7 +1,7 @@
 // React binding of the booking-flow store (wix/bookings/booking-flow-store.ts) — the whole booking
 // state machine for one service lives there, framework-free: the display zone, the availability
 // window (day-grouped slots, week paging, staff filter, next availability), a course's seats, a
-// class's sessions, participants, deposit choice, add-ons, the schema-driven form, the CTA state,
+// class's sessions, participants, the price choice, the payment choice, deposit choice, add-ons, the schema-driven form, the CTA state,
 // and book(). All correctness lives in the data layer; you own how it looks. Mount the surface
 // client-only: availability is timezone/session-specific.
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -19,12 +19,15 @@ export type UseBookingFlow = BookingFlowState &
     | "setDisplayTimeZone"
     | "setParticipants"
     | "setPayDeposit"
+    | "setPriceChoice"
+    | "setPaymentOption"
     | "toggleAddOn"
     | "setAddOnQuantity"
     | "canSelectMore"
     | "loadMoreSessions"
     | "setValue"
     | "setAddressPart"
+    | "setPhoneCountry"
     | "book"
   >;
 
@@ -47,12 +50,15 @@ export function useBookingFlow(service: ServiceDetail): UseBookingFlow {
     setDisplayTimeZone: store.setDisplayTimeZone,
     setParticipants: store.setParticipants,
     setPayDeposit: store.setPayDeposit,
+    setPriceChoice: store.setPriceChoice,
+    setPaymentOption: store.setPaymentOption,
     toggleAddOn: store.toggleAddOn,
     setAddOnQuantity: store.setAddOnQuantity,
     canSelectMore: store.canSelectMore,
     loadMoreSessions: store.loadMoreSessions,
     setValue: store.setValue,
     setAddressPart: store.setAddressPart,
+    setPhoneCountry: store.setPhoneCountry,
     book: store.book,
   };
 }

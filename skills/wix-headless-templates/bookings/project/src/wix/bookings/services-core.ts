@@ -12,6 +12,7 @@ import type {
   CtaState,
   Deposit,
   LocationOption,
+  PaymentChoice,
   RateType,
   ServiceDetail,
   ServiceLocation,
@@ -150,26 +151,33 @@ export interface ResolvedPrice {
   calculatedAtCheckout: boolean;
   hasPricingPlans: boolean;
   free: boolean;
+  pricePer: "" | "month";
+  subscription: { payments: number } | null;
 }
 
 /**
  * The price a tile shows, by `payment.rateType` — Wix's own rule: FIXED → the price; VARIED → the
  * minimum with a "From" flag; CUSTOM → the owner's free text; NO_FEE → "Free" (Wix shows nothing;
- * a headless brief expects the word). A discount (from DISCOUNT_INFO_DETAILS) yields a concrete
+ * a headless brief expects the word); SUBSCRIPTION (courses) → the amount per monthly payment, with
+ * `pricePer: "month"` and the number of payments. A discount (from DISCOUNT_INFO_DETAILS) yields a concrete
  * discounted price only for a single FIXED price with no add-ons; otherwise it is "calculated at
- * checkout". A FIXED price of 0 counts as free too — it books without a checkout.
+ * checkout". A FIXED price of 0 counts as free too — it books without a checkout. A service paid
+ * with a plan (`options.pricingPlan` or `pricingPlanIds`) is never free: NO_FEE then shows no price.
  */
 export function resolvePrice(raw: Raw): ResolvedPrice {
   const payment: Raw = raw.payment ?? {};
   const rateType = (RATE_TYPES.includes(payment.rateType) ? payment.rateType : "NO_FEE") as RateType;
-  const hasPricingPlans = ((payment.pricingPlanIds ?? []) as string[]).length > 0;
+  // Paid with a plan: either field marks it (Wix's rule), and such a service is never "Free".
+  const hasPricingPlans = ((payment.pricingPlanIds ?? []) as string[]).length > 0 || payment.options?.pricingPlan === true;
   let price = "";
   let priceFrom = false;
   let free = false;
+  let pricePer: "" | "month" = "";
+  let subscription: { payments: number } | null = null;
   switch (rateType) {
     case "FIXED":
       price = formatMoney(payment.fixed?.price);
-      free = Number(payment.fixed?.price?.value ?? 0) === 0;
+      free = Number(payment.fixed?.price?.value ?? 0) === 0 && !hasPricingPlans;
       if (free) price = "Free";
       break;
     case "VARIED":
@@ -180,8 +188,13 @@ export function resolvePrice(raw: Raw): ResolvedPrice {
       price = payment.custom?.description ?? "";
       break;
     case "NO_FEE":
-      price = "Free";
-      free = true;
+      free = !hasPricingPlans;
+      price = free ? "Free" : "";
+      break;
+    case "SUBSCRIPTION":
+      price = formatMoney(payment.subscription?.amountPerBillingCycle);
+      pricePer = price ? "month" : "";
+      subscription = { payments: Number(payment.subscription?.totalPayments ?? 0) || 0 };
       break;
     default:
       break;
@@ -197,6 +210,8 @@ export function resolvePrice(raw: Raw): ResolvedPrice {
     calculatedAtCheckout: !!discountName && !after,
     hasPricingPlans,
     free,
+    pricePer,
+    subscription,
   };
 }
 
@@ -209,7 +224,7 @@ export function depositOf(raw: Raw): Deposit | null {
   const payment: Raw = raw.payment ?? {};
   const rate: Raw = payment.fixed ?? payment.varied ?? {};
   const value = rate.deposit?.value ?? rate.depositDetails?.amount?.value;
-  const takesDeposit = payment.options?.deposit === true || (!!value && Number(value) > 0);
+  const takesDeposit = payment.options?.deposit !== false && (payment.options?.deposit === true || (!!value && Number(value) > 0));
   if (!takesDeposit) return null;
   return {
     amount: formatMoney(rate.deposit ?? rate.depositDetails?.amount),
@@ -234,6 +249,16 @@ export function toLocationOptions(res: Raw | null | undefined): { locations: Loc
     .filter((l) => l.id)
     .sort((a, b) => a.name.localeCompare(b.name));
   return { locations, hasOtherLocations: res?.customLocations?.exists === true || res?.customerLocations?.exists === true };
+}
+
+/**
+ * The site's business country (ISO-2) from a Query Locations response: the default business
+ * location's `address.country`; null when it has none (another location's country is not the business's).
+ */
+export function businessCountryOf(res: Raw | null | undefined): string | null {
+  const business = ((res?.businessLocations?.locations ?? []) as Raw[]).find((l) => l.business?.default === true)?.business;
+  const country = business?.address?.country;
+  return typeof country === "string" && country ? country : null;
 }
 
 /** Staff from `staffMemberDetails` (needs STAFF_MEMBER_DETAILS), photo through the injected imgSrc. */
@@ -364,14 +389,20 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): ServiceDetail {
   const summary = toSummary(raw, imgSrc);
   const online = raw.payment?.options?.online === true;
   const inPerson = raw.payment?.options?.inPerson === true;
+  const subscription = summary.rateType === "SUBSCRIPTION";
   // Derive — never hardcode "ONLINE": a free/pay-in-person service booked ONLINE gets rejected by the
   // cart with INSUFFICIENT_INVENTORY. Online-only → ONLINE; in-person-only → OFFLINE; both/neither → ONLINE.
-  const paymentOption: "ONLINE" | "OFFLINE" = !online && inPerson ? "OFFLINE" : "ONLINE";
+  // A SUBSCRIPTION course is paid online whatever the options say (its monthly payments).
+  const paymentOption: PaymentChoice = !subscription && !online && inPerson ? "OFFLINE" : "ONLINE";
   return {
     ...summary,
     description: raw.description ?? "",
     formId: rawId(raw.form) || null,
     paymentOption,
+    // Both → the visitor chooses (a deposit applies only while ONLINE is chosen). Nothing to choose
+    // for a free service or a SUBSCRIPTION course.
+    paymentOptions: online && inPerson && !summary.free && !subscription ? ["ONLINE", "OFFLINE"] : [paymentOption],
+    planOnly: !online && !inPerson && summary.hasPricingPlans,
     cancellationFeeEnabled: raw.bookingPolicy?.cancellationFeePolicy?.enabled === true,
     course: courseSpanOf(raw),
   };
