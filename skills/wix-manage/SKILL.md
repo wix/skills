@@ -58,6 +58,9 @@ Read and update SEO titles and tags at the right level, set the focus keyword of
 ### [Generate AI SEO Suggestions for a Wix Site](references/seo/manage-seo-suggestions.md)
 "Generate AI-written SEO text for a Wix site through the public Tag Suggestions and Page Optimization APIs: title tag and meta description options for a page, store product, or blog post, alt text for the images of a page, store product, or blog post (one image or up to 20 per call), corrected heading levels for a page's headings, and a whole-page rewrite of title, description, headings, and body text aimed at the page's focus keyword, returned as before/after pairs. Use it whenever the user asks what title, meta description, or alt text would rank well or perform better in search, asks for SEO or Google-friendly wording for a page, product, blog post, or listing (including one they are about to create), or wants to improve, optimize, audit, or write the SEO text of a page or the homepage: Wix's AI writes the texts. Suggestions are returned for review; applying one is a separate SEO tags write."
 
+### [Look Up Keyword Search Volume and Competition for a Wix Site](references/seo/get-keyword-search-volume.md)
+Look up how often people search for a keyword and how much advertisers compete for it, through the public Keyword Metrics API: monthly search volume and a 0 to 100 advertising-competition index for up to 10 keywords per call, for a chosen country. Use it whenever the user asks how popular, searched, or competitive a keyword or phrase is, wants to compare candidate keywords, or wants to pick which keyword a page, product, or blog post should target based on search demand. The API returns search-demand numbers only: it does not suggest new keywords or Google Ads keyword themes (for those, use Get AI Campaign Suggestions) and does not change the site.
+
 ---
 
 ## Accessibility
