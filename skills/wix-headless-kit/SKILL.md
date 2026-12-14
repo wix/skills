@@ -435,7 +435,7 @@ only after an explicit yes, never automatically. Step 5 ends with the same self-
    (connect a payment method; "manual payments" is enough for free and pay-in-person flows) and
    **Upgrade the plan** `https://www.wix.com/upgrade/website?metaSiteId=<siteId>` (online payments
    need a premium plan). When the vertical's `INSTRUCTIONS.md` gives its own close for a site that
-   can't take payments or bookings yet (Bookings does: its sentence and its upgrade link), say its
+   can't take payments or bookings yet, say its
    sentence and hand its links in place of that checkout sentence and those two links. Both are the
    owner's steps, not a defect in the site. When the run started
    from the owner's own pages, name what those pages promised that the released site does not do.
