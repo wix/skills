@@ -339,9 +339,24 @@ export async function createCategories(ctx, names) {
   return out;
 }
 
+// The site's services by name: a service the plan names that the site already has is reused, never
+// created a second time, so running the seed again adds only what is missing.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/query-services.md
+export async function existingServices(ctx) {
+  const byName = new Map();
+  for (let offset = 0; ; offset += 100) {
+    const r = await req(ctx, "/bookings/v2/services/query", { body: { query: { paging: { limit: 100, offset } } } });
+    const page = r.services ?? [];
+    for (const s of page) if (s.name && !byName.has(s.name)) byName.set(s.name, s);
+    if (page.length < 100) break;
+  }
+  return byName;
+}
+
 // Bulk-create services (APPOINTMENT + CLASS + COURSE mixed). Run AFTER staff, locations, policies + categories.
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/bulk-create-services.md
 export async function createServices(ctx, services) {
+  if (!services.length) return []; // Wix refuses an empty list (400)
   const body = { services: services.map(buildService), returnEntity: true };
   const r = await req(ctx, "/bookings/v2/bulk/services/create", { body });
   // Each result is matched to its request by itemMetadata.originalIndex: the results' order isn't the request's.
@@ -502,7 +517,7 @@ export async function createPlans(ctx, plans, services, { tries = 6, delayMs = 5
     const names = Array.isArray(p.services) ? p.services : [p.services];
     const covered = names.map((n) => serviceByName.get(n)).filter(Boolean);
     const notCreated = names.filter((n) => !serviceByName.has(n));
-    const result = { name: p.name, id: null, services: covered.map((s) => s.name), linked: [], error: null };
+    const result = { name: p.name, id: null, services: covered.map((s) => s.name), linked: [], pending: [], error: null };
     out.push(result);
     try {
       if (existing.queryError) throw new Error(`the plans couldn't be read: ${existing.queryError.message}`);
@@ -538,12 +553,10 @@ export async function createPlans(ctx, plans, services, { tries = 6, delayMs = 5
           if ((pay?.pricingPlanIds ?? []).includes(result.id) && pay?.options?.pricingPlan === true) result.linked.push(s.name);
         }
       }
-      const unconfirmed = covered.filter((s) => !result.linked.includes(s.name)).map((s) => s.name);
-      const problems = [
-        ...(notCreated.length ? [`not created, so not linked: ${notCreated.join(", ")}`] : []),
-        ...(unconfirmed.length ? [`the service doesn't show the plan yet: ${unconfirmed.join(", ")}`] : []),
-      ];
-      if (problems.length) result.error = problems.join("; ");
+      // The link exists; Wix lists the plan on a service some seconds later, sometimes after this
+      // wait. That is `pending`, not an error: nothing is missing and nothing is run again for it.
+      result.pending = covered.filter((s) => !result.linked.includes(s.name)).map((s) => s.name);
+      if (notCreated.length) result.error = `not created, so not linked: ${notCreated.join(", ")}`;
     } catch (e) {
       result.error = e.message;
     }
@@ -608,7 +621,12 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
   const catIdByName = new Map(cats.map((c) => [c.name, c.id]));
   const defaultCatId = cats[0]?.id;
 
-  const created = await createServices(ctx, services.map((s) => ({
+  // A service the site already has under the same name is reused as it is: `existing: true`, no second
+  // copy, and none of its sessions, price option, add-ons or image is written again. Only its plan
+  // link is (a link that already exists is skipped by Wix).
+  const have = await existingServices(ctx);
+  const isNew = (s) => !have.has(s.name);
+  const fresh = await createServices(ctx, services.filter(isNew).map((s) => ({
     ...s,
     currency: s.currency,
     categoryId: (s.category ? catIdByName.get(s.category) : undefined) ?? defaultCatId,
@@ -616,11 +634,17 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     bookingPolicyId: policyIds.get(s.name),
     staffMemberIds: s.staffMemberIds ?? (s.type === "APPOINTMENT" ? staffIdsFor(s) : undefined),
   })));
+  const created = services.map((s) => {
+    const old = have.get(s.name);
+    return old
+      ? { id: old.id, slug: old.mainSlug?.name ?? slugify(old.name), revision: old.revision, type: old.type, scheduleId: old.schedule?.id, success: true, existing: true }
+      : fresh.shift();
+  });
 
   const events = [];
   created.forEach((c, i) => {
     const plan = services[i];
-    if (!c.scheduleId || !plan) return;
+    if (!c.scheduleId || !plan || c.existing) return;
     const staffResource = staffIdsFor(plan)[0];
     if (c.type === "CLASS" && Array.isArray(plan.sessions)) {
       for (const ses of plan.sessions) events.push({ scheduleId: c.scheduleId, resourceId: staffResource, type: "CLASS", start: ses.start, end: ses.end, capacity: ses.capacity ?? plan.capacity });
@@ -637,7 +661,7 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
   const extras = { priceOptions: 0, addOnGroups: 0, errors: [], incomplete: [] };
   for (let i = 0; i < created.length; i++) {
     const plan = services[i];
-    if (!created[i]?.id || !plan) continue;
+    if (!created[i]?.id || !plan || created[i].existing) continue;
     try {
       if (await createPriceOption(ctx, created[i].id, plan, plan.currency ?? siteCurrency)) extras.priceOptions++;
     } catch (e) {
@@ -656,7 +680,7 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
 
   // Pass 2 — images: resolve (import by url / generate by prompt) in one parallel wave, then
   // attach. Failures leave the service text-only; the seed's exit never depends on images.
-  const files = await resolveItemImages(ctx, created.map((c, i) => ({
+  const files = await resolveItemImages(ctx, created.map((c, i) => (c?.existing ? {} : {
     mediaId: services[i]?.imageMediaId,
     url: services[i]?.imageUrl,
     path: services[i]?.imagePath,
@@ -690,6 +714,7 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     optionErrors: extras.errors,
     incomplete: extras.incomplete, // services left without their price option: bookable at the default price
     plans: planResults,
+    preexisting: services.filter((s) => have.has(s.name)).map((s) => s.name), // already on the site under that name: reused, not changed
     imagesAttached,
   };
 }
