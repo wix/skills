@@ -459,6 +459,9 @@ Generates an image from a text prompt with the Wix AI APIs (Runware). Returns a 
 
 ## Online Programs
 
+### [Create an Online Program](references/online-programs/create-a-program.md)
+Creates a Wix Online Program (a course, challenge or coaching program) as a draft, adds its sections and its article, video and quiz steps, and publishes it; sets its pace (self-paced or scheduled), who can join, its page slug, a one-time price and a free preview, and connects a pricing plan to it. Use when the user wants to build a new program, course or challenge with its lessons, or to sell one through a pricing plan.
+
 ### [Manage Online Program Categories](references/online-programs/manage-program-categories.md)
 Lists, creates and renames the categories of a Wix site's Online Programs, shows which programs a category holds, and adds a program to a category, removes it, or moves it from one category to another. Use when the user wants to see, create or rename a program category, or change which categories a program is in.
 
