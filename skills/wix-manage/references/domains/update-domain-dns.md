@@ -49,7 +49,8 @@ technical name in brackets once. Say "DNS" only if they did. Never name an endpo
      and ask.
    - **Act without asking.** Only a purely additive change: a new record, with a value the user or the
      provider gave, on a host that has no record of that type yet, so nothing existing is replaced or
-     removed. Apply it, then show what was added.
+     removed. Apply it, then show what was added. A value for a host that already has a record of that type
+     is not a new record: it goes into that record (see [Rules that decide the body](#update-the-zone)).
 5. **Send it** (below) as its own call, never in the script that reads, and only once the change is
    confirmed or purely additive. Then show the result and say changes take time to spread; to follow the
    status use Analyse Domain DNS.
@@ -107,9 +108,9 @@ root domain's zone instead and work on the subdomain's host names inside it (`sh
 | The user wants | Change |
 |---|---|
 | **Point the website at another host** | Replace the apex `A` record with the new host's IPv4 address. Change the `www` `CNAME` only if the user gave a host for it: ask "Should `www` go there too?" in the confirmation, and until they answer leave `www` as it is. Never put a CNAME on the apex: if the user only has a host name for the bare domain, ask for its IP address, or offer to point `www` at the name and leave the bare domain as it is. |
-| **A verification code** (Google, Microsoft, …) | When the provider asks for a text record, or the code looks like `google-site-verification=…` or `MS=…`, add a `TXT` record on the host the provider names (the bare domain when it names none). If a `TXT` record already exists on that host, keep its values and add the new one. Do not put it in the site's SEO or marketing settings. A code the provider says goes in a page's HTML (a meta tag or a file) is not a domain setting: say so, and make no change here. |
+| **A verification code** (Google, Microsoft, …) | When the provider asks for a text record, or the code looks like `google-site-verification=…` or `MS=…`, put it in the `TXT` record of the host the provider names (the bare domain when it names none). If that host already has a `TXT` record, never send a second one: delete that record exactly as read and add it back with all its values plus the code. Only when the host has no `TXT` record, add a new one. If the host holds a `CNAME` (as `www` usually does), it can't hold a code: see the rules below. Do not put it in the site's SEO or marketing settings. A code the provider says goes in a page's HTML (a meta tag or a file) is not a domain setting: say so, and make no change here. |
 | **Make a name an alias of another** | The bare domain can't be an alias, so change nothing yet. Say so in plain words, and offer one of two things: ask for that host's IPv4 address and use it for the bare domain's `A` record, or make `www` the alias of the name and leave the bare domain as it is. Send nothing and touch no record (`www` included) until the user picks; then show the before/after table and ask for a yes. For any other host (`shop.example.com`), set the host's `CNAME` to the name, first checking that no other record sits on that host. |
-| **Email setup** | Add the `MX` records the mail provider gave, on the apex. Get the values from the user or the provider's setup page, never from memory. For SPF, merge into the existing `v=spf1` `TXT` value instead of adding a second one. |
+| **Email setup** | Put the `MX` values the mail provider gave in the apex's one `MX` record. Get the values from the user or the provider's setup page, never from memory. When the apex already has an `MX` record, the change replaces it (mail moves, so ask first): delete it exactly as read and add the new one. The SPF value goes in the apex's one `TXT` record: when the apex already has a `TXT` record (a verification code such as `MS=…`, or an older SPF), delete it exactly as read and add it back with its values plus the SPF value; when one of its values already starts with `v=spf1`, merge the new `include:` into that value instead of adding a second `v=spf1` value. An autodiscover or other alias host gets its own `CNAME`, only on a host with no other record. |
 | **Apply the fix [Analyse Domain DNS](analyse-domain-dns.md) proposed** | Replace the records it named with the values it gave. In a zone Wix serves those are the apex `A` set `185.230.63.107`, `185.230.63.186`, `185.230.63.171` and the `www` `CNAME` `initial.wixdns.net`, not the preview's. Change nothing else. Never replace an apex `A` or a `www` `CNAME` that holds a current or older [Wix value](analyse-domain-dns.md#find-out-why-the-site-isnt-live) (such as `cdn3.wixdns.net`) unless the user said yes to that exact change: it already sends visitors to Wix. This skill does not diagnose: when the user asks to fix a site that isn't loading and no fix was proposed yet, hand over to Analyse Domain DNS first. |
 | **Change or remove a record** | Delete it exactly as read; add the new one if it is a change. |
 | **Switch DNSSEC** | Send the flag alone, and show it in the table. |
@@ -130,6 +131,10 @@ For any other record, use its values, never ones from memory. In a zone Wix serv
 
 - **No CNAME on the apex.** The apex is the bare domain (`example.com`); `www.example.com` and
   `blog.example.com` are not. It can't hold a `CNAME`, so it needs an `A` record.
+- **A host with a `CNAME` holds nothing else.** No `TXT`, `MX` or other record can go on it, and Wix refuses
+  one with a conflict. `www` holds a `CNAME` in almost every zone Wix serves. When the user names such a host
+  for a verification code, say in plain words that it can't hold one there, and offer the bare domain, where
+  Google, Microsoft and Apple look for a domain code; send nothing until the user picks.
 - **No CAA from here.** The zone has no CAA record type. When the user wants a CAA record changed, say it is
   done at their provider, and that it must include `pki.goog` or `letsencrypt.org` for the certificate.
 - **MX can't change for 48 hours** on a newly bought or transferred domain. If an `MX` change is refused,
@@ -174,10 +179,26 @@ The response is `{ "dnsZone": { ... } }`: the zone after the change. In a zone W
 succeeded: it is not a mismatch, so report the change as applied. Show it as a table of `type`, `hostName`,
 `values`. `additions` and `deletions` take up to 50 records each.
 
+Adding a value next to a record that is already there (here a verification code, on a bare domain that
+already holds an SPF text record):
+
+```
+PATCH https://www.wixapis.com/domains/v1/dns-zones/example.com
+Content-Type: application/json
+
+{ "deletions": [ { "type": "TXT", "hostName": "example.com", "ttl": 3600, "values": [ "v=spf1 include:_spf.google.com ~all" ] } ],
+  "additions": [ { "type": "TXT", "hostName": "example.com", "ttl": 3600,
+                   "values": [ "v=spf1 include:_spf.google.com ~all", "google-site-verification=abc123" ] } ] }
+```
+
 **Rules that decide the body**
 
 - **One record per type and host.** Several values of one type live in that record's `values`. Two additions
-  of the same type and host are wrong.
+  of the same type and host are wrong, and so is an addition for a type and host the zone already has: Wix
+  refuses either with `409` `DOMAINS_ALREADY_EXISTS`, and changes nothing. Before sending, check every
+  addition against the zone you read: when that host already has a record of that type, the record goes in
+  `deletions` exactly as read, and the addition carries its values plus the new ones. A `TXT`, `MX` or other
+  addition on a host that holds a `CNAME` is refused the same way.
 - **To add a value to an existing record**: delete that record exactly as read, add it again with all its
   values, old and new.
 - **To remove one value of several**: delete the record exactly as read, add it again with the values that
