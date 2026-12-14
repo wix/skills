@@ -18,3 +18,7 @@ apiDoc:
       title: Generate AI SEO Suggestions for a Wix Site
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/seo
       tags: [seo]
+    - file: ../../../skills/wix-manage/references/seo/get-keyword-search-volume.md
+      title: Look Up Keyword Search Volume and Competition for a Wix Site
+      docsEntry: https://dev.wix.com/docs/api-reference/business-management/seo
+      tags: [seo]
