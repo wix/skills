@@ -189,9 +189,9 @@ Hourly is prorated per minute (`minutes × base ÷ 60`); daily is `base × days`
 
 ## 5 · Book and check out
 
-> **⚠️ LIVE BOOKING PRECONDITION — the site needs a premium plan and a configured payment method.** On a free site the visitor flow fails at the last step: `createBooking` returns **`PREMIUM_VALIDATION_FAILED`**, and `placeOrder` returns **`SITE_NOT_ACCEPTING_PAYMENTS`**. That's site provisioning, not a frontend bug — if a booking can't complete, the setup is incomplete, not the code.
+> **⚠️ LIVE BOOKING PRECONDITION — the site needs a plan that accepts payments (Core or higher), not just any premium plan.** A **free** site, and the **Light** and **Basic** Premium plans, CANNOT accept payments. On those, the visitor flow fails at the last step: `createBooking` returns **`PREMIUM_VALIDATION_FAILED`** (free), and `placeOrder` returns HTTP **428 `SITE_NOT_ACCEPTING_PAYMENTS`**. That's site provisioning, not a frontend bug — if a booking can't complete, the plan is wrong, not the code.
 >
-> Two things make this misleading. **The same `createBooking` succeeds as an admin (`WIX_USER`)**, so it reads like a permissions or payload bug when it's neither — always test the visitor path. And **switching the service to offline / pay-in-person does not avoid it**: `placeOrder` still requires the site to be accepting payments. Record the precondition and surface it to the owner; don't try to code around it.
+> Two things make this misleading. **The same `createBooking` succeeds as an admin (`WIX_USER`)** and in test-mode carts, so it reads like a permissions or payload bug when it's neither — always test the visitor path. And **switching the service to offline / pay-in-person does not avoid it**: `placeOrder` still requires the site to be accepting payments. Surface it to the owner: **accepting bookings online needs Core or higher; Light/Basic can't accept payments.** Promote the upgrade; don't try to code around it.
 
 **Identical to `how-to-code-bookings.md` § "createBooking → cart → checkout"**, with four substitutions:
 

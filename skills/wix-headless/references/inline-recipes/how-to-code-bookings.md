@@ -178,6 +178,13 @@ const formFields = fields.length ? fields : [
 
 ### Creating the booking — the createBooking → ecom Cart V2 sequence
 
+> **⚠️ LIVE BOOKING PRECONDITION — PREFLIGHT THE SITE'S PLAN BEFORE BUILDING CHECKOUT. Taking bookings online needs a plan that accepts payments (Wix Business & eCommerce **Core** or higher). A **free** site, and the **Light** and **Basic** Premium plans, CANNOT accept payments — the visitor booking can never complete there, no matter how correct the code is.**
+> On such a site the visitor flow fails at the last step: `createBooking` returns **`PREMIUM_VALIDATION_FAILED`** (free), and `placeOrder` returns HTTP **428 `SITE_NOT_ACCEPTING_PAYMENTS`**. **This is site provisioning, not a frontend bug** — if a booking can't complete and you see these, the plan is wrong, not the code. Do **not** keep debugging the payload or retrying; **stop treating it as a code bug.**
+>
+> **Preflight:** confirm the site accepts payments before you hand the owner a "done" booking flow — the honest check is the **visitor** `createBooking → placeOrder` path end-to-end (not an admin test, see below). If `placeOrder` comes back `428 SITE_NOT_ACCEPTING_PAYMENTS`, surface this to the owner in plain terms: **"Accepting bookings online requires the Core plan or higher. Light and Basic can't accept payments, so bookings will keep failing until you upgrade."** Prompt the upgrade; don't try to code around it.
+>
+> Two things make this misleading. **The same `createBooking`/`placeOrder` succeeds as the site admin/owner (`WIX_USER`) and in test-mode carts**, which skip the accept-payments check — so it reads like a permissions or payload bug when it's neither. **Always test the visitor path.** And **switching the service to offline / pay-in-person does NOT avoid it**: `placeOrder` still requires the site to be accepting payments. Record the precondition and promote the upgrade to the owner.
+
 This is one feature with a fixed sequence. **Use it as-is — the payload shapes are exact and easy to get subtly wrong.** APPOINTMENT and CLASS share the same sequence; they differ only in the slot fields.
 
 ```
@@ -241,6 +248,7 @@ if (checkoutRequired) {
 }
 ```
 
+- **⚠️ `placeOrder` → 428 `SITE_NOT_ACCEPTING_PAYMENTS` is the plan precondition above, not a bug.** It means the site is free or on **Light/Basic** (which can't accept payments). Don't retry or rework the cart — tell the owner to upgrade to **Core or higher**. Offline / pay-in-person does not bypass it.
 - **⚠️ No `confirmBooking`.** The classic server-side confirm step is not used — the **ecom Cart V2** holds the seat: `placeOrder` (free/offline) or the hosted checkout (paid) drives confirmation, so a client-only site completes the whole flow with no server elevation.
 - **⚠️ CRITICAL: `origin` in `postFlowUrl` MUST be the `https://` published host — from `window.location.origin`, NEVER `new URL(request.url).origin`.** The Headless redirect allowlist registers the `https://` host and treats `http://<same host>` as a different, unlisted origin; a `http://` `postFlowUrl` makes the return ("Continue Browsing") **403** with *"… isn't listed as an allowed redirect domain."* Server-derived `new URL(request.url).origin` is `http://` behind Wix's proxy → pass `window.location.origin` from the client, or force `https`. Doc: <https://dev.wix.com/docs/go-headless/getting-started/setup/manage-urls/add-allowed-redirect-domains>.
 - **⚠️ CRITICAL: the confirmation page must reflect REAL status — do NOT hardcode `?status=success` in `postFlowUrl`, and do NOT default the page to success.** The buyer lands on `postFlowUrl` whether they completed payment **or** clicked "Continue Browsing" to abandon the hosted checkout. A confirmation page that reads `status ?? 'success'` (or trusts a `?status=success` you baked into the URL) renders "confirmed" for an **unpaid, abandoned** booking. Drive the confirmation from the actual order/booking — look up the booking (it's `CREATED` after `createBooking`; payment is a separate state) or the order — and don't present an unconfirmed booking as confirmed. For the free/offline branch, `placeOrder` having returned an `orderId` is a real success signal; for the paid branch, returning from the redirect is **not**.
