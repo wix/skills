@@ -1,0 +1,24 @@
+---
+// Programs listing — data fetched SERVER-SIDE (SEO) and handed to the island as DTO props.
+// Keep this frontmatter; swap the island import to YOUR listing component.
+import SiteLayout from "../layouts/SiteLayout.astro";
+import ProgramsView from "../components/online-programs/ProgramsView";
+import { fetchPrograms } from "../wix/online-programs/programs";
+import type { ProgramSummary } from "../wix/online-programs/types";
+
+// This route is CDN-cached (route-rules.json): a failed read answers 500, never an empty list the
+// cache would keep. An unguarded SSR throw truncates the response mid-stream, so it is caught.
+let programs: ProgramSummary[] | null = null;
+try {
+  programs = await fetchPrograms();
+} catch {
+  Astro.response.status = 500;
+}
+---
+
+<SiteLayout>
+  <h1 class="mb-8 text-2xl font-semibold tracking-tight">Programs</h1>
+  {programs
+    ? <ProgramsView client:load initialPrograms={programs} />
+    : <p role="alert">The programs could not load. Please try again in a moment.</p>}
+</SiteLayout>

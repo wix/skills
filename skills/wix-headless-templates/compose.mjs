@@ -38,7 +38,9 @@ if (lockFrom && verticals.length !== 1) { console.error("--lock-from takes exact
 const canonical = (lock) => {
   for (const [key, p] of Object.entries(lock.packages ?? {})) {
     if (!key || !p.resolved || !/^https?:\/\//.test(p.resolved)) continue;
-    const name = key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
+    // An npm alias (`"wrap-ansi-cjs": "npm:wrap-ansi@^7"`) is keyed by the alias; its tarball is
+    // under the real package's name, which the entry carries as `name`.
+    const name = p.name ?? key.slice(key.lastIndexOf("node_modules/") + "node_modules/".length);
     p.resolved = `https://registry.npmjs.org/${name}/-/${basename(new URL(p.resolved).pathname)}`;
   }
   return lock;

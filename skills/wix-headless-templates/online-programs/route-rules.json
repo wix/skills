@@ -1,0 +1,4 @@
+{
+  "/programs": { "maxAge": 3600 },
+  "/programs/[slug]": { "maxAge": 3600 }
+}
