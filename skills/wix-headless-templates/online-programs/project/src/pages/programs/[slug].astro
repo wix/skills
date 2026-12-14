@@ -1,0 +1,113 @@
+---
+// Program page: the program, its outline, and the join / participant island.
+//
+// This is a Wix ITEM PAGE: the wixMetadata export + <SEO.Tags> below let the site owner edit this
+// page's title/description/OG in the dashboard (Online Programs → SEO) and register the route in
+// the sitemap. Keep all three SEO pieces and this frontmatter.
+//
+// The island is client:only — the join state is the member's (a browser cookie). It gets no
+// session here, so it renders the visitor state ("Log in to join"). With the `members` vertical
+// deployed beside this one, swap it to the two-line wrapper in INSTRUCTIONS.md that passes
+// useMember() — then members join, read steps and complete them on this page.
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import ProgramView from "../../components/online-programs/ProgramView";
+import { fetchProgramBySlug } from "../../wix/online-programs/programs";
+import { PROGRAM_IMAGE_RATIO } from "../../wix/online-programs/programs-core";
+import { imgAttrs } from "../../wix/media";
+import type { ProgramDetail } from "../../wix/online-programs/types";
+import { SEO } from "@wix/seo/components";
+import { loadSEOTagsServiceConfig } from "@wix/seo/services";
+import { seoTags } from "@wix/seo";
+
+// The values of WIX_APPS.onlinePrograms in @wix/essentials 1.0.16, written out: the other
+// solutions' locks pin 1.0.15, which has no onlinePrograms entry, and a site that composes this
+// page with members (it always does) gets the older one.
+export const wixMetadata = {
+  appDefId: "2936472a-a1ed-4ae5-9f71-614313a9f4e7",
+  pageIdentifier: "wix.online_programs.sub_pages.online_program",
+  identifiers: {
+    slug: "ONLINE_PROGRAMS.PROGRAM.SLUG",
+  },
+};
+
+const slug = Astro.params.slug!;
+
+// Behind Wix's proxy the request URL is internal — the real public page URL arrives on
+// x-wix-forwarded-url; the SEO service needs the public one.
+const forwardedUrl = Astro.request.headers.get("x-wix-forwarded-url");
+const pageUrl =
+  forwardedUrl && URL.canParse(forwardedUrl) && /^https?:$/.test(new URL(forwardedUrl).protocol)
+    ? forwardedUrl
+    : Astro.url.href;
+
+let program: ProgramDetail | null = null;
+let seoTagsServiceConfig = null;
+let failed = false;
+try {
+  [program, seoTagsServiceConfig] = await Promise.all([
+    fetchProgramBySlug(slug),
+    loadSEOTagsServiceConfig({
+      pageUrl,
+      itemType: seoTags.ItemType.CHALLENGES_PAGE,
+      itemData: { slug },
+    }).catch(() => null),
+  ]);
+} catch {
+  // Guarded: an unhandled SSR throw truncates the response mid-stream. A failed read is a 500
+  // (never cached), not a 404: the program may well exist.
+  failed = true;
+}
+
+if (failed) {
+  return new Response(null, { status: 500 });
+}
+// This route is CDN-cached, and on managed Astro this frontmatter reads as the member when one is
+// logged in. A SECRET program (invited members only) would put that member's view in the cache
+// for everyone, so this page serves only programs any visitor may see.
+if (!program || program.access === "SECRET") {
+  return new Response(null, { status: 404 });
+}
+---
+
+<SiteLayout {...(seoTagsServiceConfig ? {} : { title: program.title, description: program.description || undefined })}>
+  <SEO.Tags seoTagsServiceConfig={seoTagsServiceConfig} slot="seo-tags" />
+
+  <div class="mx-auto max-w-3xl">
+    <!-- The DTO image is 16:9 (programs-core PROGRAM_IMAGE_RATIO); the band matches it. -->
+    {program.imageUrl && (
+      <div class="mb-6 aspect-[16/9] max-h-[40vh] overflow-hidden rounded-xl bg-secondary">
+        <img {...imgAttrs(program.imageUrl, "(min-width: 768px) 768px, 100vw", PROGRAM_IMAGE_RATIO)} alt={program.title} class="h-full w-full object-cover" />
+      </div>
+    )}
+    <p class="eyebrow">{program.startLabel}</p>
+    <h1 class="mt-1 text-2xl font-semibold tracking-tight">{program.title}</h1>
+    {program.description && <p class="mt-2 text-muted-foreground">{program.description}</p>}
+    <p class="mt-2 text-sm text-muted-foreground">
+      {program.stepCount} {program.stepCount === 1 ? "step" : "steps"}
+      {program.durationInDays ? ` · ${program.durationInDays} days` : ""}
+      {program.price ? ` · ${program.price}` : ""}
+    </p>
+
+    <div class="mt-8">
+      <ProgramView client:only="react" program={program} />
+    </div>
+
+    <!-- The outline is public (titles only) and server-rendered for SEO; step bodies are participant-only. -->
+    <h2 class="mt-12 text-lg font-semibold">What's inside</h2>
+    <ol class="mt-4 grid gap-4">
+      {program.sections.map((section) => (
+        <li>
+          <p class="eyebrow">{section.title}</p>
+          <ul class="mt-2 grid gap-1 text-sm">
+            {section.steps.map((step) => (
+              <li class="flex justify-between">
+                <span>{step.title}</span>
+                <span class="text-muted-foreground">{step.type === "VIDEO" ? "Video" : step.type === "QUIZ" ? "Quiz" : ""}</span>
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  </div>
+</SiteLayout>

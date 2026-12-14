@@ -205,6 +205,17 @@ const VERTICAL_DEPS = {
       "@wix/redirects": "^1.0.125",
     },
   },
+  "online-programs": {
+    core: {
+      "@wix/online-programs": "^1.0.263",
+      // the plan checkout of a program sold through a pricing plan
+      "@wix/redirects": "^1.0.125",
+    },
+    astro: {
+      "@wix/seo": "^1.0.79",
+      "@wix/essentials": "^1.0.6",
+    },
+  },
 };
 
 // Every astro project on Wix hosting gets Wix's CDN cache provider; nothing is cached until a route
