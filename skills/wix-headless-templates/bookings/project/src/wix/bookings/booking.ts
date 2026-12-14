@@ -1,5 +1,5 @@
-// Availability, the calendar reads (sessions, offered days, course seats), add-ons, settings, the
-// booking form, and the createBooking → Cart V2 → checkout-or-place sequence over the SDK. The
+// Availability, the calendar reads (sessions, offered days, course seats), the price option, add-ons,
+// settings, the booking form, and the createBooking → Cart V2 → checkout-or-place sequence over the SDK. The
 // payload shapes are exact and easy to get subtly wrong — they are built in ./booking-core (shared
 // with the REST twin in templates/bookings/rest/); this file is the transport only. Copy as-is;
 // extend by calling these exports, never by editing them. Failures are loud where a visitor acts
@@ -8,17 +8,19 @@
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-event-time-slots.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/calendar/events-v3/query-events.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/list-add-on-groups-by-service-id.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/query-service-options-and-variants.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/create-booking.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/create-cart.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/calculate-cart.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/place-order.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/query-locations.md
 import { availabilityTimeSlots, eventTimeSlots, bookings as bookingsModule, bookingsSettings as settingsModule, services as servicesModule } from "@wix/bookings";
 import { createCart, calculateCart, placeOrder } from "@wix/auto_sdk_ecom_cart-v-2";
 import { redirects as redirectsModule } from "@wix/redirects";
 import { wixFetch, wixModule } from "../sdk";
-import { DEFAULT_BOOKINGS_SETTINGS, isCourseEnded, toBookingsSettings } from "./services-core";
+import { DEFAULT_BOOKINGS_SETTINGS, LOCATIONS_QUERY, businessCountryOf, isCourseEnded, toBookingsSettings } from "./services-core";
 import {
   FALLBACK_FIELDS,
   addOnGroupsRequest,
@@ -41,12 +43,14 @@ import {
   nextEventsCursor,
   nextSlotsCursor,
   offeredDaysByScheduleId,
+  priceOptionRequest,
   resolveDisplayTimeZone,
   formSchemaQuery,
   sessionsRequest,
   toAddOnGroups,
   toFormFields,
   toLocalDateString,
+  toPriceOption,
   toSession,
   toSlotsPage,
   type BookingOptions,
@@ -55,7 +59,8 @@ import {
   type SlotsWindow,
 } from "./booking-core";
 import { addressFieldParts } from "./booking-address-core";
-import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, ServiceDetail, Session, Slot, SlotsPage, Weekday } from "./types";
+import { bookingFailedError } from "./booking-errors-core";
+import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, PriceOption, ServiceDetail, Session, Slot, SlotsPage, Weekday } from "./types";
 
 export { resolveDisplayTimeZone, toLocalDateString };
 
@@ -119,6 +124,15 @@ export async function fetchBookingsSettings(): Promise<BookingsSettings> {
   }
 }
 
+/** The site's business country (ISO-2), a phone field's default after the form's own. Never rejects: null on failure. */
+export async function fetchBusinessCountry(): Promise<string | null> {
+  try {
+    return businessCountryOf((await services.queryLocations(LOCATIONS_QUERY as any)) as Raw);
+  } catch {
+    return null;
+  }
+}
+
 /** The service's add-on groups with their add-ons (prices formatted). Non-fatal (empty on failure). */
 export async function fetchAddOnGroups(serviceId: string): Promise<AddOnGroup[]> {
   try {
@@ -128,6 +142,18 @@ export async function fetchAddOnGroups(serviceId: string): Promise<AddOnGroup[]>
   } catch {
     return [];
   }
+}
+
+/**
+ * The option a VARIED-price service is priced by, with each choice's price; null for every other
+ * rate type, for a service with no option, and for options Wix prices by rule. Throws when the read
+ * fails: a booking sent without the choice is charged the service's default price, so a failed read
+ * must not look like "no option".
+ * Over wixFetch: the request is one POST and its SDK module would add to the booking island's chunk.
+ */
+export async function fetchPriceOption(service: Pick<ServiceDetail, "id" | "rateType" | "staff">): Promise<PriceOption | null> {
+  if (service.rateType !== "VARIED") return null;
+  return toPriceOption(await postJson("/bookings/v1/serviceOptionsAndVariants/query", priceOptionRequest(service.id)), service);
 }
 
 /**
@@ -196,35 +222,41 @@ export async function fetchBookingForm(formId: string | null, serviceId?: string
  * (holds the seat, carries the contact and location) → calculateCart → hosted checkout (paid) or
  * placeOrder (free / pay-in-person, decided from the calculated cart). Call from the browser.
  * `formValues` is the object your inputs wrote, keyed by field `target` — passed as the
- * formSubmission DIRECTLY. Throws with a friendly message on refusal (slot taken, invalid form) —
- * surface it, don't swallow it.
+ * formSubmission DIRECTLY. The options carry what the visitor chose: the price choice (with its
+ * option), the add-ons (groups and selection), and the payment option. Throws a BookingFailedError
+ * (./booking-errors-core) on any failure: `message` is the visitor's sentence, `code` the server's;
+ * the raw error is logged. Surface the message, don't swallow it.
  */
 export async function bookService(
   service: ServiceDetail,
   slot: Slot | null,
   formValues: Record<string, unknown>,
-  { staffId, timeZone = defaultTimeZone(), participants, depositSelected }: Omit<BookingOptions, "idKey"> = {},
+  { timeZone = defaultTimeZone(), ...options }: Omit<BookingOptions, "idKey"> = {},
 ): Promise<BookingResult> {
-  const created: Raw = await bookings.createBooking(
-    bookingRequest(service, slot, { staffId, timeZone, participants, depositSelected, idKey: "_id" }) as any,
-    bookingOptions(formValues) as any,
-  );
-  const bookingId = bookingIdOf(created);
-  if (!bookingId) throw new Error("The booking couldn't be created — the slot may have just been taken.");
+  try {
+    const created: Raw = await bookings.createBooking(
+      bookingRequest(service, slot, { ...options, timeZone, idKey: "_id" }) as any,
+      bookingOptions(formValues) as any,
+    );
+    const bookingId = bookingIdOf(created);
+    if (!bookingId) throw new Error("The booking couldn't be created — the slot may have just been taken.");
 
-  const newCart: Raw = await cart.createCart(bookingCartRequest([bookingId], contactOf(created), slot?.location?.type === "BUSINESS" ? slot.location.id : null) as any);
-  const cartId = cartIdOf(newCart);
-  if (!cartId) throw new Error("The booking couldn't be reserved — please try again.");
+    const newCart: Raw = await cart.createCart(bookingCartRequest([bookingId], contactOf(created), slot?.location?.type === "BUSINESS" ? slot.location.id : null) as any);
+    const cartId = cartIdOf(newCart);
+    if (!cartId) throw new Error("The booking couldn't be reserved — please try again.");
 
-  const calc: Raw = await cart.calculateCart(cartId);
-  if (checkoutRequired(service, calc)) {
-    const origin = typeof window !== "undefined" ? window.location.origin : "";
-    const session: Raw = await redirects.createRedirectSession(checkoutRedirectRequest(cartId, origin));
-    const url = session?.redirectSession?.fullUrl;
-    if (!url) throw new Error("Checkout couldn't start — please try again.");
-    return { kind: "redirect", url };
+    const calc: Raw = await cart.calculateCart(cartId);
+    if (checkoutRequired(service, calc)) {
+      const origin = typeof window !== "undefined" ? window.location.origin : "";
+      const session: Raw = await redirects.createRedirectSession(checkoutRedirectRequest(cartId, origin));
+      const url = session?.redirectSession?.fullUrl;
+      if (!url) throw new Error("Checkout couldn't start — please try again.");
+      return { kind: "redirect", url };
+    }
+
+    const order: Raw = await cart.placeOrder(cartId);
+    return confirmedResult(bookingId, order);
+  } catch (e) {
+    throw bookingFailedError(e, service);
   }
-
-  const order: Raw = await cart.placeOrder(cartId);
-  return confirmedResult(bookingId, order);
 }

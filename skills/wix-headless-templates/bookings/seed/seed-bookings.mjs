@@ -7,16 +7,22 @@
 // resolves the staff resources (polling — a fresh install provisions the owner async; extra staff
 // named in the plan are created), creates extra business locations and booking policies the plan
 // asks for, creates categories (idempotent by name) and services (bulk; APPOINTMENT + CLASS +
-// COURSE mixed; FIXED / VARIED / CUSTOM / NO_FEE pricing, deposits, manual approval), schedules
-// CLASS sessions and the weekly recurring sessions of classes and courses, and imports+attaches
-// images. Prints a JSON result to stdout.
+// COURSE mixed; FIXED / VARIED / CUSTOM / NO_FEE / SUBSCRIPTION pricing, online and in-person
+// payment, deposits, manual approval), the price option of a service priced by choice (its options
+// and variants), add-ons and their groups, schedules CLASS sessions and the weekly recurring
+// sessions of classes and courses, imports+attaches images, and creates the pricing plans the plan
+// lists and links each to the services it covers. Prints a JSON result to stdout.
 //
 // Plan shape (see SEED.md):
 //   { "currency"?, "staff"?: ["Name"], "locations"?: [{ "name", "timeZone", "address"? }],
+//     "plans"?: [{ "name", "price", "services": [names], "sessions"?, "period"? ("WEEK"|"MONTH"|"YEAR"), "recurring"?, "description"? }],
 //     "services": [{ "type": "APPOINTMENT"|"CLASS"|"COURSE", "name", "description", "tagLine"?,
-//                    "price"? (number | { "from": number }), "priceText"?, "free"?, "deposit"?, "payInFull"?,
+//                    "price"? (number | { "from": number } | { "option": "Hair length", "choices": [{ "name", "price" }] }
+//                              | { "option": "Duration", "choices": [{ "minutes", "price" }] } | { "monthly": number, "payments": number, "firstPayment"? }),
+//                    "priceText"?, "free"?, "payment"? ("online" | "inPerson" | "both"), "deposit"?, "payInFull"?,
+//                    "addOns"?: [{ "group"?, "prompt"?, "max"?, "items": [{ "name", "price", "minutes"? | "maxQuantity"? }] }],
 //                    "duration"? (APPOINTMENT, minutes), "capacity"?, "waitlist"?, "maxParticipants"?,
-//                    "requireManualApproval"?, "conferencing"?, "staff"? (name | [names]), "location"? (name),
+//                    "requireManualApproval"?, "conferencing"?, "staff"? (name | [names]), "location"? (name), "atCustomer"? (APPOINTMENT),
 //                    "category"? (name), "imageMediaId"? | "imageUrl"? | "imagePath"? | "imagePrompt"?,
 //                    "sessions"?: [{ "start", "end", "capacity"? }],            // CLASS: one-off sessions, local "YYYY-MM-DDThh:mm:ss"
 //                    "weekly"?: { "days": ["MONDAY"], "time": "18:00", "duration": 60, "start", "end" } }] }  // CLASS or COURSE: recurring
@@ -32,6 +38,9 @@ import { isMain } from "../../shared/seed/main.mjs";
 
 const API = "https://www.wixapis.com";
 const BOOKINGS_APP_ID = "13d21c63-b5ec-5912-8397-c3a5ddb27a97";
+const PRICING_PLANS_APP_ID = "1522827f-c56c-a5c9-2ac9-00f9e6ae12d3";
+const PLANS_NAMESPACE = "@wix/pricing-plans";
+const PLAN_PERIODS = ["WEEK", "MONTH", "YEAR"]; // a billing cycle can't be shorter than 7 days
 const WEEKDAYS = ["SUNDAY", "MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY", "SATURDAY"];
 
 export function makeCtx({ cwd = process.cwd() } = {}) {
@@ -65,21 +74,53 @@ function slugify(name) {
 
 const money = (n, currency) => ({ value: String(n), currency: currency ?? "USD" });
 
+// "1 hr 30 min": the name a duration choice gets when the plan gives none (Wix requires one).
+const minutesLabel = (m) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} hr` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
+
+// The choices of a price given as { option, choices }: [{ name | minutes, price }] with a price each.
+const priceChoices = (s) => (Array.isArray(s.price?.choices) ? s.price.choices.filter((c) => c && c.price != null && (c.name || c.minutes)) : []);
+const isDurationOption = (s) => priceChoices(s).length > 0 && priceChoices(s).every((c) => c.minutes != null);
+
 // plain service -> flat Services V2 create object.
-//   price: number -> FIXED; { from } -> VARIED (defaultPrice); priceText -> CUSTOM; omitted / free -> NO_FEE.
+//   price: number -> FIXED; { from } -> VARIED (defaultPrice); { option, choices } -> VARIED with the
+//   choices' lowest price as the default and the range in minPrice/maxPrice (the option itself is created
+//   after the service, createPriceOption); { monthly, payments } -> SUBSCRIPTION (courses);
+//   priceText -> CUSTOM; omitted / free -> NO_FEE.
+//   payment: "online" (the default for a priced service), "inPerson", or "both" (the visitor chooses).
 //   deposit -> payment.options.deposit + the rate's deposit amount; payInFull -> fullUpfrontPaymentAllowed.
-//   FIXED/VARIED pay online; CUSTOM/NO_FEE pay in person (the API needs one option true even for NO_FEE).
-function buildService(s) {
+//   A deposit is paid online only: online on, in person off (Create Service: deposit true needs online true
+//   and inPerson false). A subscription is paid online only.
+//   CUSTOM/NO_FEE pay in person (the API needs one option true even for NO_FEE).
+export function buildService(s) {
   const isAppointment = s.type === "APPOINTMENT";
-  const varied = s.price != null && typeof s.price === "object";
-  const custom = !varied && typeof s.priceText === "string" && s.priceText.trim();
-  const free = !varied && !custom && (s.free === true || s.price == null);
+  const monthly = s.price != null && typeof s.price === "object" && s.price.monthly != null;
+  const varied = !monthly && s.price != null && typeof s.price === "object";
+  const custom = !varied && !monthly && typeof s.priceText === "string" && s.priceText.trim();
+  const free = !varied && !monthly && !custom && (s.free === true || s.price == null);
   const deposit = s.deposit != null && Number(s.deposit) > 0 ? { deposit: money(s.deposit, s.currency), fullUpfrontPaymentAllowed: s.payInFull === true } : {};
+  // How a priced service is paid: the plan's `payment`; only online for a deposit and for a subscription.
+  const paid = monthly || deposit.deposit ? { online: true, inPerson: false } : { online: s.payment !== "inPerson", inPerson: s.payment === "inPerson" || s.payment === "both" };
+  const choices = priceChoices(s);
+  const amounts = choices.map((c) => Number(c.price));
   let payment;
   if (free) payment = { rateType: "NO_FEE", options: { online: false, inPerson: true } };
   else if (custom) payment = { rateType: "CUSTOM", custom: { description: s.priceText.trim() }, options: { online: false, inPerson: true } };
-  else if (varied) payment = { rateType: "VARIED", varied: { defaultPrice: money(s.price.from, s.currency), ...deposit }, options: { online: true, inPerson: false, deposit: !!deposit.deposit } };
-  else payment = { rateType: "FIXED", fixed: { price: money(s.price, s.currency), ...deposit }, options: { online: true, inPerson: false, deposit: !!deposit.deposit } };
+  else if (monthly) {
+    if (s.type !== "COURSE") throw new Error(`service "${s.name}": a monthly price is for a COURSE`);
+    // A calendar date, read as UTC midnight so the date stays the same in any time zone; one that
+    // doesn't exist (2027-02-30) would roll over, so it must read back as written.
+    const day = s.price.firstPayment ?? s.weekly?.start;
+    const recurringStart = new Date(`${day}T00:00:00Z`);
+    if (Number.isNaN(recurringStart.getTime()) || recurringStart.toISOString().slice(0, 10) !== day) throw new Error(`service "${s.name}": a monthly price needs price.firstPayment or weekly.start as "YYYY-MM-DD"`);
+    payment = { rateType: "SUBSCRIPTION", subscription: {
+      amountPerBillingCycle: money(s.price.monthly, s.currency), frequency: "MONTHLY", totalPayments: Math.max(2, Number(s.price.payments ?? 2)),
+      firstChargeDate: "CHECKOUT", recurringStartDate: recurringStart.toISOString(),
+    }, options: paid };
+  } else if (varied) {
+    const from = choices.length ? Math.min(...amounts) : s.price.from;
+    const range = choices.length ? { minPrice: money(Math.min(...amounts), s.currency), maxPrice: money(Math.max(...amounts), s.currency) } : {};
+    payment = { rateType: "VARIED", varied: { defaultPrice: money(from, s.currency), ...range, ...deposit }, options: { ...paid, deposit: !!deposit.deposit } };
+  } else payment = { rateType: "FIXED", fixed: { price: money(s.price, s.currency), ...deposit }, options: { ...paid, deposit: !!deposit.deposit } };
   const out = {
     type: s.type,
     name: s.name,
@@ -89,31 +130,120 @@ function buildService(s) {
     onlineBooking: { enabled: true, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
     payment,
     category: { id: s.categoryId }, // mandatory for live-site visibility
-    // A named business location by id; otherwise the default business location. Never OWNER_BUSINESS on the services endpoint.
-    locations: [s.locationId ? { type: "BUSINESS", business: { id: s.locationId } } : { type: "BUSINESS" }],
+    locations: serviceLocations(s),
     ...(s.conferencing === true ? { conferencing: { enabled: true } } : {}),
     ...(s.bookingPolicyId ? { bookingPolicy: { id: s.bookingPolicyId } } : {}),
   };
   if (isAppointment) {
-    out.schedule = { availabilityConstraints: { sessionDurations: [s.duration ?? 60] } }; // classes and courses: no sessionDurations
+    // classes and courses: no sessionDurations. Priced by duration: every choice's length is a session duration.
+    out.schedule = { availabilityConstraints: { sessionDurations: isDurationOption(s) ? [...new Set(choices.map((c) => Number(c.minutes)))] : [s.duration ?? 60] } };
     out.staffMemberIds = s.staffMemberIds; // resourceId(s) — non-empty or MISSING_APPOINTMENT_RESOURCES
   }
   return out;
 }
 
+// A named business location by id; otherwise the default business location. Never OWNER_BUSINESS on the
+// services endpoint. atCustomer: the customer gives the address when booking ({ type: "CUSTOMER" }, no
+// options object; appointments only), alone or beside the named business location.
+function serviceLocations(s) {
+  const business = s.locationId ? { type: "BUSINESS", business: { id: s.locationId } } : { type: "BUSINESS" };
+  if (s.atCustomer !== true) return [business];
+  atCustomerError(s);
+  return s.location || s.locationId ? [business, { type: "CUSTOMER" }] : [{ type: "CUSTOMER" }];
+}
+
+// Why a service can't be at the customer's place, thrown; nothing for one that can.
+function atCustomerError(s) {
+  if (s.atCustomer !== true) return;
+  if (s.type !== "APPOINTMENT") throw new Error(`service "${s.name}": atCustomer is for an APPOINTMENT (Wix supports the customer's place for appointments only)`);
+}
+
+// ---- pricing plans: bodies ------------------------------------------------------------------------
+// Plan → Create Plan (Plans V3) body. recurring (the default for a paid plan): renews every `period` until
+// cancelled; recurring: false: paid once, valid for one `period`. A free plan (price 0) is one period, one
+// per buyer: Wix refuses a free recurring plan (FREE_PRICING_VARIANT_IS_NOT_RECURRING).
+export function buildPlan(p) {
+  const period = String(p.period ?? "MONTH").toUpperCase();
+  const free = Number(p.price) === 0;
+  if (free && p.recurring === true) throw new Error(`plan "${p.name}": a free plan can't be recurring (Wix refuses it); drop "recurring" for one free period`);
+  return {
+    name: p.name,
+    ...(p.description ? { description: p.description } : {}),
+    visibility: "PUBLIC",
+    buyable: true,
+    buyerCanCancel: true,
+    ...(free ? { purchaseLimits: [{ type: "PER_MEMBER_LIFETIME", maxCount: 1 }] } : {}),
+    pricingVariants: [{
+      id: crypto.randomUUID(),
+      name: p.name,
+      pricingStrategies: [{ flatRate: { amount: String(p.price) } }],
+      billingTerms: p.recurring === false || free
+        ? { startType: "ON_PURCHASE", billingCycle: { period, count: 1 }, endType: "CYCLES_COMPLETED", cyclesCompletedDetails: { billingCycleCount: 1 } }
+        : { startType: "ON_PURCHASE", billingCycle: { period, count: 1 }, endType: "UNTIL_CANCELLED" },
+    }],
+  };
+}
+
+// The Bookings benefit of a plan: `sessions` per period → 1 credit a session; no `sessions` → unlimited (no
+// price, no credits: a benefit can't have a price without a creditConfiguration).
+export function buildPoolDefinition(programDefinitionId, p) {
+  const limited = p.sessions != null;
+  return {
+    cascade: "IMMEDIATELY",
+    poolDefinition: {
+      namespace: PLANS_NAMESPACE,
+      displayName: "Bookings benefit",
+      programDefinitionIds: [programDefinitionId],
+      details: {
+        benefits: [{ benefitKey: crypto.randomUUID(), providerAppId: BOOKINGS_APP_ID, ...(limited ? { price: "1" } : {}), displayName: "Booking session" }],
+        ...(limited ? { creditConfiguration: { amount: String(p.sessions), unitDisplayName: "Sessions", unitType: "SESSION" } } : {}),
+      },
+    },
+  };
+}
+
+// One benefit item per covered service: what links the service to the plan.
+export function buildPlanItems(itemSetId, services) {
+  return {
+    items: services.map((s) => ({ namespace: PLANS_NAMESPACE, category: "", providerAppId: BOOKINGS_APP_ID, itemSetId, externalId: s.id, displayName: s.name })),
+    returnEntity: true,
+  };
+}
+
+// Plan entries checked before any write: a name, a price, a known period and covered services that
+// exist and can take a plan (Wix: a service with manual approval can't be paid with a plan).
+export function validatePlans(plans, services) {
+  const byName = new Map(services.map((s) => [s.name, s]));
+  for (const p of plans) {
+    if (!p?.name) throw new Error("plans: every plan needs a name");
+    if (p.price == null || !(Number(p.price) >= 0)) throw new Error(`plan "${p.name}": price must be a number (0 for a free plan)`);
+    if (Number(p.price) === 0 && p.recurring === true) throw new Error(`plan "${p.name}": a free plan can't be recurring (Wix refuses it); drop "recurring" for one free period`);
+    if (!PLAN_PERIODS.includes(String(p.period ?? "MONTH").toUpperCase())) throw new Error(`plan "${p.name}": period must be one of ${PLAN_PERIODS.join(", ")}`);
+    if (p.sessions != null && !(Number.isInteger(Number(p.sessions)) && Number(p.sessions) > 0)) throw new Error(`plan "${p.name}": sessions must be a positive whole number (omit it for unlimited)`);
+    const names = Array.isArray(p.services) ? p.services : p.services ? [p.services] : [];
+    if (!names.length) throw new Error(`plan "${p.name}": list the services it covers in "services"`);
+    for (const n of names) {
+      const s = byName.get(n);
+      if (!s) throw new Error(`plan "${p.name}" names service "${n}", which is not in the plan's "services"`);
+      if (s.requireManualApproval === true) throw new Error(`plan "${p.name}": service "${n}" requires manual approval, and Wix can't take a plan for such a service`);
+    }
+  }
+}
+
 // ---- operations ----------------------------------------------------------------------------------
 
 // docs: https://dev.wix.com/docs/api-reference/articles/work-with-wix-apis/platform/about-apps-created-by-wix.md
-export async function installBookingsApp(ctx) {
+export async function installApp(ctx, appDefId) {
   try {
     await req(ctx, "/apps-installer-service/v1/app-instance/install", { body: {
       tenant: { tenantType: "SITE", id: ctx.siteId },
-      appInstance: { appDefId: BOOKINGS_APP_ID, enabled: true },
+      appInstance: { appDefId, enabled: true },
     } });
   } catch {
     /* already installed is fine */
   }
 }
+export const installBookingsApp = (ctx) => installApp(ctx, BOOKINGS_APP_ID);
 
 // staffMemberIds takes resourceId, NOT the staff id.
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/staff-members/staff-members/query-staff-members.md
@@ -214,7 +344,12 @@ export async function createCategories(ctx, names) {
 export async function createServices(ctx, services) {
   const body = { services: services.map(buildService), returnEntity: true };
   const r = await req(ctx, "/bookings/v2/bulk/services/create", { body });
-  return (r.results ?? []).map((res, i) => {
+  // Each result is matched to its request by itemMetadata.originalIndex: the results' order isn't the request's.
+  // An index of 0 can be left out once any result has one; with none, the order is the request's.
+  const results = r.results ?? [];
+  const indexed = results.some((x) => x.itemMetadata?.originalIndex != null);
+  return services.map((_, i) => {
+    const res = results.find((x, k) => (indexed ? x.itemMetadata?.originalIndex || 0 : k) === i) ?? {};
     const item = res.item ?? {};
     return {
       id: item.id ?? res.itemMetadata?.id,
@@ -222,10 +357,70 @@ export async function createServices(ctx, services) {
       revision: item.revision,
       type: item.type ?? services[i]?.type,
       scheduleId: item.schedule?.id,
+      currency: item.payment?.fixed?.price?.currency ?? item.payment?.varied?.defaultPrice?.currency ?? item.payment?.subscription?.amountPerBillingCycle?.currency,
       success: res.itemMetadata?.success ?? false,
       error: res.itemMetadata?.error,
     };
   });
+}
+
+// The price option of a service whose plan price is { option, choices }: one option, one variant per
+// choice with its price. Choices named by text make a CUSTOM option; choices given in minutes make a
+// DURATION option. Every variant is listed by hand: Wix does not derive them from the option.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/create-service-options-and-variants.md
+export async function createPriceOption(ctx, serviceId, s, currency) {
+  const choices = priceChoices(s);
+  if (!choices.length) return null;
+  const optionId = crypto.randomUUID();
+  const byDuration = isDurationOption(s);
+  const option = byDuration
+    ? { id: optionId, type: "DURATION", durationData: { name: s.price.option || "Duration" } }
+    : { id: optionId, type: "CUSTOM", customData: { name: s.price.option || "Option", choices: choices.map((c) => String(c.name)) } };
+  const r = await req(ctx, "/bookings/v1/serviceOptionsAndVariants", { body: { serviceOptionsAndVariants: {
+    serviceId,
+    options: { values: [option] },
+    variants: { values: choices.map((c) => ({
+      choices: [byDuration ? { optionId, duration: { minutes: Number(c.minutes), name: String(c.name ?? minutesLabel(Number(c.minutes))) } } : { optionId, custom: String(c.name) }],
+      price: money(c.price, currency),
+    })) },
+  } } });
+  return r.serviceOptionsAndVariants?.id ?? null;
+}
+
+// Add-ons are site-wide and reused by name; a group ties some of them to one service, with how many
+// the visitor may pick and a prompt. An item adds time (`minutes`) or is bought in a quantity
+// (`maxQuantity`, default 1). Limits: 3 groups per service, 7 add-ons per group.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/add-ons/query-add-ons.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/add-ons/create-add-on.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/create-add-on-group.md
+export async function createAddOnGroups(ctx, serviceId, groups, currency, byName = new Map()) {
+  if (!byName.size) {
+    const existing = await req(ctx, "/addons/v1/add-ons/query", { body: { query: { cursorPaging: { limit: 100 } } } });
+    for (const a of existing.addOns ?? []) byName.set(a.name, a.id);
+  }
+  const created = [];
+  for (const g of groups) {
+    const ids = [];
+    for (const item of g.items ?? []) {
+      if (!item?.name) continue;
+      if (!byName.has(item.name)) {
+        const r = await req(ctx, "/addons/v1/add-ons", { body: { addOn: {
+          name: item.name,
+          price: money(item.price ?? 0, currency),
+          ...(item.minutes ? { durationInMinutes: Number(item.minutes) } : { maxQuantity: Number(item.maxQuantity ?? 1) }),
+        } } });
+        byName.set(item.name, r.addOn?.id);
+      }
+      ids.push(byName.get(item.name));
+    }
+    if (!ids.length) continue;
+    const r = await req(ctx, "/bookings/v2/services/add-on-groups/create", { body: {
+      serviceId,
+      addOnGroup: { name: g.group || "Add-ons", maxNumberOfAddOns: Number(g.max ?? ids.length), addOnIds: ids, ...(g.prompt ? { prompt: g.prompt } : {}) },
+    } });
+    created.push({ id: r.addOnGroup?.id, name: g.group || "Add-ons", addOnIds: ids });
+  }
+  return created;
 }
 
 // Calendar Events V3, bulk: one-off CLASS sessions and the weekly recurring (MASTER) sessions of
@@ -283,15 +478,92 @@ export function weeklyEvents(plan, { scheduleId, resourceId, type }) {
 // shared util (parallel, resilient, never blocks the seed).
 export { importImage } from "../../shared/seed/images.mjs";
 
+// Pricing plans, each linked to the services it covers: create the plan (or reuse one with the same
+// name) → read its program definition (Create Plan makes it; polled, it lands a few seconds later) →
+// reuse or create its Bookings pool definition → one benefit item per service. The service's
+// payment.pricingPlanIds and payment.options.pricingPlan then update by themselves: a service is
+// `linked` once it shows both. `services` is [{ id, name }] of the created services. A plan's failure,
+// a covered service that wasn't created, or a link the service doesn't show is reported in `error`, not thrown.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/pricing-plans/plans-v3/query-plans.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/pricing-plans/plans-v3/create-plan.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/program-definitions/get-program-definition-by-external-id-and-namespace.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/pool-definitions/query-pool-definitions.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/pool-definitions/create-pool-definition.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/items/bulk-create-items.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/get-service.md
+export async function createPlans(ctx, plans, services, { tries = 6, delayMs = 5000 } = {}) {
+  const serviceByName = new Map(services.filter((s) => s?.id).map((s) => [s.name, s]));
+  // A refused read (a 403, say) fails every plan, reported in each plan's error; the seed goes on.
+  const existing = await req(ctx, "/pricing-plans/v3/plans/query", { body: { query: { filter: { name: { $in: plans.map((p) => p.name) } }, cursorPaging: { limit: 100 } } } })
+    .catch((e) => ({ queryError: e }));
+  const planByName = new Map((existing.plans ?? []).map((p) => [p.name, p]));
+  const out = [];
+  for (const p of plans) {
+    const names = Array.isArray(p.services) ? p.services : [p.services];
+    const covered = names.map((n) => serviceByName.get(n)).filter(Boolean);
+    const notCreated = names.filter((n) => !serviceByName.has(n));
+    const result = { name: p.name, id: null, services: covered.map((s) => s.name), linked: [], error: null };
+    out.push(result);
+    try {
+      if (existing.queryError) throw new Error(`the plans couldn't be read: ${existing.queryError.message}`);
+      const plan = planByName.get(p.name) ?? (await req(ctx, "/pricing-plans/v3/plans", { body: { plan: buildPlan(p) } })).plan;
+      result.id = plan?.id;
+      if (!result.id) throw new Error("Create Plan returned no plan id");
+      let programDefinitionId;
+      for (let i = 0; i < tries && !programDefinitionId; i++) {
+        try {
+          const r = await req(ctx, `/benefit-programs/v1/program-definitions/by-namespace-and-external-id?externalId=${result.id}&namespace=${encodeURIComponent(PLANS_NAMESPACE)}`, { method: "GET" });
+          programDefinitionId = r.programDefinition?.id;
+        } catch (e) {
+          if (!/-> 404/.test(e.message)) throw e;
+        }
+        if (!programDefinitionId && i < tries - 1) await sleep(delayMs);
+      }
+      if (!programDefinitionId) throw new Error("its program definition did not appear");
+      const pools = await req(ctx, "/benefit-programs/v1/pool-definitions/query", { body: { query: { filter: { programDefinitionIds: { $hasSome: [programDefinitionId] } }, cursorPaging: { limit: 10 } } } });
+      const bookingsPool = (pools.poolDefinitions ?? []).find((d) => (d.details?.benefits ?? []).some((b) => b.providerAppId === BOOKINGS_APP_ID));
+      const pool = bookingsPool ?? (await req(ctx, "/benefit-programs/v1/pool-definitions", { body: buildPoolDefinition(programDefinitionId, p) })).poolDefinition;
+      const itemSetId = (pool?.details?.benefits ?? []).find((b) => b.providerAppId === BOOKINGS_APP_ID)?.itemSetId;
+      if (!itemSetId) throw new Error("its pool definition has no Bookings item set");
+      if (!covered.length) throw new Error(`none of its services was created: ${notCreated.join(", ")}`);
+      const items = await req(ctx, "/benefit-programs/v1/bulk/items/create", { body: buildPlanItems(itemSetId, covered) });
+      const failed = (items.results ?? []).filter((r) => !r.itemMetadata?.success && r.itemMetadata?.error?.code !== "ALREADY_EXISTS");
+      if (failed.length) throw new Error(`linking failed: ${JSON.stringify(failed.map((r) => r.itemMetadata?.error)).slice(0, 300)}`);
+      // The service lists the plan a few seconds after the item exists.
+      for (let i = 0; i < tries && result.linked.length < covered.length; i++) {
+        if (i) await sleep(delayMs);
+        for (const s of covered) {
+          if (result.linked.includes(s.name)) continue;
+          const pay = (await req(ctx, `/bookings/v2/services/${s.id}`, { method: "GET" }).catch(() => null))?.service?.payment;
+          if ((pay?.pricingPlanIds ?? []).includes(result.id) && pay?.options?.pricingPlan === true) result.linked.push(s.name);
+        }
+      }
+      const unconfirmed = covered.filter((s) => !result.linked.includes(s.name)).map((s) => s.name);
+      const problems = [
+        ...(notCreated.length ? [`not created, so not linked: ${notCreated.join(", ")}`] : []),
+        ...(unconfirmed.length ? [`the service doesn't show the plan yet: ${unconfirmed.join(", ")}`] : []),
+      ];
+      if (problems.length) result.error = problems.join("; ");
+    } catch (e) {
+      result.error = e.message;
+    }
+  }
+  return out;
+}
+
 // Writes under media.mainMedia + media.coverMedia (writing media.image 200s but silently drops).
+// The revision is read right before the PATCH: the price option, add-on groups and plan links written
+// since the create have moved it on, and a stale revision is rejected.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/get-service.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/update-service.md
 export async function attachServiceImage(ctx, it) {
+  const { service } = await req(ctx, `/bookings/v2/services/${it.serviceId}`, { method: "GET" });
   return req(ctx, `/bookings/v2/services/${it.serviceId}`, {
     method: "PATCH",
     body: {
       service: {
         id: it.serviceId,
-        revision: it.revision,
+        revision: service?.revision,
         media: { mainMedia: { image: it.image }, coverMedia: { image: it.image } },
       },
     },
@@ -303,10 +575,14 @@ export async function attachServiceImage(ctx, it) {
  * categories → services → CLASS sessions + weekly recurring sessions → images, ids threaded in
  * memory. The default path.
  */
-export async function setupBookings(ctx, { services = [], staff = [], locations = [], staffResourceId, currency } = {}) {
+export async function setupBookings(ctx, { services = [], staff = [], locations = [], plans = [], staffResourceId, currency } = {}, { planPoll } = {}) {
+  // Plan mistakes stop the seed before any write.
+  for (const s of services) atCustomerError(s);
+  if (plans.length) validatePlans(plans, services);
   // Before any service exists: a service's price is stored in the site currency.
   if (currency) await setSiteCurrency(ctx, currency);
   await installBookingsApp(ctx);
+  if (plans.length) await installApp(ctx, PRICING_PLANS_APP_ID);
 
   let allStaff = await queryStaffWithRetry(ctx);
   const wantedStaff = [...new Set([...staff, ...services.flatMap((s) => (Array.isArray(s.staff) ? s.staff : s.staff ? [s.staff] : []))].filter(Boolean))];
@@ -353,6 +629,31 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
   });
   const scheduled = events.length ? await scheduleEvents(ctx, events) : [];
 
+  // The price option and the add-ons hang on a created service, each tried on its own. A failure is
+  // reported, not thrown; a service left without its price option books at its default price and is
+  // named in `incomplete`.
+  const siteCurrency = currency ?? created.find((c) => c.currency)?.currency;
+  const addOnIdsByName = new Map();
+  const extras = { priceOptions: 0, addOnGroups: 0, errors: [], incomplete: [] };
+  for (let i = 0; i < created.length; i++) {
+    const plan = services[i];
+    if (!created[i]?.id || !plan) continue;
+    try {
+      if (await createPriceOption(ctx, created[i].id, plan, plan.currency ?? siteCurrency)) extras.priceOptions++;
+    } catch (e) {
+      extras.errors.push(`${plan.name}: ${e.message}`);
+      extras.incomplete.push(plan.name);
+    }
+    try {
+      if (Array.isArray(plan.addOns) && plan.addOns.length) extras.addOnGroups += (await createAddOnGroups(ctx, created[i].id, plan.addOns, plan.currency ?? siteCurrency, addOnIdsByName)).length;
+    } catch (e) {
+      extras.errors.push(`${plan.name}: ${e.message}`);
+    }
+  }
+
+  // Pricing plans, linked to the created services they cover.
+  const planResults = plans.length ? await createPlans(ctx, plans, created.map((c, i) => ({ id: c.id, name: services[i]?.name })), planPoll) : [];
+
   // Pass 2 — images: resolve (import by url / generate by prompt) in one parallel wave, then
   // attach. Failures leave the service text-only; the seed's exit never depends on images.
   const files = await resolveItemImages(ctx, created.map((c, i) => ({
@@ -368,7 +669,6 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     try {
       await attachServiceImage(ctx, {
         serviceId: created[i].id,
-        revision: created[i].revision,
         image: { id: files[i].id, url: files[i].url, width: 1024, height: 1024 },
       });
       imagesAttached++;
@@ -385,6 +685,11 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     resourceId,
     sessionsScheduled: scheduled.filter((s) => s.success).length,
     sessionErrors: scheduled.filter((s) => !s.success).map((s) => s.error).filter(Boolean),
+    priceOptions: extras.priceOptions,
+    addOnGroups: extras.addOnGroups,
+    optionErrors: extras.errors,
+    incomplete: extras.incomplete, // services left without their price option: bookable at the default price
+    plans: planResults,
     imagesAttached,
   };
 }

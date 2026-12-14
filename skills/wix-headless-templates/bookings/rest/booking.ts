@@ -1,21 +1,24 @@
-// Availability, the calendar reads (sessions, offered days, course seats), add-ons, settings, the
+// Availability, the calendar reads (sessions, offered days, course seats), the price option, add-ons, settings, the
 // booking form, and the createBooking → Cart V2 → checkout-or-place sequence over REST — the twin of
 // app/wix/bookings/booking.ts. Same exports, same DTOs; every body comes from booking-core (the SAME
 // file the SDK transport uses, deployed flat next to this one), so this file is only the transport:
 // literal paths, one fetch per step. Failures are loud where a visitor acts (booking): a taken slot,
-// a refused cart, a checkout that won't start all throw — surface the message. Reads that only
+// a refused cart, a checkout that won't start all throw the visitor's message (booking-errors-core) —
+// surface it. Reads that only
 // inform (settings, sessions, offered days, add-ons) fall back to an empty default.
 // All calls run with the visitor token: the booking and its cart are the token's (see ./client).
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-availability-time-slots.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-event-time-slots.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/calendar/events-v3/query-events.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/list-add-on-groups-by-service-id.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/query-service-options-and-variants.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/create-booking.md
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/create-cart.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/query-locations.md
 import { wixRequest } from "../../shared/rest/client.js";
-import { DEFAULT_BOOKINGS_SETTINGS, isCourseEnded, toBookingsSettings } from "../app/wix/bookings/services-core.js";
+import { DEFAULT_BOOKINGS_SETTINGS, LOCATIONS_QUERY, businessCountryOf, isCourseEnded, toBookingsSettings } from "../app/wix/bookings/services-core.js";
 import {
   FALLBACK_FIELDS,
   addOnGroupsRequest,
@@ -38,12 +41,14 @@ import {
   nextEventsCursor,
   nextSlotsCursor,
   offeredDaysByScheduleId,
+  priceOptionRequest,
   resolveDisplayTimeZone,
   sessionsRequest,
   formSchemaQuery,
   toAddOnGroups,
   toFormFields,
   toLocalDateString,
+  toPriceOption,
   toSession,
   toSlotsPage,
   type BookingOptions,
@@ -52,7 +57,8 @@ import {
   type SlotsWindow,
 } from "../app/wix/bookings/booking-core.js";
 import { addressFieldParts } from "../app/wix/bookings/booking-address-core.js";
-import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, ServiceDetail, Session, Slot, SlotsPage, Weekday } from "../app/wix/bookings/types.js";
+import { bookingFailedError } from "../app/wix/bookings/booking-errors-core.js";
+import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, PriceOption, ServiceDetail, Session, Slot, SlotsPage, Weekday } from "../app/wix/bookings/types.js";
 
 export { resolveDisplayTimeZone, toLocalDateString };
 
@@ -110,6 +116,18 @@ export async function fetchBookingsSettings(): Promise<BookingsSettings> {
 }
 
 /**
+ * The site's business country (ISO-2), a phone field's default after the form's own. Never rejects: null on failure.
+ *   POST /bookings/v2/services/locations/query  { filter: { services: { appId, hidden: false } } }  → businessLocations.locations[].business.{ default, address.country }
+ */
+export async function fetchBusinessCountry(): Promise<string | null> {
+  try {
+    return businessCountryOf(await wixRequest<Raw>("/bookings/v2/services/locations/query", { body: LOCATIONS_QUERY }));
+  } catch {
+    return null;
+  }
+}
+
+/**
  * The service's add-on groups with their add-ons (prices formatted). Non-fatal (empty on failure).
  *   POST /bookings/v2/services/add-on-groups/list-add-on-groups-by-service-id  { serviceId }  → { addOnGroupsDetails }
  */
@@ -119,6 +137,18 @@ export async function fetchAddOnGroups(serviceId: string): Promise<AddOnGroup[]>
   } catch {
     return [];
   }
+}
+
+/**
+ * The option a VARIED-price service is priced by, with each choice's price; null for every other
+ * rate type, for a service with no option, and for options Wix prices by rule. Throws when the read
+ * fails: a booking sent without the choice is charged the service's default price, so a failed read
+ * must not look like "no option".
+ *   POST /bookings/v1/serviceOptionsAndVariants/query  { query: { filter: { serviceId: { $in: [id] } } } }  → { serviceOptionsAndVariantsList }
+ */
+export async function fetchPriceOption(service: Pick<ServiceDetail, "id" | "rateType" | "staff">): Promise<PriceOption | null> {
+  if (service.rateType !== "VARIED") return null;
+  return toPriceOption(await wixRequest<Raw>("/bookings/v1/serviceOptionsAndVariants/query", { body: priceOptionRequest(service.id) }), service);
 }
 
 // The Calendar Events query: sessions (INSTANCE events of one schedule) and recurring MASTER events.
@@ -184,10 +214,12 @@ export async function fetchBookingForm(formId: string | null, serviceId?: string
  * (holds the seat, carries the contact and location) → calculateCart → hosted checkout (paid) or
  * placeOrder (free / pay-in-person, decided from the calculated cart). Call from the browser.
  * `formValues` is the object your inputs wrote, keyed by field `target` — passed as the
- * formSubmission DIRECTLY. Throws with the refusal (slot taken, invalid form) — surface it, don't
- * swallow it. `origin` is the site's real https origin as registered on the OAuth app's allowed
+ * formSubmission DIRECTLY. The options carry what the visitor chose: the price choice (with its
+ * option), the add-ons (groups and selection), and the payment option. Throws a BookingFailedError
+ * (booking-errors-core) on any failure: `message` is the visitor's sentence, `code` the server's;
+ * the raw error is logged. Surface the message, don't swallow it. `origin` is the site's real https origin as registered on the OAuth app's allowed
  * domains (browser: window.location.origin).
- *   POST /bookings/v2/bookings            { booking, participantNotification, sendSmsReminder, formSubmission }
+ *   POST /bookings/v2/bookings            { booking: { …, participantsChoices? | totalParticipants, bookedAddOns? }, participantNotification, sendSmsReminder, formSubmission }
  *   POST /ecom/v2/carts                   { catalogItems: [{ quantity: 1, catalogReference: { catalogItemId: <bookingId>, appId } }], cart: { source, businessInfo?, customerInfo? } }
  *   POST /ecom/v2/carts/{cartId}/calculate {}
  *   POST /headless/v1/redirect-session    { ecomCheckout: { checkoutId: <cartId> }, callbacks: { postFlowUrl } }
@@ -198,33 +230,35 @@ export async function bookService(
   slot: Slot | null,
   formValues: Record<string, unknown>,
   {
-    staffId,
     timeZone = defaultTimeZone(),
-    participants,
-    depositSelected,
     origin = typeof window !== "undefined" ? window.location.origin : "",
+    ...options
   }: Omit<BookingOptions, "idKey"> & { origin?: string } = {},
 ): Promise<BookingResult> {
-  const created = await wixRequest<Raw>("/bookings/v2/bookings", {
-    body: { booking: bookingRequest(service, slot, { staffId, timeZone, participants, depositSelected, idKey: "id" }), ...bookingOptions(formValues) },
-  });
-  const bookingId = bookingIdOf(created);
-  if (!bookingId) throw new Error("The booking couldn't be created — the slot may have just been taken.");
+  try {
+    const created = await wixRequest<Raw>("/bookings/v2/bookings", {
+      body: { booking: bookingRequest(service, slot, { ...options, timeZone, idKey: "id" }), ...bookingOptions(formValues) },
+    });
+    const bookingId = bookingIdOf(created);
+    if (!bookingId) throw new Error("The booking couldn't be created — the slot may have just been taken.");
 
-  const newCart = await wixRequest<Raw>("/ecom/v2/carts", {
-    body: bookingCartRequest([bookingId], contactOf(created), slot?.location?.type === "BUSINESS" ? slot.location.id : null),
-  });
-  const cartId = cartIdOf(newCart);
-  if (!cartId) throw new Error("The booking couldn't be reserved — please try again.");
+    const newCart = await wixRequest<Raw>("/ecom/v2/carts", {
+      body: bookingCartRequest([bookingId], contactOf(created), slot?.location?.type === "BUSINESS" ? slot.location.id : null),
+    });
+    const cartId = cartIdOf(newCart);
+    if (!cartId) throw new Error("The booking couldn't be reserved — please try again.");
 
-  const calc = await wixRequest<Raw>(`/ecom/v2/carts/${cartId}/calculate`, { body: {} });
-  if (checkoutRequired(service, calc)) {
-    const session = await wixRequest<Raw>("/headless/v1/redirect-session", { body: checkoutRedirectRequest(cartId, origin) });
-    const url = session?.redirectSession?.fullUrl;
-    if (!url) throw new Error("Checkout couldn't start — please try again.");
-    return { kind: "redirect", url };
+    const calc = await wixRequest<Raw>(`/ecom/v2/carts/${cartId}/calculate`, { body: {} });
+    if (checkoutRequired(service, calc)) {
+      const session = await wixRequest<Raw>("/headless/v1/redirect-session", { body: checkoutRedirectRequest(cartId, origin) });
+      const url = session?.redirectSession?.fullUrl;
+      if (!url) throw new Error("Checkout couldn't start — please try again.");
+      return { kind: "redirect", url };
+    }
+
+    const order = await wixRequest<Raw>(`/ecom/v2/carts/${cartId}/place-order`, { body: {} });
+    return confirmedResult(bookingId, order);
+  } catch (e) {
+    throw bookingFailedError(e, service);
   }
-
-  const order = await wixRequest<Raw>(`/ecom/v2/carts/${cartId}/place-order`, { body: {} });
-  return confirmedResult(bookingId, order);
 }

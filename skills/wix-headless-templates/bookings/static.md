@@ -12,15 +12,16 @@ how to drive the layer. The skeletons show the calls and the fields and leave th
 `/js/wix/services-core.js` tells that apart from a failed read), `fetchBookingCategories()`,
 `fetchLocations()`. `/js/wix/booking.js`: `fetchSlots`, `fetchNextAvailableSlots`,
 `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`,
-`fetchAddOnGroups`, `fetchBookingForm`, `bookService`; the pages reach these through the flow
+`fetchAddOnGroups`, `fetchPriceOption`, `fetchBookingForm`, `bookService`; the pages reach these through the flow
 store. Prices, durations and time labels come formatted and images come as https URLs; render
 them as they are.
 
 Two stores: `createServicesStore(options)` in `/js/wix/services-store.js` for the listing, and
 `createBookingFlowStore(service)` in `/js/wix/booking-flow-store.js` for one service's booking
 surface, built from the `ServiceDetail` that `fetchServiceBySlug` returns. The flow store owns the
-rules: which slots are bookable, the seats left, the deposit, the add-ons' total, what the button
-says and whether it is enabled, what the booking sends. A page reads the state and calls the
+rules: which slots are bookable, the seats left, the price choice of a service priced by an
+option, how the visitor pays, the deposit, the add-ons' total, what the button says and whether it
+is enabled, what the booking sends. A page reads the state and calls the
 actions; it computes nothing of its own.
 
 Every `.js` opens with its declarations: the state fields and the actions, with a comment on
@@ -59,9 +60,9 @@ and writes them back on change, so a filter is a link, `services.html?category=�
 
 A card shows the summary: `imageUrl`, `name`, `tagLine`, the type (`type` is "APPOINTMENT",
 "CLASS" or "COURSE"; "Online" when `conferencing`), `durationLabel`, the price line and a link to
-`service.html?slug=…`. The price line is `price`, with "From " before it when `priceFrom`,
-`basePrice` struck beside it when the price is discounted, `discountName` under it when present,
-and nothing when `price` is "". Classes and courses show `offeredDays` once loaded. Category
+`service.html?slug=…`. The price line is `price`, with "From " before it when `priceFrom` and
+" / month" after it when `pricePer` is "month", `basePrice` struck beside it when the price is
+discounted, `discountName` under it when present, and nothing when `price` is "". Classes and courses show `offeredDays` once loaded. Category
 chips only when `categories` has more than one; a location filter only when `locations` has more
 than one option, plus an "Other locations" entry with `OTHER_LOCATIONS_ID` (exported beside the
 store) when `hasOtherLocations`. A load-more control while `hasMore`; `services` null is a loading
@@ -84,8 +85,8 @@ shop.start();
 `service.html?slug=…` loads the service with `fetchServiceBySlug` and shows `name`, `tagLine`,
 `description` (stored HTML, render as HTML), `imageUrl` as a bounded band on a phone, the staff
 with their photos when `imageUrl` is set, the locations, `durationLabel`, the price line as on
-the card, then the booking surface. The name, the price and the first bookable day's times stay in
-the first screen at 390px wide. A slug that resolves to nothing shows only the not-found state.
+the card (" / month" included), then the booking surface. The name, the price and the first
+bookable day's times stay in the first screen at 390px wide. A slug that resolves to nothing shows only the not-found state.
 Set `document.title` and the meta description from the service once it loads.
 
 ## The booking surface
@@ -109,14 +110,29 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   `setStaffId(undefined)` for anyone; `staffId` is the pick.
 - `participants` and `maxParticipants`: a stepper calling `setParticipants(n)` when the maximum
   is above one.
-- `service.deposit`: when `fullUpfrontAllowed`, a choice between the deposit and the full amount,
-  `setPayDeposit(true|false)`, with `payDeposit` as the current pick and `deposit.amount` as the
-  figure.
+- `service.deposit`: when `fullUpfrontAllowed` and `paymentOption` is "ONLINE", a choice between
+  the deposit and the full amount, `setPayDeposit(true|false)`, with `payDeposit` as the current
+  pick and `deposit.amount` as the figure.
+- `priceOption`: null, or the option a service with a "From" price is priced by (`rateType`
+  "VARIED"): `name` ("Hair length", or a "DURATION" option's name; "" for "STAFF_MEMBER" or unnamed) and `choices`,
+  each with `id`, `label` and `price`. One control per choice calling `setPriceChoice(choice.id)`;
+  `priceChoiceId` is the pick. The service cannot be booked without one: `canBook` stays false,
+  also when the option could not be read (`error` says so).
+  A "STAFF_MEMBER" option is the staff choice with a price on each member, so render it in place
+  of the staff choice. A "DURATION" choice reloads `days` with times of that length.
+- `price` and `priceFrom`: the price beside the button, the chosen choice's once there is one,
+  else the service's, with `priceFrom` true while it is a minimum. `service.pricePer` is "month"
+  for a course paid monthly, and `service.subscription.payments` is the number of payments.
+- `service.paymentOptions`: with both "ONLINE" and "OFFLINE", a choice between paying online and
+  paying in person calling `setPaymentOption(option)`; `paymentOption` is the pick. With one entry
+  there is nothing to choose.
 - `addOnGroups`: one group per entry with its `prompt` or `name` and its `addOns` (`name`,
-  `price`); `toggleAddOn(id)`, `setAddOnQuantity(id, n)` up to `maxQuantity`, `canSelectMore(groupId)`
-  before offering another in a group; `addOns` holds the selection by id, `addOnsTotal` the
-  formatted sum. `book()` does not send add-ons, so say they are added at the venue, or leave
-  them out.
+  `price`, `durationMinutes`); `toggleAddOn(id)`, `setAddOnQuantity(id, n)` up to `maxQuantity`,
+  `canSelectMore(groupId)` before offering another in a group; `addOns` holds the selection by id,
+  `addOnsTotal` the formatted sum. `book()` sends the selection and the cart prices it. An add-on
+  with `durationMinutes` lengthens the session: `days` reloads and the chosen slot is dropped.
+- `service.planOnly`: the service is sold only through a pricing plan, which this layer does not
+  book. Show the service's information and say so; no slot picker, form or button.
 - A course: `service.type` is "COURSE", `days` stays `[]`; show `service.course` (the span and
   `ended`), `offeredDays`, `course.spotsLeft` and `course.full`, the `sessions` with
   `loadMoreSessions()` while `hasMoreSessions`, the form and one button.
@@ -128,11 +144,15 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   one control per part calling `setAddressPart(field.target, part.sub, value)`, a `<select>` when
   the part has `choices`; `addresses[field.target]` holds the parts. Setting `country` changes
   which parts the field has, so render again from the new state.
+  A "PHONE" field is the country-code picker and the number: `phoneCountries[field.target]` is the
+  country, `setPhoneCountry(field.target, iso2)` changes it, `fieldErrors[field.target]` is the
+  message under it. See "The phone field".
 - `ctaState` is "book", "requestToBook" or "viewCourse"; the button's words follow it, and a
   request is not a confirmed seat. `canBook` gates the button, `booking` is the in-flight state,
-  `error` is the message for the visitor when `book()` rejects.
-- `book()` navigates the whole document to the hosted checkout for a paid service; for a free or
-  pay-in-person service it sets `confirmed`, the only success signal. A visitor returning from
+  `error` is the message for the visitor when `book()` rejects, already Wix's sentence for the
+  server's answer; `errorCode` is that answer's code. See "When booking fails".
+- `book()` navigates the whole document to the hosted checkout for a service paid online; for a
+  free service or one paid in person it sets `confirmed`, the only success signal. A visitor returning from
   checkout is not one. Render the confirmed state from `confirmed` alone.
 
 A sketch of the binding, fields in, markup yours:
@@ -147,6 +167,8 @@ root.addEventListener("click", function (e) {
   else if (d.week === "prev") store.prevWeek();
   else if (d.slot) store.setSelectedSlot(slotByKey(store.getState(), d.slot));
   else if (d.staff !== undefined) store.setStaffId(d.staff || undefined);
+  else if (d.choice) store.setPriceChoice(d.choice);
+  else if (d.pay) store.setPaymentOption(d.pay);
   else if (d.addon) store.toggleAddOn(d.addon);
 });
 root.addEventListener("input", function (e) {
@@ -164,8 +186,10 @@ function render(s) {
       + ' aria-pressed="' + (s.selectedSlot && s.selectedSlot.key === sl.key) + '">' + esc(sl.label) + "</button>";
   });
   slotsEl.innerHTML = html;
+  ctaEl.hidden = service.planOnly; // sold only through a plan: say so instead
   ctaEl.disabled = !s.canBook || s.booking;
-  ctaEl.textContent = s.booking ? "Booking…" : s.ctaState === "requestToBook" ? "Request to book" : "Book";
+  ctaEl.textContent = s.booking ? "Booking…" : (s.ctaState === "requestToBook" ? "Request to book" : "Book")
+    + (s.price ? " · " + (s.priceFrom ? "from " : "") + s.price + (service.pricePer ? " / " + service.pricePer : "") : "");
   errorEl.textContent = s.error || "";
   doneEl.hidden = !s.confirmed;
 }
@@ -173,6 +197,78 @@ function render(s) {
 
 `slotByKey` finds the slot object in `s.days` by its `key`; `esc` escapes `&`, `<`, `>` and `"`
 in anything that came from the site.
+
+## The phone field
+
+Wix refuses a booking whose phone has no country code, so a "PHONE" field is never a bare
+`<input type="tel">`. It is one box holding the country's flag and code, then the number. The flag
+and code are text under a transparent native `<select>` that covers them: a click opens the
+browser's own list, typing a country's name jumps to it, a phone shows its own picker. The helpers
+are in `/js/wix/phone-core.js`; the country list is `/js/wix/phone-countries.js`. Build the
+options once, from `phoneCountryOptions(field.allowedCountries)`, `label` as the text ("Israel
++972", the name first so typing jumps). Both `data-` attributes carry the field's `target` ("phone" here).
+
+```html
+<div class="phone">
+  <label for="phone-number">Phone</label>
+  <div class="phone-box">
+    <span class="phone-country">
+      <span class="phone-flag" aria-hidden="true"></span><span aria-hidden="true">▾</span>
+      <select class="phone-select" aria-label="Country code" data-phone-country="phone"></select>
+    </span>
+    <input id="phone-number" type="tel" autocomplete="tel-national" data-field="phone">
+  </div>
+  <p class="phone-error" role="alert"></p>
+</div>
+```
+
+```js
+import { phoneCountryLabel, phoneCountryOptions } from "/js/wix/phone-core.js";
+
+const phoneFlagEl = document.querySelector(".phone-flag");
+const phoneErrorEl = document.querySelector(".phone-error");
+
+// once, when the form fields arrive (field: the PHONE entry of s.formFields)
+const select = document.querySelector('[data-phone-country="' + field.target + '"]');
+select.innerHTML = phoneCountryOptions(field.allowedCountries)
+  .map(function (c) { return '<option value="' + c.iso2 + '">' + esc(c.label) + "</option>"; }).join("");
+select.addEventListener("change", function () { store.setPhoneCountry(field.target, select.value); });
+
+// in render(s)
+select.value = s.phoneCountries[field.target] || "";
+phoneFlagEl.textContent = phoneCountryLabel(s.phoneCountries[field.target]); // "🇮🇱 +972"
+phoneErrorEl.textContent = s.fieldErrors[field.target] || "";
+```
+
+The stylesheet puts `.phone-country` at `position: relative` and the select over it at
+`position: absolute; inset: 0; opacity: 0; cursor: pointer`, with the box styled like the other
+inputs. The store starts the country on the field's own `defaultCountry` (the owner's setting),
+else the country of the site's default business location (set when it arrives, unless the visitor
+already typed a number or picked a country; the form doesn't wait for it), else the region of the
+browser's language, else "US". `values[target]` is the number as typed;
+`book()` checks it first ("Enter a valid phone number." in `fieldErrors[target]`, nothing sent)
+and sends "+" with the country code and the digits. If Wix still refuses the phone, the same
+message goes to `fieldErrors[target]` and `error` stays empty.
+
+## When booking fails
+
+`book()` can fail at the booking, the cart, the order or the start of the checkout. The store turns
+every failure into Wix Bookings' sentence for it, in `error`, and the server's code in
+`errorCode`; the raw error goes to the console. Show `error` as a line under the button, as it is.
+`errorCode` is for changing the surface, never for text of your own:
+
+- `SLOT_NOT_AVAILABLE`: the time was taken; the visitor picks another.
+- `SESSION_CAPACITY_EXCEEDED`, `SCHEDULE_CAPACITY_EXCEEDED`, `EXCEEDED_ALLOWED_MAX_NUMBER_OF_PARTICIPANTS`:
+  too many seats.
+- `BOOKING_POLICY_VIOLATION`, `VIOLATIONS_WITH_ERROR_SEVERITY`, `INVALID_CHOICES`, `NON_SUFFICIENT_FUNDS`.
+- `PREMIUM_REQUIRED`, `SITE_NOT_ACCEPTING_PAYMENTS`: the site can't take bookings online yet
+  (the owner's plan, see "The owner's links").
+- `UNKNOWN` or any other code: a general "try again" sentence.
+
+A page that calls `bookService` itself gets the same: it rejects with `message` as the visitor's
+sentence and `code` beside it (`/js/wix/booking-errors-core.js`).
+`bookingFailure.formViolations` and `.fieldViolations` carry what the server said about form fields,
+when it said anything; a refused phone is already in `fieldErrors` (see "The phone field").
 
 ## Pages and routes
 
@@ -184,13 +280,18 @@ their own and keep each file small; a page's code travels as text in the upload 
 ## Rules
 
 - Booking goes through the flow store and `bookService`. They own the sequence, the payment
-  option, the staff choice, the seat count, the deposit flag and the form submission shape.
+  option, the price choice, the add-ons, the staff choice, the seat count, the deposit flag and
+  the form submission shape.
+- Choices, add-ons and their prices come from the store. A page that writes its own list of
+  options charges the service's default price, and the owner's later changes never reach it.
 - The button and the confirmed copy follow `ctaState`; a request is not a confirmed seat.
-- Money strings are final: `price`, `basePrice`, `deposit.amount`, `addOnsTotal` as given; ""
-  means unknown, so omit it.
-- The form is `formFields` as given, values keyed by `target`; `required` gates `canBook`.
-- Gate the button on `canBook` and show `error`; `book()` can reject, and that message is for
-  the visitor.
+- Money strings are final: `price`, `basePrice`, `deposit.amount`, a choice's `price`,
+  `addOnsTotal` as given; "" means unknown, so omit it. The total is the cart's, shown at
+  checkout; do not add the strings up.
+- The form is `formFields` as given, values keyed by `target`; `required` gates `canBook`. A
+  "PHONE" field has the country-code picker, and `fieldErrors` shows under its field.
+- Gate the button on `canBook` and show `error` as it is; `book()` can reject, and that message is
+  for the visitor. Never print the rejected error, its JSON or its code.
 - Render the confirmed state only from `confirmed`.
 - Live data or an honest empty state; nothing invented: no reviews, no availability pressure, no
   guarantees, no Wix ids or technical words in visible text.
@@ -205,11 +306,14 @@ their own and keep each file small; a page's code travels as text in the upload 
 `bookings/services/form/{serviceId}` (edit one), `bookings/calendar`,
 `bookings/bookings/bookings-list`, `bookings/staff`, `bookings/availability`,
 `bookings/settings/booking-form-page` (the form), `bookings/settings/policies`,
-`wix-cashier/payments` (connect a payment method); the plan upgrade is
-`https://www.wix.com/upgrade/website?metaSiteId={siteId}`. Completing a booking online, free
-services included, needs a payment method on the site; manual payments are enough for free and
-pay-in-person. Real online payments also need a premium plan. Until then `book()` reports that the
-site is not accepting payments. Give both links in the close.
+`wix-cashier/payments` (connect a payment method). The plan upgrade is
+`https://premium.wix.com/wix/api/premiumStart?siteGuid={siteId}`.
+
+A site on a free plan can't take bookings online yet: `book()` fails with `PREMIUM_REQUIRED` or
+`SITE_NOT_ACCEPTING_PAYMENTS`. This is the plan, not a code failure. In the close, tell the owner,
+in these words: "Your clients can't book this service yet. Upgrade your plan to start accepting
+bookings." with the upgrade link. For services paid online, connecting a payment method is the next
+step (the payments link).
 
 ## Seeding
 
@@ -217,5 +321,5 @@ Per `seed/SEED.md` and `seed/seed-bookings.mjs`: a plain-data plan, run in the s
 its waits (a fresh install provisions the owner's staff resource asynchronously, and the script
 polls for it). Seed three or four services that exercise the surface: an appointment with a
 duration and a price, a free one, a class with weekly sessions, a course when it fits the
-business, a "From" price, a deposit or a manual-approval service where the brief allows, and an
-image per service.
+business, a price by option, an add-on, a service paid in person, a deposit or a manual-approval
+service where the brief allows, and an image per service.

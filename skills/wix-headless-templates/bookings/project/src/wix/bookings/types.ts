@@ -58,10 +58,14 @@ export interface ServiceSummary {
   discountName: string;
   /** True when a discount applies but the amount is only known at checkout (VARIED, add-ons). */
   calculatedAtCheckout: boolean;
-  /** True when the service can be paid with a pricing plan / membership. */
+  /** True when the service can be paid with a pricing plan / membership (`options.pricingPlan` or linked plans). */
   hasPricingPlans: boolean;
-  /** NO_FEE (or a FIXED price of 0): books without a checkout. */
+  /** NO_FEE (or a FIXED price of 0) and not paid with a plan: books without a checkout. */
   free: boolean;
+  /** What `price` is charged per: "month" for a SUBSCRIPTION course, else "" (the whole service). */
+  pricePer: "" | "month";
+  /** SUBSCRIPTION only: how many monthly payments the course takes; null otherwise. */
+  subscription: { payments: number } | null;
   /** Session length in minutes (appointments; classes and courses may have none). */
   durationMinutes: number | null;
   /** "1 hr 30 min" / "45 min" ("" when unknown). */
@@ -111,12 +115,50 @@ export interface ServiceDetail extends ServiceSummary {
   description: string;
   /** The @wix/forms booking-form id (null → the contact-basics fallback form). */
   formId: string | null;
-  /** Derived payment option the booking must send ("ONLINE" | "OFFLINE"). */
-  paymentOption: "ONLINE" | "OFFLINE";
+  /** The payment option a booking sends when the visitor makes no choice ("ONLINE" | "OFFLINE"). */
+  paymentOption: PaymentChoice;
+  /** The ways the visitor may pay: both when the service takes online and in-person payment, else the one it takes; one for a free service and for a SUBSCRIPTION course (ONLINE). */
+  paymentOptions: PaymentChoice[];
+  /** The service is sold only through a pricing plan (`hasPricingPlans`, no online or in-person payment), so this layer cannot book it. */
+  planOnly: boolean;
   /** True → checkout is always required regardless of price (cancellation-fee policy). */
   cancellationFeeEnabled: boolean;
   /** COURSE only; null for appointments and classes. */
   course: CourseSpan | null;
+}
+
+/** How a booking is paid: at Wix checkout, or in person. */
+export type PaymentChoice = "ONLINE" | "OFFLINE";
+
+/** One choice of a service's price option, with its price. */
+export interface PriceChoice {
+  /** The choice's key: the staff member's resource id (STAFF_MEMBER), else the choice id, else a CUSTOM choice's text. */
+  id: string;
+  /** A CUSTOM choice without a choice id: its text, which the booking sends in place of the id; null otherwise. */
+  custom: string | null;
+  /** "Long", a staff member's name, or a duration ("1 hr 30 min"). */
+  label: string;
+  /** Formatted price of the service with this choice ("" when the site sent no currency). */
+  price: string;
+  priceAmount: number;
+  currency: string;
+  /** STAFF_MEMBER options: the staff member's resource id (the slot is booked with them); null otherwise. */
+  staffId: string | null;
+  /** DURATION options: the session length this choice books; null otherwise. */
+  durationMinutes: number | null;
+}
+
+/**
+ * The option a VARIED-price service is priced by: the visitor picks one choice, and the booking
+ * carries it. A service has at most one. Options Wix prices by rule (date and time, number of
+ * participants, location) have no choice to pick and never become one of these.
+ */
+export interface PriceOption {
+  id: string;
+  /** The owner's name for a CUSTOM or DURATION option ("Hair length"); "" for STAFF_MEMBER or when unnamed. */
+  name: string;
+  type: "CUSTOM" | "STAFF_MEMBER" | "DURATION";
+  choices: PriceChoice[];
 }
 
 export interface BookingCategory {
@@ -240,8 +282,14 @@ export interface BookingFormField {
   addressParts?: BookingAddressPart[];
   /** ADDRESS only: what recomputing the parts for a country needs. Not for rendering. */
   addressOverrides?: AddressOverrides;
-  /** ADDRESS only: the owner's pre-selected country (ISO-2), already set as the value's `country`. */
+  /**
+   * ADDRESS: the owner's pre-selected country (ISO-2), already set as the value's `country`.
+   * PHONE: the country the owner set for the number's code (ISO-2); the store's `phoneCountries`
+   * holds the one in use (this, else the visitor's locale region, else "US").
+   */
   defaultCountry?: string;
+  /** PHONE only: the countries the owner accepts numbers from (ISO-2); absent means every country. */
+  allowedCountries?: string[];
 }
 
 /** One part of an ADDRESS field — its own control; `sub` is also the key in the submitted object. */

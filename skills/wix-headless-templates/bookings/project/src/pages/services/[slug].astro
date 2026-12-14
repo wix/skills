@@ -63,7 +63,7 @@ try {
       {service.tagLine && <p class="mt-1 text-muted-foreground">{service.tagLine}</p>}
       <p class="mt-2 text-sm text-muted-foreground">
         {service.durationLabel ? `${service.durationLabel} · ` : ""}
-        {service.price && <span class="text-foreground">{service.priceFrom ? "From " : ""}{service.price}</span>}
+        {service.price && <span class="text-foreground">{service.priceFrom ? "From " : ""}{service.price}{service.pricePer ? ` / ${service.pricePer}` : ""}</span>}
         {service.basePrice && <s class="ml-1">{service.basePrice}</s>}
         {service.discountName && <span class="ml-1 text-xs">{service.discountName}</span>}
       </p>
