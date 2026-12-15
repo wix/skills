@@ -72,6 +72,8 @@ size, or a `modifierGroups` entry) when the restaurant takes orders, so the dish
   `price` is the up-charge (0 when omitted); `preSelected` picks the default. Modifiers and groups
   are created as their own entities and referenced by id.
 - `acceptSpecialRequests` — `true` lets the visitor leave a note on that dish (sent on the cart line).
+- A menu belongs to one business location. On a site with one location Wix binds it; on a site
+  with several the seed names the default location (Wix refuses a menu that names none there).
 - `currency` — 3-letter ISO code at the top of the plan, set **only when the brief names one**: a
   sentence about currency, or a price written with its unit ("9 dollars", "$9", "€20"). Do **not**
   infer it from a language, a country, or an address. The seed sets the site to it before creating

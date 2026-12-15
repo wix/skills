@@ -208,7 +208,7 @@ export function itemBody(it, { variantIds = [], groupIds = [] } = {}) {
  * docs: https://dev.wix.com/docs/api-reference/business-solutions/restaurants/menus/sections/bulk-create-sections.md
  * docs: https://dev.wix.com/docs/api-reference/business-solutions/restaurants/menus/menus/create-menu.md
  */
-export async function createMenu(ctx, menu) {
+export async function createMenu(ctx, menu, businessLocationId) {
   const flat = [];
   menu.sections.forEach((sec, si) => (sec.items || []).forEach((it) => flat.push({ ...it, _section: si })));
 
@@ -256,7 +256,8 @@ export async function createMenu(ctx, menu) {
   const sectionIds = bulkEntities(secRes).map((s) => s?.id);
 
   // STEP 5 — create the menu (single create wraps in `menu`), carrying its sectionIds.
-  // businessLocationId omitted -> binds to the site's default (main) location.
+  // businessLocationId omitted -> binds to the site's only location. A site with several refuses
+  // that (400 MultipleLocationsException), so setupRestaurants passes the default location's id.
   const menuRes = await req(ctx, "/restaurants/menus/v1/menus", {
     body: {
       menu: {
@@ -264,6 +265,7 @@ export async function createMenu(ctx, menu) {
         ...(menu.description ? { description: menu.description } : {}),
         visible: true,
         sectionIds,
+        ...(businessLocationId ? { businessLocationId } : {}),
       },
     },
   });
@@ -437,6 +439,17 @@ export async function enableOnlineReservations(ctx, reservationLocationId, revis
  * ONE-CALL seed: Menus install (+ a report of what the app already holds) → menus bottom-up → images →
  * ordering add-on → reservations add-on, ids threaded in memory. The default path.
  */
+/**
+ * The location a new menu belongs to on a site with several: the default one, else the first.
+ * undefined on a site with one location or none, where Create Menu binds the menu itself.
+ * docs: https://dev.wix.com/docs/api-reference/business-management/locations/list-locations.md
+ */
+export async function menuLocationWhenSeveral(ctx) {
+  const list = await req(ctx, "/locations/v1/locations", { method: "GET" });
+  const locations = list.locations ?? [];
+  return locations.length > 1 ? (locations.find((l) => l.default) ?? locations[0]).id : undefined;
+}
+
 export async function setupRestaurants(ctx, plan) {
   // Before any item exists: an item's price is stored in the site currency.
   if (plan.currency) await setSiteCurrency(ctx, plan.currency);
@@ -448,8 +461,9 @@ export async function setupRestaurants(ctx, plan) {
   // never deleted.
   const preexistingMenus = await readPreexistingMenus(ctx, { tries: wasPresent ? 1 : 8 }).catch(() => []);
 
+  const menuLocationId = menusPlan.length ? await menuLocationWhenSeveral(ctx) : undefined;
   const createdMenus = [];
-  for (const m of menusPlan) createdMenus.push(await createMenu(ctx, m));
+  for (const m of menusPlan) createdMenus.push(await createMenu(ctx, m, menuLocationId));
 
   // image pass — resolve each item's image (import by url / generate by prompt) in ONE
   // parallel wave (restaurants binds by file id), then bulk full-replace with revision +
