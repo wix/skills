@@ -42,6 +42,8 @@ export interface OutlineStep {
   sectionId: string;
   title: string;
   type: StepType;
+  /** In the program's free preview (Freemium on, the step before the paywall divider): a member can read it before joining. */
+  preview: boolean;
 }
 
 /** A section (a week, a module, a day) with its steps in order. */
@@ -58,6 +60,8 @@ export interface ProgramDetail extends ProgramSummary {
   /** The rules the participant flow applies (`restrictions`). */
   resolveStepsInOrder: boolean;
   hideFutureSteps: boolean;
+  /** Freemium is on: the steps marked `preview` are free to read for a logged-in member (./preview-store). */
+  freePreview: boolean;
   sections: OutlineSection[];
 }
 

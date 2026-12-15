@@ -104,6 +104,24 @@ export function errorCode(e: unknown): string | undefined {
   return err?.details?.applicationError?.code ?? err?.code ?? err?.response?.data?.details?.applicationError?.code;
 }
 
+// ---- free preview ----------------------------------------------------------------------------------
+
+/**
+ * Create Preview Member's error that means the member can already read the free preview: a record
+ * exists (409 ALREADY_EXISTS). 428 ALREADY_ENROLLED (a participant, for example one whose plan
+ * ended) is not a preview: the panel offers the plan again.
+ */
+export function previewReady(code: string | undefined): boolean {
+  return code === "ALREADY_EXISTS";
+}
+
+/** The line a failed free-preview read shows. PREMIUM_PLAN_REQUIRED: the site has no Premium plan (a site-owner task). */
+export function previewErrorMessage(code: string | undefined): string {
+  if (code === "PREMIUM_PLAN_REQUIRED") return "The free preview is not open yet. Please check back soon.";
+  if (code === "ALREADY_ENROLLED") return "You are already in this program. Get a plan to continue.";
+  return "We could not open this lesson. Please try again.";
+}
+
 // ---- dates -----------------------------------------------------------------------------------------
 
 /** "YYYY-MM-DD" + n days → "YYYY-MM-DD" (calendar arithmetic in UTC: no zone shift). */
