@@ -65,6 +65,10 @@ async function run() {
     try { await api('GET', '/restaurants/menus/v1/menus'); break; } catch (e) { if (i === 7) throw e; await wait(2000); }
   }
 
+  // A site with several locations refuses a menu that names none: the default one, else the first.
+  const places = (await api('GET', '/locations/v1/locations')).locations || [];
+  const menuLocationId = places.length > 1 ? (places.find((l) => l.default) || places[0]).id : undefined;
+
   const menus = [];
   const withImages = [];
   for (const menu of plan.menus) {
@@ -105,7 +109,8 @@ async function run() {
         name: s.name, ...(s.description ? { description: s.description } : {}), visible: true,
         itemIds: items.filter((it, i) => it && flat[i].section === section).map((it) => it.id) })) }));
     const created = (await api('POST', '/restaurants/menus/v1/menus', { menu: { name: menu.name,
-      ...(menu.description ? { description: menu.description } : {}), visible: true, sectionIds } })).menu;
+      ...(menu.description ? { description: menu.description } : {}), visible: true, sectionIds,
+      ...(menuLocationId ? { businessLocationId: menuLocationId } : {}) } })).menu;
     menus.push({ menuId: created.id, name: menu.name, sectionIds, itemIds: items.map((it) => it?.id) });
     flat.forEach((it, i) => {
       if (items[i] && (it.imageUrl || it.imageMediaId)) withImages.push({ plan: it, item: items[i], body: bodies[i] });
