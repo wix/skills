@@ -1,7 +1,8 @@
 // REFERENCE participant view: progress, the outline with each step's access, the opened step's body
-// and "Mark as complete". A locked step shows when it opens (or that the earlier steps come first);
+// and "Mark as complete" (a QUIZ step: the quiz, ./QuizStep). A locked step shows when it opens (or that the earlier steps come first);
 // a hidden step is not rendered. The body HTML comes sanitized from the core (rich-content).
 import { useParticipant } from "../../hooks/online-programs/useParticipant";
+import QuizStep from "./QuizStep";
 import { formatDay } from "../../wix/online-programs/programs-core";
 import type { ParticipationClient } from "../../wix/online-programs/participation";
 import type { ParticipantStep, ProgramDetail } from "../../wix/online-programs/types";
@@ -76,7 +77,9 @@ export default function ParticipantView({ program, participantId, client }: Part
           <h2 className="text-lg font-semibold">{current.title}</h2>
           {current.videoUrl && <video src={current.videoUrl} controls className="mt-4 w-full rounded-lg" />}
           {current.html && <div className={BODY_CLASS} dangerouslySetInnerHTML={{ __html: current.html }} />}
-          {current.type === "QUIZ" && <p className="mt-4 text-sm text-muted-foreground">This step is a quiz. Open it in the Wix app to take it.</p>}
+          {current.type === "QUIZ" && (
+            <QuizStep key={current.id} quizId={current.quizId} completed={currentStep?.access === "completed"} complete={(id) => complete(current.id, id)} participantId={participantId} client={client} />
+          )}
           {current.type !== "QUIZ" && currentStep?.access !== "completed" && (
             <button
               type="button"

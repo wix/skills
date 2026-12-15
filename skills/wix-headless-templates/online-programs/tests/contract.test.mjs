@@ -53,6 +53,8 @@ const load = async (root) => ({
   programStore: await import(new URL(`${root}program-store.ts`, import.meta.url).href),
   participantStore: await import(new URL(`${root}participant-store.ts`, import.meta.url).href),
   programsStore: await import(new URL(`${root}programs-store.ts`, import.meta.url).href),
+  quizCore: await import(new URL(`${root}quiz-core.ts`, import.meta.url).href),
+  quizStore: await import(new URL(`${root}quiz-store.ts`, import.meta.url).href),
 });
 const rest = {
   programs: await import(`${REST}programs.ts`),
@@ -81,6 +83,26 @@ const outline = (delay2 = 7) => [
   { id: S2, title: 'Week 2', delayInDays: delay2, steps: [{ id: C, sectionId: S2, title: 'Lesson 2', type: 'ARTICLE' }] },
 ];
 const program = (over = {}) => ({ selfPaced: true, startDate: '', resolveStepsInOrder: false, hideFutureSteps: false, sections: outline(), ...over });
+const Q = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa4';
+const QUIZ = '55555555-5555-4555-8555-555555555555';
+const SUB = '66666666-6666-4666-8666-666666666666';
+/** A quiz's form as Get Form returns it to a member: no answer key; the array order is not the display order. */
+const quizForm = (extra = []) => ({
+  form: {
+    id: QUIZ, properties: { name: 'Week 1 check' }, namespace: 'wix.achievements.quizzes.v1.quiz',
+    formFields: [
+      { id: 'f3', identifier: 'QUIZ_SHORT_TEXT', fieldType: 'INPUT', hidden: false, inputOptions: { target: 'q3', required: true, inputType: 'STRING', stringOptions: { componentType: 'TEXT_INPUT', textInputOptions: { label: 'Type yes.' } } } },
+      { id: 'f1', identifier: 'QUIZ_SINGLE_CHOICE', fieldType: 'INPUT', hidden: false, inputOptions: { target: 'q1', required: true, inputType: 'STRING', stringOptions: { componentType: 'RADIO_GROUP', radioGroupOptions: { label: 'Sky colour?', options: [{ label: 'Blue', value: 'Blue' }, { label: 'B) Green', value: 'B' }] } } } },
+      { id: 'f2', identifier: 'QUIZ_MULTI_CHOICE', fieldType: 'INPUT', hidden: false, inputOptions: { target: 'q2', required: true, inputType: 'ARRAY', arrayOptions: { componentType: 'CHECKBOX_GROUP', checkboxGroupOptions: { label: 'Even numbers?', options: [{ label: '2', value: '2' }, { label: '3', value: '3' }, { label: '4', value: '4' }] } } } },
+      { id: 'f4', identifier: 'QUIZ_LONG_TEXT', fieldType: 'INPUT', hidden: false, inputOptions: { target: 'q4', required: false, inputType: 'STRING', stringOptions: { componentType: 'TEXT_INPUT', textInputOptions: { label: 'What did you learn?' } } } },
+      { id: 'sub', identifier: 'SUBMIT_BUTTON', fieldType: 'DISPLAY', hidden: false },
+      ...extra,
+    ],
+    steps: [{ id: 'st', layout: { large: { items: [
+      { fieldId: 'f4', row: 3, column: 0 }, { fieldId: 'f1', row: 0, column: 0 }, { fieldId: 'f2', row: 1, column: 0 }, { fieldId: 'f3', row: 2, column: 0 }, { fieldId: 'sub', row: 4, column: 0 },
+    ] } } }],
+  },
+});
 const access = (sections) => sections.flatMap((s) => s.steps.map((t) => `${t.title}:${t.access}${t.opensOn ? '@' + t.opensOn : ''}${t.lockReason ? '/' + t.lockReason : ''}`));
 
 for (const [name, root] of Object.entries(ROOTS)) {
@@ -247,6 +269,154 @@ for (const [name, root] of Object.entries(ROOTS)) {
     const j = m.core.joinStateFrom({ id: 'app-1', status: 'APPROVED', paymentStatus: 'PAYMENT_CANCELED', paymentInfo: { paidPlanIds: [PLAN] } }, true);
     assert.equal(j.status, 'checkout');
     assert.deepEqual(j.planIds, [PLAN]);
+  });
+
+  test(`${name}: a quiz from its form — display order, kinds, submitted values; another kind is not supported`, () => {
+    const { toQuiz, missingAnswers, quizSubmissionBody, toQuizResult } = m.quizCore;
+    assert.equal(m.core.toStepContent({ id: Q, stepType: 'QUIZ', quizOptions: { id: QUIZ }, description: { title: 'Quiz' } }, String).quizId, QUIZ);
+    assert.equal(m.core.toStepContent({ _id: Q, stepType: 'QUIZ', quizOptions: { _id: QUIZ } }, String).quizId, QUIZ); // the SDK's shape
+    assert.equal(m.core.toStepContent({ id: A, stepType: 'ARTICLE', quizOptions: { id: QUIZ } }, String).quizId, '');
+    const quiz = toQuiz(quizForm().form);
+    assert.equal(quiz.id, QUIZ);
+    assert.equal(quiz.title, 'Week 1 check');
+    assert.equal(quiz.supported, true);
+    assert.deepEqual(quiz.questions.map((q) => `${q.target}:${q.kind}:${q.question}:${q.required}`), ['q1:single:Sky colour?:true', 'q2:multi:Even numbers?:true', 'q3:short:Type yes.:true', 'q4:long:What did you learn?:false']);
+    assert.deepEqual(quiz.questions[0].options, [{ label: 'Blue', value: 'Blue' }, { label: 'B) Green', value: 'B' }]);
+    assert.equal(toQuiz(quizForm([{ id: 'f5', identifier: 'QUIZ_NUMBER', fieldType: 'INPUT', inputOptions: { target: 'q5', inputType: 'NUMBER', numberOptions: { label: 'How many?' } } }]).form).supported, false);
+    assert.equal(toQuiz({ id: QUIZ, formFields: [] }).supported, false);
+    // a form with only a small layout keeps its order
+    const small = quizForm().form;
+    small.steps = [{ id: 'st', layout: { small: small.steps[0].layout.large } }];
+    assert.deepEqual(toQuiz(small).questions.map((q) => q.target), ['q1', 'q2', 'q3', 'q4']);
+    assert.deepEqual(missingAnswers(quiz, { q1: 'B', q2: [], q3: '  ' }), ['q2', 'q3']);
+    assert.deepEqual(quizSubmissionBody(quiz, { q1: 'B', q2: ['2', '4'], q3: 'yes', q4: '' }), { quizSubmission: { quizId: QUIZ, answers: { q1: { value: 'B' }, q2: { value: ['2', '4'] }, q3: { value: 'yes' } } } });
+    assert.deepEqual(toQuizResult({ id: SUB, evaluationStatus: 'FAILED', earnedGrade: 25, passingGrade: 75, remainingAttemptCount: 2 }), { submissionId: SUB, passed: false, earnedGrade: 25, passingGrade: 75, remainingAttempts: 2 });
+    assert.deepEqual(toQuizResult({ _id: SUB, evaluationStatus: 'COMPLETED' }), { submissionId: SUB, passed: true, earnedGrade: null, passingGrade: null, remainingAttempts: null });
+  });
+
+  test(`${name}: quiz store over the REST twin — a fail shows attempts left, a pass completes the step and opens the next`, async () => {
+    const quizProgram = program({ resolveStepsInOrder: true, sections: [{ id: S1, title: 'Week 1', delayInDays: 0, steps: [{ id: Q, sectionId: S1, title: 'Quiz', type: 'QUIZ' }, { id: C, sectionId: S1, title: 'Lesson 2', type: 'ARTICLE' }] }] });
+    let attempt = 0;
+    let saves = 0;
+    let formDown = false;
+    fake.respond((method, path, body) => {
+      if (path === `/online-programs/v3/participants/${PART}`) return { participant: { id: PART, enrollmentInfo: { startDate: '2027-01-01' } } };
+      if (path === '/online-programs/participants/v3/resolved-steps/query') return { resolvedSteps: [] };
+      if (path === `/form-schema-service/v4/forms/${QUIZ}`) {
+        if (formDown) throw new fake.WixApiError('unavailable', 503);
+        return quizForm();
+      }
+      if (path === '/online-programs/v1/quiz-submissions') {
+        attempt++;
+        const passed = body.quizSubmission.answers.q3.value === 'yes';
+        return { quizSubmission: { id: `${SUB.slice(0, -1)}${attempt}`, quizId: QUIZ, evaluationStatus: passed ? 'COMPLETED' : 'FAILED', earnedGrade: passed ? 100 : 67, passingGrade: 75, remainingAttemptCount: 3 - attempt } };
+      }
+      if (path === `/online-programs/participants/v3/resolved-steps/upsert/participant/${PART}/step/${Q}`) {
+        if (++saves === 1) throw new fake.WixApiError('unavailable', 503);
+        return { resolvedStep: { status: 'COMPLETED' } };
+      }
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const lessons = m.participantStore.createParticipantStore({ program: quizProgram, participantId: PART, todayDay: '2027-01-20', progressDelayMs: 1 });
+    lessons.start();
+    await settled();
+    assert.deepEqual(access(lessons.getState().sections), ['Quiz:available', 'Lesson 2:locked/order']);
+    const quiz = m.quizStore.createQuizStore({ quizId: QUIZ, participantId: PART, complete: (id) => lessons.complete(Q, id) });
+    quiz.start();
+    await settled();
+    assert.equal(fake.requests.at(-1).method, 'GET');
+    assert.equal(quiz.getState().quiz.questions.length, 4);
+    // a required question left empty: no attempt is used
+    quiz.setAnswer('q1', 'Blue');
+    assert.equal(await quiz.submit(), false);
+    assert.equal(quiz.getState().error, 'Answer every question.');
+    assert.equal(attempt, 0);
+    // a fail: the grade and the attempts left; the step stays open, nothing is saved
+    quiz.setAnswer('q2', ['2', '4']);
+    quiz.setAnswer('q3', 'no');
+    assert.equal(await quiz.submit(), false);
+    assert.deepEqual(quiz.getState().result, { submissionId: `${SUB.slice(0, -1)}1`, passed: false, earnedGrade: 67, passingGrade: 75, remainingAttempts: 2 });
+    assert.equal(saves, 0);
+    // a pass whose save fails: the next submit retries only the save, with the same submission
+    quiz.setAnswer('q3', 'yes');
+    assert.equal(await quiz.submit(), false);
+    assert.equal(quiz.getState().result.passed, true);
+    assert.match(quiz.getState().error, /wasn't saved/);
+    // the member opens another step and comes back: a new store keeps the pass and saves it, no new
+    // attempt — even when the questions don't load; another member's store does not get it
+    quiz.stop();
+    const other = m.quizStore.createQuizStore({ quizId: QUIZ, participantId: 'someone-else', complete: async () => true });
+    other.start();
+    await settled();
+    assert.equal(other.getState().result, null);
+    other.stop();
+    formDown = true;
+    const back = m.quizStore.createQuizStore({ quizId: QUIZ, participantId: PART, complete: (id) => lessons.complete(Q, id) });
+    back.start();
+    await settled();
+    assert.equal(back.getState().quiz.supported, false);
+    assert.equal(back.getState().result.passed, true);
+    assert.match(back.getState().error, /wasn't saved/);
+    assert.equal(await back.submit(), true);
+    assert.equal(attempt, 2);
+    assert.deepEqual(fake.requests.at(-1).body, { resolvedStep: { participantId: PART, programStepId: Q, quizSubmissionId: `${SUB.slice(0, -1)}2` } });
+    assert.equal(back.getState().completed, true);
+    assert.deepEqual(access(lessons.getState().sections), ['Quiz:completed', 'Lesson 2:available']);
+    back.stop();
+    // once saved, the pass is forgotten
+    const later = m.quizStore.createQuizStore({ quizId: QUIZ, participantId: PART, complete: async () => true });
+    later.start();
+    await settled();
+    assert.equal(later.getState().result, null);
+    later.stop();
+    lessons.stop();
+  });
+
+  test(`${name}: quiz store — no attempts left is a state; a quiz Wix grades FAILED does not complete the step`, async () => {
+    fake.respond((method, path) => {
+      if (path === `/form-schema-service/v4/forms/${QUIZ}`) return quizForm();
+      if (path === '/online-programs/v1/quiz-submissions') throw new fake.WixApiError('Attempts limit exceeded', 428, 'ATTEMPTS_LIMIT_EXCEEDED');
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const quiz = m.quizStore.createQuizStore({ quizId: QUIZ, complete: async () => { throw new Error('no save on a refused attempt'); } });
+    quiz.start();
+    await settled();
+    for (const [t, v] of [['q1', 'Blue'], ['q2', ['2']], ['q3', 'yes']]) quiz.setAnswer(t, v);
+    assert.equal(await quiz.submit(), false);
+    assert.equal(quiz.getState().noAttemptsLeft, true);
+    assert.equal(quiz.getState().error, null);
+    assert.equal(await quiz.submit(), false);
+    assert.equal(fake.requests.filter((r) => r.path === '/online-programs/v1/quiz-submissions').length, 1);
+    quiz.stop();
+
+    fake.respond((method, path) => {
+      if (path === `/online-programs/v3/participants/${PART}`) return { participant: { id: PART, enrollmentInfo: { startDate: '2027-01-01' } } };
+      if (path === '/online-programs/participants/v3/resolved-steps/query') return { resolvedSteps: [] };
+      if (path.includes('/resolved-steps/upsert/')) return { resolvedStep: { status: 'FAILED' } };
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const lessons = m.participantStore.createParticipantStore({ program: program(), participantId: PART, todayDay: '2027-01-20' });
+    lessons.start();
+    await settled();
+    assert.equal(await lessons.complete(A, SUB), false);
+    assert.equal(lessons.getState().sections[0].steps[0].access, 'available');
+    lessons.stop();
+
+    // the member leaves the quiz while Wix grades a pass: the attempt is used, so the pass is still saved
+    fake.respond((method, path) => {
+      if (path === `/form-schema-service/v4/forms/${QUIZ}`) return quizForm();
+      if (path === '/online-programs/v1/quiz-submissions') return { quizSubmission: { id: SUB, quizId: QUIZ, evaluationStatus: 'COMPLETED', earnedGrade: 100, passingGrade: 75, remainingAttemptCount: 1 } };
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const saved = [];
+    const left = m.quizStore.createQuizStore({ quizId: QUIZ, complete: async (id) => { saved.push(id); return true; } });
+    left.start();
+    await settled();
+    for (const [t, v] of [['q1', 'Blue'], ['q2', ['2', '4']], ['q3', 'yes']]) left.setAnswer(t, v);
+    const pending = left.submit();
+    left.stop();
+    assert.equal(await pending, true);
+    assert.deepEqual(saved, [SUB]);
   });
 
   test(`${name}: participant store — completed steps from every page; the last lesson picked stays open`, async () => {
@@ -449,7 +619,7 @@ test('seed: a quiz becomes a Create Quiz body; invalid definitions fail before t
   assert.equal(buildStep('SEC', { title: 'Read' }, null, null).quizOptions, undefined);
 });
 
-test('seed: a failed quiz is skipped with a warning; a quiz before other in-order steps warns', async () => {
+test('seed: a failed quiz is skipped with a warning; a quiz before other in-order steps is fine', async () => {
   const { createProgram } = await import(new URL('../seed/seed-online-programs.mjs', import.meta.url).href);
   const realFetch = globalThis.fetch;
   const run = async (quizStatus, program, quizStepStatus = 200) => {
@@ -494,7 +664,7 @@ test('seed: a failed quiz is skipped with a warning; a quiz before other in-orde
   assert.equal(quizBody.quiz.settings.title, 'Check');
   const steps = made.calls.filter((c) => c.path.endsWith('/steps')).map((c) => c.body.step);
   assert.deepEqual(steps.map((s) => [s.stepType, s.quizOptions?.id]), [['QUIZ', 'QUIZ1'], ['ARTICLE', undefined]]);
-  assert.match(made.out.warnings.join('\n'), /in an in-order program the steps after it stay locked/);
+  assert.equal(made.out.warnings.length, 0);
 
   // Not a quiz refusal (a 5xx): thrown, so the program stays an incomplete draft.
   await assert.rejects(run(500, program(false)), (e) => e.programId === 'P1' && /-> 500/.test(e.message));

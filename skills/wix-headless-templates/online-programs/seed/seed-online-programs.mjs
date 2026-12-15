@@ -267,7 +267,6 @@ export async function createProgram(ctx, p, image) {
 }
 
 async function addContent(ctx, programId, p, out) {
-  const all = (p.sections ?? []).flatMap((sec) => sec.steps ?? []);
   for (const sec of p.sections ?? []) {
     const s = await req(ctx, `${OP}/sections`, {
       body: { section: { programId, description: { title: sec.title }, delayInDays: sec.delayInDays ?? 0 } },
@@ -286,9 +285,6 @@ async function addContent(ctx, programId, p, out) {
               "(Online Programs installed before it became a dependency, or a site made from an Online Programs template), add the quiz in the dashboard",
           );
           continue;
-        }
-        if (p.resolveStepsInOrder && all.indexOf(step) < all.length - 1) {
-          out.warnings.push(`quiz "${step.title}": this site has no quiz-taking UI, and in an in-order program the steps after it stay locked until it is completed; put the quiz last`);
         }
       }
       let videoId = null;

@@ -9,7 +9,7 @@ export type UseParticipantOptions = ParticipantStoreOptions;
 
 export interface UseParticipant extends ParticipantState {
   open(stepId: string): Promise<boolean>;
-  complete(stepId: string): Promise<boolean>;
+  complete(stepId: string, quizSubmissionId?: string): Promise<boolean>;
 }
 
 /** The options are read once, on mount — another participant is another mount. */

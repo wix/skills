@@ -79,9 +79,9 @@ is multiple choice, an `answer` without `options` is short text, and a question 
 long-text answer (not graded). The `answer` must be one of the `options`. `passingGrade` (0–100) and
 `attempts` are optional.
 
-These pages have no quiz-taking UI: the participant view shows a note on a quiz step. In a program
-with `resolveStepsInOrder`, the steps after a quiz stay locked until the quiz step is completed, so
-put the quiz last (the seed warns otherwise).
+The member takes the quiz on the program page. In a program with `resolveStepsInOrder`, the steps
+after a quiz open once the member passes it, so a quiz can sit anywhere in the program. Give
+`attempts` enough room to fail once (or leave it out): a member with no attempts left can't pass.
 
 A quiz that Wix refuses (`INVALID_QUIZ`, or the site's quiz step limit) is skipped with a warning,
 and the rest of the program is still created. Any other failure leaves the program an incomplete
