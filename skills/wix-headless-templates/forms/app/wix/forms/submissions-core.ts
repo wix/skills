@@ -267,6 +267,7 @@ function violationEntries(err: unknown): Raw[] {
 export function submissionErrors(err: unknown, fields: FormFieldDto[]): Record<string, string> {
   const byTarget = new Map(fields.map((f) => [f.target, f]));
   const out: Record<string, string> = {};
+  const formatRefused = new Set<string>();
 
   for (const entry of violationEntries(err)) {
     const path: string | undefined = entry?.errorPath;
@@ -275,6 +276,10 @@ export function submissionErrors(err: unknown, fields: FormFieldDto[]): Record<s
     if (!field) continue;
     // Wix's own errorMessage is the validator's internal wording — debug only, unless the owner wrote it.
     console.debug("forms: server violation", path, entry.errorType, entry.errorMessage);
+    // A phone that is not a number gets FORMAT_ERROR and, after it, NOT_ALLOWED_VALUE_ERROR ("country
+    // code must correspond to one from allowed countries") even when its country is allowed: the first one stands.
+    if (field.control === "phone" && entry.errorType === "NOT_ALLOWED_VALUE_ERROR" && formatRefused.has(path)) continue;
+    if (entry.errorType === "FORMAT_ERROR") formatRefused.add(path);
     out[path] = entry.useCustomErrorMessage && entry.errorMessage ? String(entry.errorMessage) : messageFor(entry.errorType, field, path);
   }
   return out;

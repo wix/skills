@@ -10,6 +10,7 @@
 import { completeReservation, fetchReservationLocations, fetchReservationSlots, holdReservation, requestReservation } from "./reservations";
 import { holdSecondsLeft as secondsLeft, resolveApproval, validateReservee } from "./reservations-core";
 import { zonedDayKey, zonedIso } from "./time-core";
+import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, isValidPhone, toInternationalPhone } from "../phone-core";
 import type { ReservationConfirmation, ReservationHold, ReservationLocationInfo, ReservationReservee, ReservationSlot } from "./types";
 
 /** Everything a reservation surface renders from. Read it with getState() or through a subscription. */
@@ -35,6 +36,12 @@ export interface ReservationState {
   /** Seconds until the hold lapses, ticking; null when nothing is held. */
   holdSecondsLeft: number | null;
   reservee: ReservationReservee;
+  /**
+   * The phone field's country (ISO-2): the picker's value. Starts on the location's country, else the
+   * region of the visitor's locale, else "US". `reservee.phone` is the number as typed; confirm()
+   * sends "+<country code><number>".
+   */
+  phoneCountry: string;
   /** Validation messages per field (firstName, lastName, phone, email, custom:<id>) against the location's form; {} when valid. */
   fieldErrors: Record<string, string>;
   /** True when a slot is picked (and held, on the AUTOMATIC path), the form validates, and nothing is in flight — gate the CTA. */
@@ -59,6 +66,8 @@ export interface ReservationStore {
   /** Pick a slot: AUTOMATIC approval holds it for 10 minutes; MANUAL approval just selects it (no hold). Then render the form. */
   holdSlot(slot: ReservationSlot): Promise<void>;
   setReserveeField(field: "firstName" | "lastName" | "phone" | "email", value: string): void;
+  /** The phone field's country (ISO-2); an unknown code is ignored. */
+  setPhoneCountry(iso2: string): void;
   setMarketingConsent(value: boolean): void;
   setCustomField(id: string, value: string): void;
   /** Reserve the held slot, or send the approval request — by `approval`. */
@@ -78,6 +87,8 @@ export function createReservationStore(): ReservationStore {
   let held: ReservationHold | null = null;
   let holdSecondsLeft: number | null = null;
   let reservee: ReservationReservee = { firstName: "", phone: "", lastName: "", email: "", customFields: {} };
+  let phoneCountry = defaultPhoneCountry();
+  let phoneCountryPicked = false; // the visitor chose a country: a location change leaves it
   let confirmed: ReservationConfirmation | null = null;
   let loading = false;
   let error: string | null = null;
@@ -120,13 +131,20 @@ export function createReservationStore(): ReservationStore {
     date = zonedDayKey(new Date(), loc.timeZone);
     partySize = Math.min(Math.max(partySize, loc.partySizeMin), Math.max(loc.partySizeMax, loc.partySizeMin));
     reservee = { ...reservee, marketingConsent: loc.form.marketingCheckbox ? loc.form.marketingCheckbox.checkedByDefault : undefined };
+    if (!phoneCountryPicked && !reservee.phone.trim()) phoneCountry = defaultPhoneCountry({ businessCountry: loc.country });
   };
+  // What Wix gets and what is validated: the phone as "+<country code><digits>". A number that can't
+  // be one for the picked country stays as typed, which the form check then refuses.
+  const sentReservee = (): ReservationReservee => ({
+    ...reservee,
+    phone: !reservee.phone.trim() || isValidPhone(phoneCountry, reservee.phone) ? toInternationalPhone(phoneCountry, reservee.phone) : reservee.phone.replace(/^\s*\+/, ""),
+  });
 
   function getState(): ReservationState {
     if (snapshot) return snapshot;
     const location = currentLocation();
     const approval = approvalFor(location);
-    const check = location ? validateReservee(reservee, location.form) : { ok: false, errors: {} };
+    const check = location ? validateReservee(sentReservee(), location.form) : { ok: false, errors: {} };
     const picked = approval === "MANUAL" ? !!selectedSlot : !!held;
     snapshot = {
       locations,
@@ -140,6 +158,7 @@ export function createReservationStore(): ReservationStore {
       held,
       holdSecondsLeft,
       reservee,
+      phoneCountry,
       fieldErrors: check.errors,
       canConfirm: picked && check.ok && !loading,
       confirmed,
@@ -149,7 +168,11 @@ export function createReservationStore(): ReservationStore {
     return snapshot;
   }
 
-  const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  // Wix's refusal of the phone ("reservation.reservee.phone is not correct") reads as the form's own message.
+  const fail = (e: unknown) => {
+    const message = e instanceof Error ? e.message : String(e);
+    return /phone/i.test(message) && /not correct|INCORRECT_PHONE|country code/i.test(message) ? PHONE_ERROR_MESSAGE : message;
+  };
 
   return {
     getState,
@@ -241,6 +264,13 @@ export function createReservationStore(): ReservationStore {
       reservee = { ...reservee, [field]: value };
       emit();
     },
+    setPhoneCountry(iso2) {
+      const code = findPhoneCountry(iso2)?.iso2;
+      if (!code || code === phoneCountry) return;
+      phoneCountry = code;
+      phoneCountryPicked = true;
+      emit();
+    },
     setMarketingConsent(value) {
       reservee = { ...reservee, marketingConsent: value };
       emit();
@@ -254,12 +284,15 @@ export function createReservationStore(): ReservationStore {
       if (!loc || !selectedSlot) return;
       const manual = approvalFor(loc) === "MANUAL" || selectedSlot.manualApproval || !held;
       if (!manual && !held) return;
+      // The form's own check first: nothing is sent for details Wix would refuse, and the hold stays.
+      const check = validateReservee(sentReservee(), loc.form);
+      if (!check.ok) { error = Object.values(check.errors)[0] ?? null; emit(); return; }
       error = null; loading = true;
       emit();
       try {
         confirmed = manual
-          ? await requestReservation(loc.id, selectedSlot.startIso, partySize, reservee, loc.form)
-          : await completeReservation(held!, reservee, loc.form);
+          ? await requestReservation(loc.id, selectedSlot.startIso, partySize, sentReservee(), loc.form)
+          : await completeReservation(held!, sentReservee(), loc.form);
         held = null; selectedSlot = null; clearTimer();
       } catch (e) {
         error = fail(e);

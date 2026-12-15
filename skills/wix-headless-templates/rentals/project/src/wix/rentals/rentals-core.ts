@@ -327,7 +327,23 @@ export const FALLBACK_FIELDS: RentalFormField[] = [
 ];
 const FIELD_TYPES = ["STRING", "EMAIL", "PHONE", "NUMBER", "URL"];
 
-/** Flat, render-ready fields from a form summary (+ the full schema for `required`); never empty. */
+/**
+ * A PHONE field's own settings, from the schema's `formFields[]` entry with the same target:
+ * `phoneInputOptions.defaultCountryCode` and `validation.phoneOptions.allowedCountryCodes`. Empty
+ * when the schema has neither.
+ */
+export function phoneFieldSettings(form: Raw | null | undefined, target: string): Pick<RentalFormField, "defaultCountry" | "allowedCountries"> {
+  const entry = ((form?.formFields ?? []) as Raw[]).find((f) => f?.inputOptions?.target === target);
+  const options: Raw = entry?.inputOptions?.stringOptions ?? {};
+  const preset = options.phoneInputOptions?.defaultCountryCode;
+  const allowed = options.validation?.phoneOptions?.allowedCountryCodes;
+  return {
+    ...(typeof preset === "string" && preset ? { defaultCountry: preset.toUpperCase() } : {}),
+    ...(Array.isArray(allowed) && allowed.length ? { allowedCountries: allowed.map((c: unknown) => String(c).toUpperCase()) } : {}),
+  };
+}
+
+/** Flat, render-ready fields from a form summary (+ the full schema for `required` and a phone field's countries); never empty. */
 export function toFormFields(summary: Raw | null | undefined, form?: Raw | null): RentalFormField[] {
   const requiredByTarget = new Map<string, boolean>(((form?.fields ?? []) as Raw[]).filter((f) => f.target).map((f) => [f.target as string, f.validation?.required === true]));
   const fields = ((summary?.fields ?? []) as Raw[])
@@ -338,6 +354,7 @@ export function toFormFields(summary: Raw | null | undefined, form?: Raw | null)
       type: f.type as RentalFormField["type"],
       ...(Array.isArray(f.options) && f.options.length ? { options: f.options as string[] } : {}),
       required: requiredByTarget.get(f.target ?? "") ?? true,
+      ...(f.type === "PHONE" ? phoneFieldSettings(form, f.target ?? "") : {}),
     }))
     .filter((f) => f.target);
   return fields.length ? fields : FALLBACK_FIELDS;

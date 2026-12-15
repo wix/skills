@@ -4,9 +4,14 @@
 // and build your own on useReservation (which owns ALL booking logic).
 import { useReservation } from "../../hooks/restaurants/useReservation";
 import { zonedDateTimeLabel } from "../../wix/restaurants/time-core";
+import { phoneCountryLabel, phoneCountryOptions } from "../../wix/phone-core";
 
 const input =
   "w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none focus:border-primary";
+
+// The phone field: the country's flag and code, then the number, inside one input-styled box.
+const phoneBox = "flex w-full items-stretch rounded-md border border-border bg-background text-sm text-foreground focus-within:border-primary";
+const PHONE_OPTIONS = phoneCountryOptions();
 
 function Policy({ label, policy }: { label: string; policy: { url: string; text: string } }) {
   return policy.url ? (
@@ -159,13 +164,33 @@ export default function ReservationView() {
               onChange={(e) => r.setReserveeField("lastName", e.target.value)}
               className={input}
             />
-            <input
-              placeholder="Phone (+15551234567) *"
-              type="tel"
-              value={r.reservee.phone}
-              onChange={(e) => r.setReserveeField("phone", e.target.value)}
-              className={input}
-            />
+            {/* The phone: the country's flag and code over a transparent native <select>, then the number. */}
+            <div className={phoneBox}>
+              <span className="relative flex shrink-0 items-center gap-1 border-r border-border pl-3 pr-2">
+                <span aria-hidden="true">{phoneCountryLabel(r.phoneCountry)}</span>
+                <span aria-hidden="true" className="text-xs text-muted-foreground">▾</span>
+                <select
+                  aria-label="Country code"
+                  value={r.phoneCountry}
+                  onChange={(e) => r.setPhoneCountry(e.target.value)}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                >
+                  {PHONE_OPTIONS.map((c) => (
+                    <option key={c.iso2} value={c.iso2}>{c.label}</option>
+                  ))}
+                </select>
+              </span>
+              <input
+                placeholder="Phone *"
+                aria-label="Phone"
+                type="tel"
+                autoComplete="tel-national"
+                value={r.reservee.phone}
+                onChange={(e) => r.setReserveeField("phone", e.target.value)}
+                className="min-w-0 flex-1 rounded-r-md bg-transparent px-3 py-2 outline-none"
+              />
+            </div>
+            {r.reservee.phone.trim() && r.fieldErrors.phone && <p role="alert" className="-mt-1 text-xs text-destructive">{r.fieldErrors.phone}</p>}
             <input
               placeholder={form.emailRequired ? "Email *" : "Email"}
               type="email"

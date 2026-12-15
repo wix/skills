@@ -12,6 +12,7 @@
 // daily rentals require and hourly ones tolerate; the label tells the visitor which zone applies.
 import { fetchEndOptions, fetchQuote, fetchRentalForm, fetchStarts, rentResource } from "./rentals";
 import { dayLabel, startOfDay } from "./rentals-core";
+import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "../phone-core";
 import type { EndOption, RentalDetail, RentalFormField, RentalQuote, RentalResult, StartOption } from "./types";
 
 /** Starts grouped by day, in order. For a DAILY rental every day holds exactly one start (midnight). */
@@ -42,6 +43,14 @@ export interface RentalFlowState {
   /** Schema-driven form fields (never empty — contact basics fallback). */
   formFields: RentalFormField[];
   values: Record<string, string>;
+  /**
+   * PHONE fields' country by target (ISO-2): the picker's value. Starts on the field's own default,
+   * else the region of the visitor's locale, else "US". rent() sends each phone as
+   * "+<country code><number>" (an empty optional phone is left out).
+   */
+  phoneCountries: Record<string, string>;
+  /** A message to show under a field, by target: "Enter a valid phone number." for a number the form or Wix refused. Cleared when that field changes. */
+  fieldErrors: Record<string, string>;
   /** rent / requestToRent — the CTA's label and the confirmed copy follow it. */
   ctaState: "rent" | "requestToRent";
   /** True when a start and a length are chosen and every required field has a value. */
@@ -68,6 +77,8 @@ export interface RentalFlowStore {
   /** Requests the quote for start + length. */
   setSelectedEnd(end: EndOption | null): void;
   setValue(target: string, value: string): void;
+  /** A PHONE field's country (ISO-2, one of the field's `allowedCountries` when it has them); anything else is ignored. */
+  setPhoneCountry(target: string, iso2: string): void;
   /** Rents the chosen start for the chosen length. On "redirect" the browser is already navigating; otherwise `confirmed` is set. Rejects with the refusal (also in .error). */
   rent(): Promise<RentalResult>;
 }
@@ -95,6 +106,8 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
   let quote: RentalQuote | null = null;
   let formFields: RentalFormField[] = [];
   let values: Record<string, string> = {};
+  let phoneCountries: Record<string, string> = {};
+  let fieldErrors: Record<string, string> = {};
   let renting = false;
   let confirmed: RentalResult | null = null;
   let error: string | null = null;
@@ -110,6 +123,24 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
 
   const ctaState = (): RentalFlowState["ctaState"] => (rental.requiresManualApproval ? "requestToRent" : "rent");
   const formComplete = () => formFields.every((f) => !f.required || (values[f.target] ?? "").trim().length > 0);
+  const phoneFields = () => formFields.filter((f) => f.type === "PHONE" && !f.options?.length);
+  // The check before submit: a filled phone number must make a valid international number.
+  const phoneErrors = (): Record<string, string> =>
+    Object.fromEntries(phoneFields().flatMap((f) => {
+      const message = phoneError(phoneCountries[f.target], values[f.target], f.allowedCountries);
+      return message ? [[f.target, message]] : [];
+    }));
+  // What Create Booking gets: each phone as "+<country code><digits>"; a blank one is left out (Wix refuses "").
+  const submittedValues = (): Record<string, string> => {
+    const out = { ...values };
+    for (const f of phoneFields()) {
+      if ((out[f.target] ?? "").trim()) out[f.target] = toInternationalPhone(phoneCountries[f.target], out[f.target]);
+      else delete out[f.target];
+    }
+    return out;
+  };
+  // Wix's refusal of a phone number ("phone must match format …"), whatever the client check let through.
+  const phoneRefused = (message: string) => /phone/i.test(message) && /format|country code|not correct/i.test(message);
 
   function getState(): RentalFlowState {
     if (snapshot) return snapshot;
@@ -124,6 +155,8 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
       quote,
       formFields,
       values,
+      phoneCountries,
+      fieldErrors,
       ctaState: ctaState(),
       canRent: !!selectedStart?.bookable && !!selectedEnd && formComplete() && !renting,
       renting,
@@ -215,6 +248,9 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
       fetchRentalForm(rental.formId).then((f) => {
         if (!started) return;
         formFields = f;
+        for (const field of phoneFields()) {
+          if (!phoneCountries[field.target]) phoneCountries = { ...phoneCountries, [field.target]: defaultPhoneCountry({ fieldDefault: field.defaultCountry, allowed: field.allowedCountries }) };
+        }
         emit();
       });
     },
@@ -256,16 +292,34 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
     },
     setValue(target, value) {
       values = { ...values, [target]: value };
+      if (fieldErrors[target]) { const { [target]: _cleared, ...rest } = fieldErrors; fieldErrors = rest; }
+      emit();
+    },
+    setPhoneCountry(target, iso2) {
+      const field = phoneFields().find((f) => f.target === target);
+      const code = findPhoneCountry(iso2)?.iso2;
+      if (!field || !code) return;
+      if (field.allowedCountries?.length && !field.allowedCountries.includes(code)) return;
+      if (phoneCountries[target] === code) return;
+      phoneCountries = { ...phoneCountries, [target]: code };
+      if (fieldErrors[target]) { const { [target]: _cleared, ...rest } = fieldErrors; fieldErrors = rest; }
       emit();
     },
     async rent() {
       if (!selectedStart) throw new Error("Pick a start first.");
       if (!selectedEnd) throw new Error("Pick how long first.");
+      const invalid = phoneErrors();
+      if (Object.keys(invalid).length) {
+        fieldErrors = { ...fieldErrors, ...invalid };
+        error = null;
+        emit();
+        throw new Error(PHONE_ERROR_MESSAGE);
+      }
       renting = true;
       error = null;
       emit();
       try {
-        const result = await rentResource(rental, selectedStart, selectedEnd, values, timeZone ?? undefined);
+        const result = await rentResource(rental, selectedStart, selectedEnd, submittedValues(), timeZone ?? undefined);
         if (result.kind === "redirect") {
           window.location.href = result.url;
         } else {
@@ -273,7 +327,10 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
         }
         return result;
       } catch (e) {
-        error = e instanceof Error ? e.message : String(e);
+        const message = e instanceof Error ? e.message : String(e);
+        // Wix refused the phone number: say so under that field, not as the general error.
+        if (phoneRefused(message) && phoneFields().length) fieldErrors = { ...fieldErrors, ...Object.fromEntries(phoneFields().map((f) => [f.target, PHONE_ERROR_MESSAGE])) };
+        else error = message;
         throw e;
       } finally {
         renting = false;

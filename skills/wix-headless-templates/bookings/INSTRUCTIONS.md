@@ -22,7 +22,7 @@ pages' island imports. Files you **create**: your listing and booking components
 | file | what it is |
 |---|---|
 | `wix/config.ts` · `wix/sdk.ts` | shared auth seam (deploy configures it — nothing to set by hand) |
-| `wix/bookings/phone-core.ts` · `wix/bookings/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)` → `[{ iso2, name, dial, flag, dialLabel, label /* "Israel +972" */ }]`, `phoneCountryLabel(iso2)` → "🇮🇱 +972", `toInternationalPhone(iso2, typed)`, `isValidPhone(iso2, typed)`, `defaultPhoneCountry(...)`, `PHONE_ERROR_MESSAGE`. The flow store already uses them; see "The phone field" |
+| `wix/phone-core.ts` · `wix/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)` → `[{ iso2, name, dial, flag, dialLabel, label /* "Israel +972" */ }]`, `phoneCountryLabel(iso2)` → "🇮🇱 +972", `toInternationalPhone(iso2, typed)`, `isValidPhone(iso2, typed)`, `defaultPhoneCountry(...)`, `PHONE_ERROR_MESSAGE`. The flow store already uses them; see "The phone field" |
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(s.imageUrl, "33vw")} alt={s.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath |
 | `wix/bookings/types.ts` | the DTOs (`ServiceSummary`, `ServiceDetail`, `BookingCategory`, `LocationOption`, `Slot`, `Session`, `CourseAvailability`, `PriceOption`, `AddOnGroup`, `BookingFormField`, `BookingResult`) — contracts below |
 | `wix/bookings/services.ts` | `fetchServices` (one page, filtered), `fetchServiceBySlug`, `fetchBookingCategories`, `fetchLocations` — the transport; the rules and DTO mappers (price by rate type, deposits, CTA state, locations) are in `services-core.ts` beside it (shared with the REST layer) |
@@ -231,9 +231,9 @@ All under `templates/bookings/app/`.
 Read the reference files listed above before writing any surface.
 
 `deploy.mjs bookings --stack lib` put the data layer in `src/wix/` and nothing else: `sdk.ts`
-(the visitor client, configured with the public client id), `media.ts`, `money.ts`, and
-`wix/bookings/` — `services.ts`, `booking.ts`, `types.ts`, `errors.ts`, the `*-core.ts` rules,
-`phone-countries.ts` (the phone picker's list), and the two
+(the visitor client, configured with the public client id), `media.ts`, `money.ts`,
+`phone-core.ts` with `phone-countries.ts` (the phone field's rules and its country list), and
+`wix/bookings/` — `services.ts`, `booking.ts`, `types.ts`, `errors.ts`, the `*-core.ts` rules, and the two
 stores `services-store.ts`, `booking-flow-store.ts`. None of it is React. The hooks and components
 don't ship on this stack; the stores replace the hooks, and you write the components in your
 framework to the contracts on this page:

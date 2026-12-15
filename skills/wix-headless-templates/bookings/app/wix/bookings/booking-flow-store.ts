@@ -25,7 +25,7 @@ import {
 import { ctaStateOf, isCourseEnded, isTooLateToBook } from "./services-core";
 import { addressComplete, addressPartsForCountry, formSubmissionOf } from "./booking-address-core";
 import { bookingFailedError, phoneViolationTargets, type BookingFailure } from "./booking-errors-core";
-import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "./phone-core";
+import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "../phone-core";
 import {
   addOnsDuration,
   addOnsTotal,

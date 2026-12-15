@@ -28,6 +28,7 @@ pages' island imports. Files you **create**: your listing and rental components,
 | file | what it is |
 |---|---|
 | `wix/config.ts` · `wix/sdk.ts` | shared auth seam (deploy configures it — nothing to set by hand) |
+| `wix/phone-core.ts` · `wix/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)`, `phoneCountryLabel(iso2)`; the store already uses the rest; see "The phone field" |
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image: `<img {...imgAttrs(r.imageUrl, "33vw")} alt={r.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath |
 | `wix/rentals/types.ts` | the DTOs (`RentalSummary`, `RentalDetail`, `RentalLocation`, `StartOption`, `EndOption`, `RentalQuote`, `RentalFormField`, `RentalResult`) — contracts below |
 | `wix/rentals/rentals.ts` | `fetchRentals` (one page), `fetchRentalBySlug`, `fetchStarts`, `fetchEndOptions`, `fetchQuote`, `fetchRentalForm`, `rentResource` — the transport; the rules and DTO mappers (the five rentals values, rate and range labels, the request bodies, the daily walk, checkout-or-place) are in `rentals-core.ts` beside it (shared with the REST layer) |
@@ -123,8 +124,10 @@ Everything you need to build on the shipped code; read the source only when some
 //   endOptions: EndOption[] | null, selectedEnd, setSelectedEnd(end|null),   // null = loading (or no start yet); [] = none
 //   // EndOption = { endLocal, units, label /* "2 hours · until 11:00 AM" | "3 days · until Wed, Oct 7" */ }
 //   quote: { total, totalAmount, units, unit } | null,    // the server's price for start + length; null until both chosen and priced
-//   formFields: [{ target, label, type, options?, required }], // never empty (contact-basics fallback); only required ones gate canRent
-//   values, setValue(target, value),                      // inputs write here, keyed by target
+//   formFields: [{ target, label, type, options?, required, defaultCountry?, allowedCountries? }], // never empty (contact-basics fallback); only required ones gate canRent
+//   values, setValue(target, value),                      // inputs write here, keyed by target (a phone: the number as typed)
+//   phoneCountries, setPhoneCountry(target, iso2),        // type "PHONE": the country-code picker's value by target ("IL"); see "The phone field"
+//   fieldErrors,                                          // { [target]: message } to show under that field ("Enter a valid phone number.")
 //   ctaState: "rent"|"requestToRent", canRent,            // label the CTA from ctaState; gate it on canRent
 //   rent(): Promise<RentalResult>,                        // paid → the browser navigates to the Wix checkout;
 //   renting, confirmed, error }                           // free/offline → confirmed is set (REAL success)
@@ -247,7 +250,9 @@ The template ships fixed-rate hourly and full-day rentals. For overnight service
 - **Money strings are final** — render `rateLabel`, `ratePerUnit`, `quote.total` as given; "" means
   unknown, so omit it. Never multiply `rateAmount` yourself for display; the quote is the server's.
 - **The form is schema-driven** — render `formFields` as given (values keyed by `target`); never
-  hardcode field names beyond what the fallback already guarantees.
+  hardcode field names beyond what the fallback already guarantees. A PHONE field is the
+  country-code picker and the number ("The phone field"); never a bare `<input type="tel">`,
+  which sends a number Wix rejects without its country code.
 - **Gate the CTA on `canRent`** and surface `error` — `rent()` can reject (start taken, length
   refused, validation); that message is for the visitor.
 - **The confirmed state must reflect REAL success**: render it only from `confirmed`. A visitor
@@ -260,6 +265,30 @@ The template ships fixed-rate hourly and full-day rentals. For overnight service
 - **Browsing and renting need no login.** They run on the Wix visitor session the shipped client
   already holds; don't gate rentals behind sign-in unless the brief asks for accounts.
 - **Call every hook before any conditional return.** Hooks first, branches after.
+
+
+## The phone field
+
+Wix stores the rental form's phone in international form and refuses a number without its country
+code (`0546798034` fails with "phone must match format"). So a PHONE field is two controls in one
+box: the country's flag and code ("🇮🇱 +972 ▾"), then the number. The rules are shared code,
+`wix/phone-core.ts` with its list `wix/phone-countries.ts`.
+
+- The flag and code are text over a **transparent native `<select>`** that covers them: a click
+  opens the browser's own list, typing a name jumps to it, a phone shows its own picker. Options
+  come from `phoneCountryOptions(field.allowedCountries)`, value `iso2`, text `label`
+  ("Israel +972": the name first, or typing a name does not jump). The visible part is
+  `phoneCountryLabel(phoneCountries[target])`. No images, no picker library.
+- The store holds the country in `phoneCountries[target]` and starts it on the field's own
+  `defaultCountry` (the owner's setting in the form), else the region of the visitor's browser
+  language, else "US". `setPhoneCountry(target, iso2)` changes it.
+- `values[target]` is the number as typed. `rent()` checks every filled phone first; one that
+  can't be a valid number rejects with "Enter a valid phone number." in `fieldErrors[target]` and
+  nothing is sent. Otherwise it sends `"+" + country code + digits` (formatting stripped, one
+  national trunk 0 dropped, a number typed with "+" kept as is). If Wix still refuses the phone,
+  the same message goes to `fieldErrors[target]` and `error` stays null.
+- Render `fieldErrors[target]` under its field; it clears when the visitor edits the number or
+  changes the country.
 
 ## Point the user to their dashboard
 

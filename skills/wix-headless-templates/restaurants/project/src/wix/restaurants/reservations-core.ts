@@ -56,6 +56,7 @@ export function toLocation(raw: Raw): ReservationLocationInfo {
     name: raw.location?.name ?? "",
     address: raw.location?.address?.formatted ?? "",
     timeZone: raw.location?.timeZone ?? "",
+    country: typeof raw.location?.address?.country === "string" && raw.location.address.country ? String(raw.location.address.country).toUpperCase() : null,
     default: raw.default === true,
     partySizeMin: online.partySize?.min ?? 1,
     partySizeMax: online.partySize?.max ?? 1, // Wix's default when the owner set no maximum
@@ -131,8 +132,9 @@ export function holdSecondsLeft(hold: Pick<ReservationHold, "expiresAtIso">, now
 
 const STRING_LIMIT = 200; // Wix's COMMON_STRING_LIMIT: every text field shorter than this
 const EMAIL = /^(([^<>()[\].,;:\s@"]+(\.[^<>()[\].,;:\s@"]+)*)|(".+"))@(([^<>()[\].,;:\s@"]+\.)+[^<>()[\].,;:\s@"]{2,})$/i;
-// E.164-shaped after stripping formatting: optional +, 7-15 digits, no leading 0 (no libphonenumber dependency).
-const PHONE = /^\+?[1-9]\d{6,14}$/;
+// International form after stripping formatting: "+", 7-15 digits, no leading 0. Wix refuses a number
+// without its country code (INCORRECT_PHONE); the store adds the picked country's (../phone-core).
+const PHONE = /^\+[1-9]\d{6,14}$/;
 
 const okString = (value: string | undefined, required: boolean): boolean => {
   const v = (value ?? "").trim();
@@ -145,7 +147,7 @@ export const normalizePhone = (phone: string | undefined): string => (phone ?? "
 
 /**
  * Validate the reservee against the location's form config, Wix's rules: firstName and phone
- * always required; lastName/email per config; email by pattern; phone E.164-shaped; every text
+ * always required; lastName/email per config; email by pattern; phone in international form ("+" and the country code); every text
  * under 200 characters; each required custom field filled. Empty `errors` means submittable.
  */
 export function validateReservee(reservee: ReservationReservee, form: ReservationFormConfig): { ok: boolean; errors: Record<string, string> } {
@@ -154,7 +156,7 @@ export function validateReservee(reservee: ReservationReservee, form: Reservatio
   if (!okString(reservee.lastName, form.lastNameRequired)) errors.lastName = form.lastNameRequired ? "Last name is required." : "Last name is too long.";
   const phone = normalizePhone(reservee.phone);
   if (!phone) errors.phone = "Phone number is required.";
-  else if (!PHONE.test(phone)) errors.phone = "Enter a phone number with its country code, e.g. +15551234567.";
+  else if (!PHONE.test(phone)) errors.phone = "Enter a valid phone number.";
   const email = (reservee.email ?? "").trim();
   if (!email && form.emailRequired) errors.email = "Email is required.";
   else if (email && !(EMAIL.test(email) && email.length < STRING_LIMIT)) errors.email = "Enter a valid email address.";

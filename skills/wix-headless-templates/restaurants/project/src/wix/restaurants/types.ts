@@ -300,6 +300,8 @@ export interface ReservationLocationInfo {
   address: string;
   /** IANA zone — slot search and labels are computed in it, never in the visitor's. */
   timeZone: string;
+  /** The address's country (ISO-2), where the phone field's country picker starts; null when the address has none. */
+  country: string | null;
   default: boolean;
   /** Bound the party-size input to [partySizeMin, partySizeMax]. */
   partySizeMin: number;
@@ -339,6 +341,7 @@ export interface ReservationHold {
 /** The visitor's details. firstName + phone are ALWAYS required; the rest per ReservationFormConfig. */
 export interface ReservationReservee {
   firstName: string;
+  /** In the store: the number as typed (the store adds the picked country's code). Sent to Wix: "+<country code><digits>". */
   phone: string;
   lastName?: string;
   email?: string;

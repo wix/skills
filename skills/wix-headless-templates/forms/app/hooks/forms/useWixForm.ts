@@ -39,6 +39,9 @@ export interface UseWixForm {
     "aria-describedby": string;
     "aria-invalid": true | undefined;
   };
+  /** Phone fields' country by target (ISO-2), and its setter: the country-code picker beside the number. */
+  phoneCountries: Record<string, string>;
+  setPhoneCountry: (target: string, iso2: string) => void;
   /** `onSubmit`. Resolves the outcome when the submission was created — that IS the success signal; false when it did not send. */
   submit: (event?: FormSubmitEvent) => Promise<SubmitOutcome | false>;
   /** One field, one address subfield, or the whole form when called with nothing. */
@@ -92,6 +95,8 @@ export function useWixForm(formId: string, options: UseWixFormOptions = {}): Use
     values,
     setValues: store.setValues,
     bind,
+    phoneCountries: state.phoneCountries,
+    setPhoneCountry: store.setPhoneCountry,
     submit: store.submit,
     validate: store.validate,
     errors,
