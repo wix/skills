@@ -8,6 +8,8 @@ Use this recipe to update an existing Catalog V3 product: storefront visibility,
 
 ## Before Any Product Update
 
+Use the examples below directly. They include the request and response fields needed for the documented operations. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
+
 Every Catalog V3 product update is revision-based:
 
 - If the user gives a product name instead of a product ID, use [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) and choose the exact product name match.
@@ -15,6 +17,7 @@ Every Catalog V3 product update is revision-based:
 - Include `product.id` and the current `product.revision` in every [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) PATCH body.
 - Update Product is a partial update: only `product`, `product.id`, and `product.revision` are required, and top-level fields you omit (for example `name`, `ribbon`, `brand`) are left unchanged. The full-array overwrite rule applies only to the repeated fields `options`, `modifiers`, and `variantsInfo.variants`.
 - Get Product returns a default set of fields. When an update keeps or carries over existing projected data, request that data in `fields` before building the PATCH. For any edit that keeps part of the existing product description, request `DESCRIPTION`; a read without it has no Rich Content document to preserve.
+- For a variant SKU, price or [shipping weight](#set-shipping-weight) change, use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) in one execution. For weight, include `WEIGHT_MEASUREMENT_UNIT_INFO` in that same Get Product call. To attach a supplied download URL to an existing digital product, use [Attach a Digital File](#attach-a-digital-file).
 - For description changes, see [Update Description](#update-description): replacing the whole description uses `plainDescription`; editing any existing content uses the Rich Content `description` field.
 
 ### Find the product by name
@@ -25,16 +28,13 @@ curl -X POST "https://www.wixapis.com/stores/v3/products/search" \
   -H "Authorization: <AUTH>" \
   -d '{
     "search": {
-      "search": {
-        "expression": "Product name",
-        "fields": ["name"],
-        "fuzzy": false
-      }
+      "filter": { "name": "Product name" },
+      "cursorPaging": { "limit": 100 }
     }
   }'
 ```
 
-Read `products` from the search response. Prefer an exact name match; otherwise select a clear, unambiguous match, such as a name differing only in capitalization. If no result clearly identifies the requested product, or multiple products could match, ask the user which product they mean. Use the selected `products[].id` in Get Product; search only resolves the ID.
+Read `products` from the search response and match the name exactly, ignoring case. While `pagingMetadata.hasNext` is true, pass `pagingMetadata.cursors.next` as `search.cursorPaging.cursor` and omit the filter on subsequent pages. If Search returns no exact match, the search index may be behind. In the same execution, call [Query Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/query-products) at `POST https://www.wixapis.com/stores/v3/products/query` with `{"query":{"cursorPaging":{"limit":100}}}`. Match `products[].name` in code. While `pagingMetadata.hasNext` is true, pass `pagingMetadata.cursors.next` as `query.cursorPaging.cursor`. If no result clearly identifies the product after the catalog lookup, or the name is ambiguous, ask for its exact name or ID. Use the resolved `products[].id` in Get Product.
 
 ### Get the current revision
 
@@ -58,6 +58,8 @@ curl -X GET "https://www.wixapis.com/stores/v3/products/{productId}?fields=DESCR
 
 "Hide this product", "make it not show in my store", "unhide it", "put it back in the store" are all product-level visibility changes. Set the `visible` boolean on the product in an Update Product PATCH. Do not delete the product, and do not change variant visibility to hide the product.
 
+Use one execution. Resolve the ID through [Find the product by name](#find-the-product-by-name), including its Query Products fallback if needed. Get the current revision with `GET https://www.wixapis.com/stores/v3/products/{productId}`, then use `product.id` and `product.revision` in the PATCH below.
+
 ```bash
 curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
   -H "Content-Type: application/json" \
@@ -71,7 +73,7 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
   }'
 ```
 
-Send `"visible": true` to show it again. Nothing else needs to be in the body — `name`, `options`, `variantsInfo` and the other top-level fields you omit are left unchanged. Confirm the result from `product.visible` in the response.
+Send `"visible": true` to show it again. Nothing else needs to be in the body — `name`, `options`, `variantsInfo` and the other top-level fields you omit are left unchanged. Confirm the result from `product.visible` in the PATCH response. When asked about the variant, use its returned `variantsInfo.variants[].visible` and the product’s options to explain the outcome.
 
 Visibility behaviour to report back accurately:
 
@@ -79,6 +81,170 @@ Visibility behaviour to report back accurately:
 - For a product **without** options, updating `product.visible` automatically updates the default variant's `visible` to match.
 - For a product **with** options, product and variant visibility are independent: setting `product.visible` to `false` leaves each `variantsInfo.variants[].visible` as it was.
 - Point-of-sale visibility is a separate field, `visibleInPos`. Only change it when the user asks about POS. It is always `false` for `productType: DIGITAL`.
+
+### Prepare a Price or SKU Update
+
+For an existing variant's SKU, execute this worked example with the requested product name, option choices, and SKU. It supplies the complete [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products), [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product), and [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) requests in one API execution. If a product ID was supplied, use it for Get Product and skip Search Products. For a single variant without options, use an empty `requestedChoices` object. Look up additional schemas only when the update needs a field outside this flow or a documented call fails.
+
+Use the current revision and both complete arrays in every variant PATCH. Include `options: []` for a product without options. Get Product projects choice names for matching, plus permitted cost and choice media to carry forward. The patch body keeps writable variant fields and drops calculated and read-only data.
+
+```javascript
+async function () {
+  const productName = "Classic Tee";
+  const requestedChoices = { Size: "Large" };
+  const sku = "TEE-L-001";
+
+  const catalogUrl = "https://www.wixapis.com/stores/v3/products";
+  const productIds = new Set();
+  for (const method of ["search", "query"]) {
+    const cursorPaging = { limit: 100 };
+    let request = method === "search" ? { filter: { name: productName }, cursorPaging } : { cursorPaging };
+    while (true) {
+      const { data } = await wix.request({
+        method: "POST",
+        url: `${catalogUrl}/${method}`,
+        body: { [method]: request }
+      });
+      for (const product of data.products ?? []) {
+        if (product.name.toLowerCase() === productName.toLowerCase()) productIds.add(product.id);
+      }
+      if (!data.pagingMetadata?.hasNext) break;
+      const next = data.pagingMetadata.cursors?.next;
+      if (!next || next === request.cursorPaging.cursor) throw new Error("Incomplete product lookup");
+      request = { cursorPaging: { limit: 100, cursor: next } };
+    }
+    if (productIds.size) break;
+  }
+  // Ask for the exact name or ID from this result without repeating the catalog scan.
+  if (!productIds.size) return { updated: false, productName, reason: "No exact match in the catalog" };
+  if (productIds.size > 1) return { updated: false, productName, matchingIds: [...productIds] };
+  const [productId] = productIds;
+  const productUrl = `${catalogUrl}/${productId}`;
+  const { data: getResponse } = await wix.request({
+    method: "GET",
+    url: `${productUrl}?fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE`
+  });
+  const product = getResponse.product;
+
+  // Build the complete writable variant patch. Reuse this block for other variant fields.
+  const pick = (source, keys) => Object.fromEntries(keys
+    .filter(key => source[key] !== undefined)
+    .map(key => [key, structuredClone(source[key])]));
+  const amountOnly = value => ({ amount: value.amount });
+  const options = (product.options ?? []).map(option => ({
+    ...pick(option, ["id", "name", "optionRenderType"]),
+    choicesSettings: { choices: option.choicesSettings.choices.map(choice =>
+      pick(choice, ["choiceId", "name", "choiceType", "colorCode", "media", "displayImage"])) }
+  }));
+  const variants = product.variantsInfo.variants.map(variant => {
+    const copy = pick(variant, ["id", "visible", "sku", "barcode", "physicalProperties"]);
+    copy.choices = (variant.choices ?? []).map(choice => ({
+      optionChoiceNames: pick(choice.optionChoiceNames, ["optionName", "choiceName", "renderType"])
+    }));
+    copy.price = { actualPrice: amountOnly(variant.price.actualPrice) };
+    if (variant.price.compareAtPrice) copy.price.compareAtPrice = amountOnly(variant.price.compareAtPrice);
+    if (variant.revenueDetails?.cost) copy.revenueDetails = { cost: amountOnly(variant.revenueDetails.cost) };
+    if (variant.digitalProperties) {
+      copy.digitalProperties = variant.digitalProperties.digitalFile
+        ? { digitalFile: { id: variant.digitalProperties.digitalFile.id } } : {};
+    }
+    if (copy.physicalProperties?.pricePerUnit) delete copy.physicalProperties.pricePerUnit.value;
+    return copy;
+  });
+
+  const variantPatchProduct = {
+    id: product.id, revision: product.revision, options,
+    variantsInfo: { variants }
+  };
+
+  const matches = variants.filter(variant => Object.entries(requestedChoices).every(([optionName, choiceName]) =>
+    variant.choices.some(({ optionChoiceNames: choice }) =>
+      choice.optionName === optionName && choice.choiceName === choiceName)));
+  if (matches.length !== 1) throw new Error("Clarify which variant should receive the SKU change");
+  const variantId = matches[0].id;
+  matches[0].sku = sku;
+
+  const { data: saved } = await wix.request({
+    method: "PATCH",
+    url: productUrl,
+    body: { product: variantPatchProduct }
+  });
+  const savedVariant = saved.product.variantsInfo.variants.find(variant => variant.id === variantId);
+  if (savedVariant?.sku !== sku) throw new Error("The PATCH response did not verify the saved SKU");
+  return { productId: saved.product.id, variantId, sku: savedVariant.sku };
+}
+```
+
+For a price change, reuse the lookup, Get Product projection, and writable patch builder above. Apply the price to the requested variant and verify its saved amount by ID in the PATCH response. For a simple product:
+
+```javascript
+if (variants.length !== 1) throw new Error("Clarify which variants should receive the price change");
+variants[0].price.actualPrice.amount = "25"; // requested price
+const pricePatchBody = { product: variantPatchProduct };
+```
+
+### Attach a Digital File
+
+For an existing digital product rejected at add-to-cart with `ITEM_NOT_FOUND_IN_CATALOG`, use this repair flow. For a supplied external PDF URL, the table below is the complete request/response contract; execute it directly after reading this recipe. Use its linked method URLs as source citations. Further schema discovery is needed only for a field not covered here or a documented call that fails.
+
+First locate the existing product with the name lookup above, then Get Product for its revision and variants. If the requested product is absent or ambiguous, ask for the correct product or site and stop before uploading media. Repairing an existing product does not authorize creating a replacement.
+
+A `DIGITAL` product is sellable only when its variant has both a digital file and stock. For a file-only repair, attach the file and leave inventory records alone. A missing stock field in a product response does not authorize creating or changing inventory. `digitalProperties` belongs to the variant.
+
+| Call | Request | Response fields used next |
+|---|---|---|
+| [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) | Use [Find the product by name](#find-the-product-by-name). | `products[].id` and `name` select the existing product. |
+| [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) | `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE` | `product.id`, `revision`, `productType`, `options`, and `variantsInfo.variants` supply the complete writable state. |
+| [Import File](https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/import-file) | `POST https://www.wixapis.com/site-media/v1/files/import` with `{ "url": "{suppliedPdfUrl}", "mimeType": "application/pdf", "displayName": "download.pdf", "private": true }` | `file.id` and `file.operationStatus`. Import the exact supplied URL once; retain this ID. |
+| [Get File Descriptor](https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/get-file-descriptor), only while PENDING | `GET https://www.wixapis.com/site-media/v1/files/get-file-by-id?fileId={fileId}` | `file.operationStatus`: wait for `READY`, stop on `FAILED`. The response is wrapped in `file`. |
+| [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) | `PATCH https://www.wixapis.com/stores/v3/products/{productId}` with `{ product: { id, revision, options, variantsInfo: { variants } } }` | `product.variantsInfo.variants[].digitalProperties.digitalFile.id` confirms the attachment on the retained variant ID. |
+
+Chain these requests in one API execution. With `wix.request`, the REST response body is in `response.data`. Private import keeps the stored download private. For a local file rather than a supplied URL, read [Upload Media to Wix](../media/upload-media-to-wix.md) and use its Generate Upload URL flow instead.
+
+For a supplied PDF URL and one existing variant, reuse the price/SKU example from `const catalogUrl` (with `productName` set to the requested name) through `variantPatchProduct`, then use the code below in place of the SKU-specific lines starting at `const matches`. For products with several variants, select the requested variant by ID or matching choices before importing.
+
+```javascript
+if (product.productType !== "DIGITAL" || variants.length !== 1) {
+  throw new Error("Clarify which digital variant should receive the file");
+}
+const variant = variants[0];
+const { data: { file } } = await wix.request({
+  method: "POST",
+  url: "https://www.wixapis.com/site-media/v1/files/import",
+  body: {
+    url: suppliedPdfUrl,
+    mimeType: "application/pdf",
+    displayName: "download.pdf",
+    private: true
+  }
+});
+const fileId = file.id;
+if (!fileId) throw new Error("Import File did not return a file ID");
+let status = file.operationStatus;
+for (let attempt = 0; status === "PENDING" && attempt < 5; attempt++) {
+  await new Promise(resolve => setTimeout(resolve, 3000));
+  const { data: { file: descriptor } } = await wix.request({
+    method: "GET",
+    url: `https://www.wixapis.com/site-media/v1/files/get-file-by-id?fileId=${encodeURIComponent(fileId)}`
+  });
+  status = descriptor.operationStatus;
+}
+if (status !== "READY") return { productId: product.id, fileId, status, attached: false };
+
+variant.digitalProperties = { digitalFile: { id: fileId } };
+const { data: saved } = await wix.request({
+  method: "PATCH",
+  url: productUrl,
+  body: { product: variantPatchProduct }
+});
+const savedVariant = saved.product.variantsInfo.variants.find(candidate => candidate.id === variant.id);
+if (savedVariant?.digitalProperties?.digitalFile?.id !== fileId) {
+  throw new Error("The PATCH response did not verify the attached file");
+}
+return { productId: saved.product.id, variantId: variant.id, fileId, attached: true };
+```
+
+Set `suppliedPdfUrl` to the URL the user provided. If the file is still pending, report that it has yet to attach and retain its file ID. To resume, get the descriptor for that ID and, once `READY`, get the current product revision and build the PATCH using the retained ID. For a failed import, report the failure. Finish after the PATCH response confirms the file on the existing variant.
 
 ### Update Description
 
@@ -148,15 +314,15 @@ Both fields replace the whole description. To keep any existing content, use **E
 
 #### Edit the Existing Description
 
-For prepend, append, and text removal, execute the documented calls directly: the examples in this recipe and the request/response contract below provide the fields this flow needs. Reuse this contract rather than rediscovering the Search, Get, and Update schemas. Consult further API documentation when the request requires a field or node type not covered here, or when a documented call fails. Read [Author Ricos Rich Content](../rich-content/author-ricos-rich-content.md) when creating other node types.
+Read [Author Ricos Rich Content](../rich-content/author-ricos-rich-content.md) when creating other node types.
 
 | Call | Request | Response fields used next |
 |---|---|---|
-| Search Products, when given a name | Use [Find the product by name](#find-the-product-by-name); `search.search` contains `expression`, `fields: ["name"]`, and `fuzzy: false`. | `products[]` contains `id` and `name`; select the product using the name-matching guidance above. |
+| Search Products, when given a name | Use [Find the product by name](#find-the-product-by-name), including the direct catalog fallback when needed. | `products[]` contains `id` and `name`; select the product using the name-matching guidance above. |
 | Get Product | `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=DESCRIPTION` | `product.id`, `product.revision`, and the full `product.description`. |
 | Update Product | `PATCH https://www.wixapis.com/stores/v3/products/{productId}` with `{ product: { id, revision, description }, fields: ["DESCRIPTION"] }`, using the read ID/revision and complete edited document. | `product.description` verifies the edit; `product.revision` is the new revision. |
 
-The request-level `fields` array projects response data; it is separate from `search.search.fields`, which selects the fields searched. A description-only PATCH needs only the three product fields shown above. Variant, option, and price changes use [Prepare a Price or SKU Update](#prepare-a-price-or-sku-update); shipping weight uses [Set Shipping Weight](#set-shipping-weight).
+The request-level `fields` array projects response data. A description-only PATCH needs only the three product fields shown above. Variant, option, and price changes use [Prepare a Price or SKU Update](#prepare-a-price-or-sku-update); shipping weight uses [Set Shipping Weight](#set-shipping-weight).
 
 Use a single read-modify-write operation: locate the product, read its description and revision, make the requested change in memory, then PATCH once and verify the response.
 
@@ -452,92 +618,50 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
             "choices": [ { "optionChoiceIds": { "optionId": "{optionId}", "choiceId": "{choiceId2}" } } ] } ] } } }'
 ```
 
-### Prepare a Price or SKU Update
-
-For an existing product's price or SKU, use the name lookup above, then Get Product. Request `?fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE` so the same read supplies variant choice names, permitted cost data, and choice media to preserve. The response is `{ product: { id, revision, options, variantsInfo: { variants } } }`; search results cannot supply the variants.
-
-Build the complete writable options and variants from that response, then change only the requested field. **Every variants PATCH also includes the complete `options` array**, even for an SKU-only change; for a product without options, send `options: []`. Omitting options caused `428 MISSING_OPTIONS_ON_UPDATE_VARIANTS`. A variant retains its `id`, `choices`, price, and other writable fields. The example below copies the writable fields used by these flows and strips calculated monetary values; inventory status and variant media are read-only and are not part of this update.
-
-```javascript
-const product = getResponse.product;
-const pick = (source, keys) => Object.fromEntries(keys
-  .filter(key => source[key] !== undefined)
-  .map(key => [key, structuredClone(source[key])]));
-const amountOnly = value => ({ amount: value.amount });
-const options = (product.options ?? []).map(option => ({
-  ...pick(option, ["id", "name", "optionRenderType"]),
-  choicesSettings: { choices: option.choicesSettings.choices.map(choice =>
-    pick(choice, ["choiceId", "name", "choiceType", "colorCode", "media", "displayImage"])) }
-}));
-const variants = product.variantsInfo.variants.map(variant => {
-  const copy = pick(variant, ["id", "visible", "sku", "barcode", "physicalProperties"]);
-  copy.choices = (variant.choices ?? []).map(choice => ({
-    optionChoiceNames: pick(choice.optionChoiceNames, ["optionName", "choiceName", "renderType"])
-  }));
-  copy.price = { actualPrice: amountOnly(variant.price.actualPrice) };
-  if (variant.price.compareAtPrice) copy.price.compareAtPrice = amountOnly(variant.price.compareAtPrice);
-  if (variant.revenueDetails?.cost) copy.revenueDetails = { cost: amountOnly(variant.revenueDetails.cost) };
-  if (variant.digitalProperties) {
-    copy.digitalProperties = variant.digitalProperties.digitalFile
-      ? { digitalFile: { id: variant.digitalProperties.digitalFile.id } } : {};
-  }
-  if (copy.physicalProperties?.pricePerUnit) delete copy.physicalProperties.pricePerUnit.value;
-  return copy;
-});
-const variantPatchProduct = {
-  id: product.id, revision: product.revision, options,
-  variantsInfo: { variants }
-};
-```
-
-For the single-variant product case (a user asking to change a simple product's price), use the prepared body above:
-
-```javascript
-if (variants.length !== 1) throw new Error("Clarify which variants should receive the price change");
-variants[0].price.actualPrice.amount = "25"; // requested price
-const pricePatchBody = { product: variantPatchProduct };
-```
-
-For a named option choice such as `Size = Large`, use its returned choice names to select one variant, then change its SKU:
-
-```javascript
-const matches = variants.filter(variant => variant.choices.some(choice =>
-  choice.optionChoiceNames.optionName === "Size" && choice.optionChoiceNames.choiceName === "Large"));
-if (matches.length !== 1) throw new Error("Clarify which variant should receive the SKU change");
-matches[0].sku = "MUG-L-001"; // requested SKU
-const skuPatchBody = { product: variantPatchProduct };
-```
-
-Send the selected body to `PATCH https://www.wixapis.com/stores/v3/products/{productId}` in the same ExecuteWixAPI invocation as the name lookup and Get Product. Its response is `{ product: { id, revision, variantsInfo: { variants } } }`; verify the changed variant by its retained ID and confirm from that response. These examples provide the request fields and response paths for price and SKU changes; proceed directly after reading this recipe. Discover further schemas only for fields not covered here or a documented call that fails.
-
 ### Set Shipping Weight
 
 Shipping weight belongs to the variant: `variantsInfo.variants[].physicalProperties.weight`, a number in the site's weight unit. The unit is a site-wide, read-only setting at `product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit` (`KG` or `LB`). Get Product returns it only when `fields` includes `WEIGHT_MEASUREMENT_UNIT_INFO`; the default read omits it.
 
 1. Use the name lookup above, then Get Product with the preparation read plus the unit: `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=WEIGHT_MEASUREMENT_UNIT_INFO&fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE`.
 2. Convert the requested value to the returned unit in code, in either direction (1 kg = 2.20462262 lb). A value given without a unit is already in the site's unit.
-3. Build `variantPatchProduct` as in **Prepare a Price or SKU Update**, select the target variants, and set `physicalProperties.weight` only on them. A named choice (`Size = Large`) selects exactly one variant, as in the SKU example; if it matches none or several, ask the user. Set every variant only when the product has one variant or the user asked for all of them; otherwise ask which variant they mean. The other variants stay in the body unchanged.
+3. Use the writable patch builder in **Prepare a Price or SKU Update**, select the target variants, and compare their saved weights to the requested weight. If they already match, report the saved value and unit. Otherwise, set `physicalProperties.weight` only on the targets. A named choice (`Size = Large`) selects exactly one variant, as in the SKU example; if it matches none or several, ask the user. Set every variant only when the product has one variant or the user asked for all of them; otherwise ask which variant they mean. The other variants stay in the body unchanged.
 4. Send the PATCH with top-level `fields: ["WEIGHT_MEASUREMENT_UNIT_INFO"]`, in the same execution as the lookup and read. Do not send `product.physicalProperties`: product-level `physicalProperties` is accepted on create (see [Create Product (Catalog V3)](create-product-catalog-v3.md)) but not on update, where the unit cannot be changed and a PATCH that carries it is rejected with `400 productType cannot be provided with any these fields: physical_properties`.
 5. Confirm from the PATCH response: `product.variantsInfo.variants[].physicalProperties.weight` on the retained variant IDs, and the unit at `product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit`. Report both value and unit to the user, for example "0.5 kg (stored as 1.1023 lb, the store's unit)".
 
+In the [price/SKU example](#prepare-a-price-or-sku-update), use the Get Product URL from step 1 and replace everything from `const matches` through the final return with this snippet. Set `allVariants` to `true` only when the user requests every variant. For a weight supplied without a unit, set `requested.unit` to the returned `unit`.
+
 ```javascript
-const unit = getResponse.product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit;
+const unit = product.physicalProperties?.weightMeasurementUnitInfo?.weightMeasurementUnit;
+if (!["KG", "LB"].includes(unit)) throw new Error("Cannot establish the store's weight unit");
 const requested = { value: 0.5, unit: "KG" }; // requested weight and its unit ("KG" or "LB")
 const factor = requested.unit === unit ? 1 : unit === "LB" ? 2.20462262 : 1 / 2.20462262;
 const weight = Number((requested.value * factor).toFixed(4));
-const choice = { optionName: "Size", choiceName: "Large" }; // null when the user named no variant
+const choice = null; // for a named variant, use e.g. { optionName: "Size", choiceName: "Large" }
 const allVariants = false; // true when the user asked for every variant
 const targets = choice
   ? variants.filter(variant => variant.choices.some(c =>
       c.optionChoiceNames.optionName === choice.optionName && c.optionChoiceNames.choiceName === choice.choiceName))
   : variants;
 if (choice && targets.length !== 1) throw new Error("Clarify which variant should receive the weight");
+if (targets.length === 0) throw new Error("No variants returned by Get Product");
 if (!choice && !allVariants && variants.length !== 1) throw new Error("Clarify whether every variant should receive the weight");
+// Check the weights copied from Get Product before changing the patch body.
+const alreadySet = targets.every(variant => variant.physicalProperties?.weight === weight);
+if (alreadySet) return { weight, unit, updated: false };
 for (const variant of targets) variant.physicalProperties = { ...variant.physicalProperties, weight };
-const weightPatchBody = { product: variantPatchProduct, fields: ["WEIGHT_MEASUREMENT_UNIT_INFO"] };
+const { data: saved } = await wix.request({
+  method: "PATCH",
+  url: productUrl,
+  body: { product: variantPatchProduct, fields: ["WEIGHT_MEASUREMENT_UNIT_INFO"] }
+});
+const savedUnit = saved.product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit;
+const savedVariants = saved.product.variantsInfo.variants;
+if (savedUnit !== unit || !targets.every(target => savedVariants.some(variant =>
+  variant.id === target.id && variant.physicalProperties?.weight === weight))) {
+  throw new Error("The PATCH response did not verify the requested weight and unit");
+}
+return { weight, unit: savedUnit, updated: true };
 ```
-
-Set `choice` to `null` and `allVariants` to `true` when the user asked for every variant. Send `weightPatchBody`, not a body rebuilt by hand: each variant in `variants` still carries its SKU, barcode, visibility and cost, which a PATCH without them drops.
 
 For a simple product (one variant, no options) on a `KG` site whose variant has no SKU, barcode, cost or other state yet, the request is:
 
@@ -594,50 +718,6 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
     }
   }'
 ```
-
-### Attach a Digital File
-
-For an existing digital product rejected at add-to-cart with `ITEM_NOT_FOUND_IN_CATALOG`, use this repair flow. For a supplied external PDF URL, the table below is the complete request/response contract; execute it directly after reading this recipe. Use its linked method URLs as source citations. Further schema discovery is needed only for a field not covered here or a documented call that fails.
-
-First locate the existing product with the name lookup above, then Get Product for its revision and variants. If the requested product is absent or ambiguous, ask for the correct product or site and stop before uploading media. Repairing an existing product does not authorize creating a replacement.
-
-A `DIGITAL` product is sellable only when its variant has both a digital file and stock. For a product already in stock, keep that stock unchanged and attach only the missing file. `digitalProperties` belongs to the variant.
-
-| Call | Request | Response fields used next |
-|---|---|---|
-| [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) | Use the `search.search` name lookup above. | `products[].id` and `name` select the existing product. |
-| [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) | `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE` | `product.id`, `revision`, `productType`, `options`, and `variantsInfo.variants` supply the complete writable state. |
-| [Import File](https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/import-file) | `POST https://www.wixapis.com/site-media/v1/files/import` with `{ "url": "{suppliedPdfUrl}", "mimeType": "application/pdf", "displayName": "download.pdf", "private": true }` | `file.id` and `file.operationStatus`. Import the exact supplied URL once; retain this ID. |
-| [Get File Descriptor](https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/get-file-descriptor), only while PENDING | `GET https://www.wixapis.com/site-media/v1/files/get-file-by-id?fileId={fileId}` | `file.operationStatus`: wait for `READY`, stop on `FAILED`. The response is wrapped in `file`. |
-| [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) | `PATCH https://www.wixapis.com/stores/v3/products/{productId}` with `{ product: { id, revision, options, variantsInfo: { variants } } }` | `product.variantsInfo.variants[].digitalProperties.digitalFile.id` confirms the attachment on the retained variant ID. |
-
-Chain these requests in one ExecuteWixAPI invocation; with `wix.request`, the REST response body is in `response.data`. Private import keeps the stored download private. For a local file rather than a supplied URL, read [Upload Media to Wix](../media/upload-media-to-wix.md) and use its Generate Upload URL flow instead.
-
-Prepare the complete options/variants body as in **Prepare a Price or SKU Update**, retain every variant ID, choice and price, and set the requested variant's `digitalProperties.digitalFile.id` to the imported file ID. For one existing variant with no options:
-
-```bash
-curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: <AUTH>" \
-  -d '{
-    "product": {
-      "id": "{productId}",
-      "revision": "{currentRevision}",
-      "options": [],
-      "variantsInfo": {
-        "variants": [{
-          "id": "{existingVariantId}",
-          "choices": [],
-          "price": { "actualPrice": { "amount": "{existingPrice}" } },
-          "visible": true,
-          "digitalProperties": { "digitalFile": { "id": "{fileId}" } }
-        }]
-      }
-    }
-  }'
-```
-
-Copy any other writable variant fields from the read product using the preparation example. Chain the product lookup, read, selected upload path, and one PATCH in one ExecuteWixAPI invocation. Confirm from `product.variantsInfo.variants[].digitalProperties.digitalFile.id` in the PATCH response; no extra product read is needed when that response supplies it.
 
 ## Important Notes
 
