@@ -7,7 +7,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createRentalFlowStore, type RentalFlowState, type RentalFlowStore } from "../../wix/rentals/rental-flow-store";
 import type { RentalDetail } from "../../wix/rentals/types";
 
-export type UseRentalFlow = RentalFlowState & Pick<RentalFlowStore, "nextWindow" | "prevWindow" | "jumpTo" | "setSelectedStart" | "setSelectedEnd" | "setValue" | "rent">;
+export type UseRentalFlow = RentalFlowState & Pick<RentalFlowStore, "nextWindow" | "prevWindow" | "jumpTo" | "setSelectedStart" | "setSelectedEnd" | "setValue" | "setPhoneCountry" | "rent">;
 
 export function useRentalFlow(rental: RentalDetail): UseRentalFlow {
   const ref = useRef<{ rentalId: string; store: RentalFlowStore } | null>(null);
@@ -26,6 +26,7 @@ export function useRentalFlow(rental: RentalDetail): UseRentalFlow {
     setSelectedStart: store.setSelectedStart,
     setSelectedEnd: store.setSelectedEnd,
     setValue: store.setValue,
+    setPhoneCountry: store.setPhoneCountry,
     rent: store.rent,
   };
 }

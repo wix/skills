@@ -17,6 +17,7 @@ export type UseReservation = ReservationState &
     | "findSlots"
     | "holdSlot"
     | "setReserveeField"
+    | "setPhoneCountry"
     | "setMarketingConsent"
     | "setCustomField"
     | "confirm"
@@ -41,6 +42,7 @@ export function useReservation(): UseReservation {
     findSlots: store.findSlots,
     holdSlot: store.holdSlot,
     setReserveeField: store.setReserveeField,
+    setPhoneCountry: store.setPhoneCountry,
     setMarketingConsent: store.setMarketingConsent,
     setCustomField: store.setCustomField,
     confirm: store.confirm,

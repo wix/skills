@@ -10,7 +10,7 @@
 // Mount client:only — availability is timezone/session-specific.
 import { useEffect, useState } from "react";
 import { useBookingFlow } from "../../hooks/bookings/useBookingFlow";
-import { phoneCountryLabel, phoneCountryOptions } from "../../wix/bookings/phone-core";
+import { phoneCountryLabel, phoneCountryOptions } from "../../wix/phone-core";
 import type { CtaState, PaymentChoice, ServiceDetail, Slot } from "../../wix/bookings/types";
 
 const chip = (selected: boolean, disabled = false) =>

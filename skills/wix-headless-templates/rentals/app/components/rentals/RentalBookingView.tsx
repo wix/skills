@@ -9,6 +9,7 @@
 import { useEffect, useState } from "react";
 import { useRentalFlow } from "../../hooks/rentals/useRentalFlow";
 import type { RentalDetail, StartOption } from "../../wix/rentals/types";
+import { phoneCountryLabel, phoneCountryOptions } from "../../wix/phone-core";
 
 const chip = (selected: boolean, disabled = false) =>
   `rounded-control border px-4 py-1.5 text-sm transition-colors ${
@@ -22,6 +23,8 @@ const pager = "w-[68px] shrink-0 rounded-md border border-border px-1 py-2 text-
 
 const input = "w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground outline-none transition-shadow focus:ring-2 focus:ring-primary";
 const heading = "mb-2 text-xs font-semibold uppercase tracking-wider text-muted-foreground";
+// The phone field: the country's flag and code, then the number, inside one input-styled box.
+const phoneBox = "flex w-full items-stretch rounded-md border border-border bg-background text-sm text-foreground transition-shadow focus-within:ring-2 focus-within:ring-primary";
 
 // startLocal is "YYYY-MM-DDThh:mm:ss" (no zone): chars 11–13 are the local hour, no Date parsing needed.
 const hourOf = (s: StartOption): number => Number(s.startLocal.slice(11, 13));
@@ -39,7 +42,7 @@ const fmtDay = (dayKey: string, opts: Intl.DateTimeFormatOptions): string => {
 };
 
 export default function RentalBookingView({ rental }: { rental: RentalDetail }) {
-  const { days, windowDays, nextWindow, prevWindow, timeZone, selectedStart, setSelectedStart, endOptions, selectedEnd, setSelectedEnd, quote, formFields, values, setValue, ctaState, canRent, rent, renting, confirmed, error } =
+  const { days, windowDays, nextWindow, prevWindow, timeZone, selectedStart, setSelectedStart, endOptions, selectedEnd, setSelectedEnd, quote, formFields, values, setValue, phoneCountries, setPhoneCountry, fieldErrors, ctaState, canRent, rent, renting, confirmed, error } =
     useRentalFlow(rental);
   const [activeDay, setActiveDay] = useState<string | null>(null);
 
@@ -158,7 +161,41 @@ export default function RentalBookingView({ rental }: { rental: RentalDetail }) 
       )}
 
       <div className="mt-6 grid max-w-md gap-3">
-        {formFields.map((f) => (
+        {formFields.map((f) => f.type === "PHONE" && !f.options?.length ? (
+          // The visible flag and code sit under a transparent native <select>: a click opens the
+          // browser's own list (type a name to jump), and a phone gets the OS picker.
+          <div key={f.target}>
+            <label htmlFor={`phone-${f.target}`} className={`block ${heading}`}>{f.label}{f.required ? " *" : ""}</label>
+            <div className={phoneBox}>
+              <span className="relative flex shrink-0 items-center gap-1 border-r border-border pl-3 pr-2">
+                <span aria-hidden="true">{phoneCountryLabel(phoneCountries[f.target])}</span>
+                <span aria-hidden="true" className="text-xs text-muted-foreground">▾</span>
+                <select
+                  aria-label="Country code"
+                  value={phoneCountries[f.target] ?? ""}
+                  onChange={(e) => setPhoneCountry(f.target, e.target.value)}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                >
+                  {phoneCountryOptions(f.allowedCountries).map((c) => (
+                    <option key={c.iso2} value={c.iso2}>{c.label}</option>
+                  ))}
+                </select>
+              </span>
+              <input
+                id={`phone-${f.target}`}
+                type="tel"
+                autoComplete="tel-national"
+                value={values[f.target] ?? ""}
+                required={f.required}
+                aria-invalid={fieldErrors[f.target] ? true : undefined}
+                aria-describedby={fieldErrors[f.target] ? `phone-${f.target}-error` : undefined}
+                onChange={(e) => setValue(f.target, e.target.value)}
+                className="min-w-0 flex-1 rounded-r-md bg-transparent px-3 py-2 outline-none"
+              />
+            </div>
+            {fieldErrors[f.target] && <p id={`phone-${f.target}-error`} className="mt-1 text-xs text-destructive">{fieldErrors[f.target]}</p>}
+          </div>
+        ) : (
           <label key={f.target} className="block">
             <span className={heading}>
               {f.label}

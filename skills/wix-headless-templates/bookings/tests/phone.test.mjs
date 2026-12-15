@@ -13,6 +13,10 @@ const readSource = (url) => readFile(url, 'utf8');
 const stub = (exports) => new SyntheticModule(Object.keys(exports), function () {
   for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
 });
+// phone-core is shared code: wix/phone-core.ts in a project, shared/app/wix/ in the templates' source.
+const PHONE_CORE = { '../app/wix/bookings': '../../shared/app/wix/phone-core.ts', '../project/src/wix/bookings': '../project/src/wix/phone-core.ts' };
+const sharedPhone = (specifier, parent) => specifier === '../phone-core' && parent.identifier.includes('/app/wix/bookings/')
+  ? new URL(PHONE_CORE['../app/wix/bookings'], import.meta.url) : null;
 // A module with its real siblings, and stubs for the named specifiers.
 async function loadWith(path, mocks = {}) {
   const modules = new Map();
@@ -20,7 +24,7 @@ async function loadWith(path, mocks = {}) {
     if (modules.has(url.href)) return modules.get(url.href);
     const module = new SourceTextModule(stripTypeScriptTypes(await readSource(url)), { identifier: url.href });
     modules.set(url.href, module);
-    await module.link((specifier, parent) => mocks[specifier] ?? load(new URL(`${specifier.replace(/\.js$/, '')}.ts`, parent.identifier)));
+    await module.link((specifier, parent) => mocks[specifier] ?? load(sharedPhone(specifier, parent) ?? new URL(`${specifier.replace(/\.js$/, '')}.ts`, parent.identifier)));
     return module;
   }
   const module = await load(new URL(path, import.meta.url));
@@ -31,7 +35,7 @@ async function loadWith(path, mocks = {}) {
 const ROOTS = ['../app/wix/bookings', '../project/src/wix/bookings'];
 
 for (const root of ROOTS) {
-  const phoneCore = () => loadWith(`${root}/phone-core.ts`);
+  const phoneCore = () => loadWith(PHONE_CORE[root]);
 
   test(`${root}: the typed number becomes +<country code><digits>`, async () => {
     const { toInternationalPhone } = await phoneCore();

@@ -21,6 +21,7 @@ read first. Files you edit: `SiteLayout.astro` and `styles/global.css`. Files yo
 | file | what it is |
 |---|---|
 | `wix/config.ts` · `wix/sdk.ts` · `wix/media.ts` · `wix/money.ts` | shared auth seam + helpers (deploy configures; nothing to set) |
+| `wix/phone-core.ts` · `wix/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)`, `phoneCountryLabel(iso2)`; the store already uses the rest; see "The phone field" |
 | `wix/forms/types.ts` | the DTOs (`FormDto`, `FormFieldDto`, `FormStep`, `FormRule`, `FormSuccess`, `FormValues`, `FormErrors`, `SubmissionDto`, `SubmitOutcome`) — contracts below |
 | `wix/forms/forms.ts` | `getForm`, `listForms` — the transport; the flattening of the raw schema into `FormFieldDto[]`, the rule evaluation (`applyRules`) and `isClosed` are in `forms-core.ts` beside it (shared with the REST layer) |
 | `wix/forms/submissions.ts` | `uploadFiles`, `createSubmission`, `checkoutUrl` — the transport; `toSubmissionValues`, `submissionErrors`, `formLevelError`, `normalizePhone`, `normalizeUrl`, `SUBMITTED_OK` and the upload PUT are in `submissions-core.ts` beside it (shared with the REST layer) |
@@ -121,6 +122,7 @@ Defaults for a brief that says nothing about them; the prompt wins when it asks 
 //     values,      // target → value; arrays for multi-choice/files, objects for an address
 //     setValues,   // setValues(v => ({ ...v, [target]: next }))
 //     bind,        // spread onto a text-ish control: <input {...bind(f.target)} />
+//     phoneCountries, setPhoneCountry(target, iso2),   // a phone field's country-code picker ("IL"); see "The phone field"
 //     submit,      // onSubmit handler; resolves the SubmitOutcome when the submission was created, false else
 //     validate,    // validate(target) | validate("addr/city") | validate() for the whole form
 //     errors,      // target (or target/sub) → visitor-facing message; errors[FORM_ERROR] is form-level
@@ -148,7 +150,8 @@ keeping the same `name`, `onBlur: () => validate(target)` and `aria-describedby`
 
 | `control` | render |
 |---|---|
-| `text` `email` `url` `phone` `password` | `<input>` with the matching `type` — spread `bind`. A `url` gets `https://` prefixed on blur when typed as a bare domain; a `phone` shows `phoneCountry` as the example and, with `validation.allowedCountryCodes`, only those countries in a selector |
+| `text` `email` `url` `password` | `<input>` with the matching `type` — spread `bind`. A `url` gets `https://` prefixed on blur when typed as a bare domain |
+| `phone` | the country-code picker and the number in one box ("The phone field"); never a bare `<input type="tel">`, which sends a number Wix refuses without its country code |
 | `textarea` | `<textarea>` — spread `bind` |
 | `number` `rating` | `<input type="number" min max step={validation.multipleOf}>`, or your own star control writing 1–5 |
 | `date` `time` `datetime` | `<input type="date" / "time" / "datetime-local" min={validation.minDate} max={validation.maxDate}>` — the store adds the seconds Wix expects |
@@ -380,6 +383,27 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
 - **Call every hook before any conditional return.** An island that returns early for the
   skeleton or the thank-you above `useWixForm`/`useState` changes hook order between renders and
   React throws. Hooks first, branches after.
+
+
+## The phone field
+
+Wix stores a phone in international form and refuses a number without its country code
+(`0546798034` fails the PHONE format). So a `phone` field is two controls in one box: the
+country's flag and code ("🇮🇱 +972 ▾"), then the number. The rules are shared code,
+`wix/phone-core.ts` with its list `wix/phone-countries.ts`.
+
+- The flag and code are text over a **transparent native `<select>`** that covers them: a click
+  opens the browser's own list, typing a name jumps to it, a phone shows its own picker. Options
+  come from `phoneCountryOptions(field.validation.allowedCountryCodes)`, value `iso2`, text
+  `label` ("Israel +972": the name first, or typing a name does not jump). The visible part is
+  `phoneCountryLabel(phoneCountries[target])`. No images, no picker library.
+- The store holds the country in `phoneCountries[target]` and starts it on the field's own
+  `phoneCountry` (the owner's setting), else the region of the visitor's browser language, else
+  "US". `setPhoneCountry(target, iso2)` changes it.
+- `values[target]` is the number as typed; the number input takes `bind(target)` like any text
+  control. Validation and submit read it as `"+" + country code + digits` (formatting stripped,
+  one national trunk 0 dropped, a number typed with "+" kept as is); one that can't be a number
+  of that country gets "Enter a valid phone number." in `errors[target]` and nothing is sent.
 
 ## Point the user to their dashboard
 

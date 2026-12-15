@@ -218,10 +218,10 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
   });
 }
 
-// phone-core (beside the booking flow in wix/bookings/) with its data file.
+// phone-core (shared code: wix/phone-core.ts in a project, shared/app/wix/ in the source) with its data file.
 const phoneCore = async (root) => {
   const { SourceTextModule } = await import('node:vm');
-  const dir = new URL(`${root}/`, import.meta.url);
+  const dir = new URL(root.includes('/project/') ? `${root}/../` : '../../shared/app/wix/', import.meta.url);
   const modules = new Map();
   const loadTs = async (url) => {
     if (modules.has(url.href)) return modules.get(url.href);
@@ -248,7 +248,7 @@ const loadStore = async (root, fetchPriceOption) => {
     fetchSlots: async () => ({ slots: [{ key: 'k', startLocal: '2027-01-04T10:00:00', endLocal: '2027-01-04T10:45:00', dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1, staff: [], location: null }], timeZone: 'UTC' }),
     resolveDisplayTimeZone: () => undefined,
   });
-  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ addressComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), './phone-core': stub({ ...(await phoneCore(root)) }) };
+  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ addressComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }) };
   const source = stripTypeScriptTypes(await readFile(new URL(`${root}/booking-flow-store.ts`, import.meta.url), 'utf8'));
   const module = new SourceTextModule(source);
   // Any other sibling (booking-errors-core) is the real file.

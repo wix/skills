@@ -104,7 +104,8 @@ On `createRentalFlowStore(rental)`. From the state, and the action each control 
   formatted. A "" total means the currency is unknown, so omit it.
 - `formFields`: the booking form as given, each with `target`, `label`, `type` ("STRING",
   "EMAIL", "PHONE", "NUMBER", "URL"), `options` for a choice field, `required`. One control per
-  field calling `setValue(field.target, value)`; `values` holds them by target.
+  field calling `setValue(field.target, value)`; `values` holds them by target. A "PHONE" field
+  is the country-code picker and the number ("The phone field").
 - `ctaState` is "rent" or "requestToRent"; the button's words follow it, and a request is not a
   confirmed rental. `canRent` gates the button, `renting` is the in-flight state, `error` is the
   message for the visitor when `rent()` rejects. The button can carry the money: `quote.total`
@@ -182,6 +183,56 @@ The layer handles fixed-rate hourly and full-day rentals. For overnight services
   inputs.
 - Gate the button on `canRent` and show `error`; `rent()` can reject, and that message is for the
   visitor.
+
+## The phone field
+
+Wix refuses a rental whose phone has no country code, so a "PHONE" field is never a bare
+`<input type="tel">`. It is one box holding the country's flag and code, then the number. The flag
+and code are text under a transparent native `<select>` that covers them: a click opens the
+browser's own list, typing a country's name jumps to it, a phone shows its own picker. The helpers
+are in `/js/wix/phone-core.js`; the country list is `/js/wix/phone-countries.js`. Build the
+options once, from `phoneCountryOptions(field.allowedCountries)`, `label` as the text ("Israel
++972", the name first so typing jumps). Both `data-` attributes carry the field's `target` ("phone" here).
+
+```html
+<div class="phone">
+  <label for="phone-number">Phone</label>
+  <div class="phone-box">
+    <span class="phone-country">
+      <span class="phone-flag" aria-hidden="true"></span><span aria-hidden="true">▾</span>
+      <select class="phone-select" aria-label="Country code" data-phone-country="phone"></select>
+    </span>
+    <input id="phone-number" type="tel" autocomplete="tel-national" data-field="phone">
+  </div>
+  <p class="phone-error" role="alert"></p>
+</div>
+```
+
+```js
+import { phoneCountryLabel, phoneCountryOptions } from "/js/wix/phone-core.js";
+
+const phoneFlagEl = document.querySelector(".phone-flag");
+const phoneErrorEl = document.querySelector(".phone-error");
+
+// once, when the form fields arrive (field: the PHONE entry of s.formFields)
+const select = document.querySelector('[data-phone-country="' + field.target + '"]');
+select.innerHTML = phoneCountryOptions(field.allowedCountries)
+  .map(function (c) { return '<option value="' + c.iso2 + '">' + esc(c.label) + "</option>"; }).join("");
+select.addEventListener("change", function () { store.setPhoneCountry(field.target, select.value); });
+
+// in render(s)
+select.value = s.phoneCountries[field.target] || "";
+phoneFlagEl.textContent = phoneCountryLabel(s.phoneCountries[field.target]); // "🇮🇱 +972"
+phoneErrorEl.textContent = s.fieldErrors[field.target] || "";
+```
+
+The stylesheet puts `.phone-country` at `position: relative` and the select over it at
+`position: absolute; inset: 0; opacity: 0; cursor: pointer`, with the box styled like the other
+inputs. The store starts the country on the field's own `defaultCountry` (the owner's setting),
+else the region of the browser's language, else "US". `values[target]` is the number as typed;
+`rent()` checks it first ("Enter a valid phone number." in `fieldErrors[target]`, nothing sent)
+and sends "+" with the country code and the digits. If Wix still refuses the phone, the same
+message goes to `fieldErrors[target]` and `error` stays empty.
 - Render the confirmed state only from `confirmed`.
 - Live data or an honest empty state; nothing invented: no reviews, no availability pressure, no
   Wix ids or technical words in visible text.

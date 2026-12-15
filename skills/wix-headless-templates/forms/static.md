@@ -94,7 +94,8 @@ only), `control`, `required`, `readOnly` (render disabled, it submits its prefil
 
 The kinds in `control`, and the control each takes:
 
-- `text`, `email`, `phone`, `url`, `password`: an input of that type. `number`: a number input
+- `phone`: the country-code picker and the number in one box ("The phone field").
+- `text`, `email`, `url`, `password`: an input of that type. `number`: a number input
   with `validation.minimum`, `maximum`, `multipleOf` as its step. `date`, `time`, `datetime`: the
   matching input type, bounds from `validation.minDate` and `maxDate`. `textarea`: a textarea
   with `validation.maxLength`. `rating`: a row of values from `minimum` to `maximum`.
@@ -149,6 +150,53 @@ function field(f, s) {
 from the checked boxes before `setValue`; a file input's `change` handler passes the files.
 Re-rendering a text control on every keystroke loses the caret: update only the parts of the
 markup that changed, or restore focus and selection after the render.
+
+
+## The phone field
+
+Wix refuses a phone with no country code, so a `phone` field is never a bare
+`<input type="tel">`. It is one box holding the country's flag and code, then the number. The flag
+and code are text under a transparent native `<select>` that covers them: a click opens the
+browser's own list, typing a country's name jumps to it, a phone shows its own picker. The helpers
+are in `/js/wix/phone-core.js`; the country list is `/js/wix/phone-countries.js`. Build the
+options once, from `phoneCountryOptions(field.validation.allowedCountryCodes)`, `label` as the
+text ("Israel +972", the name first so typing jumps).
+
+```html
+<div class="phone">
+  <label for="f-phone">Phone</label>
+  <div class="phone-box">
+    <span class="phone-country">
+      <span class="phone-flag" aria-hidden="true"></span><span aria-hidden="true">▾</span>
+      <select class="phone-select" aria-label="Country code" data-phone-country="TARGET"></select>
+    </span>
+    <input id="f-phone" type="tel" autocomplete="tel-national" name="TARGET">
+  </div>
+  <p role="alert"></p>
+</div>
+```
+
+```js
+import { phoneCountryLabel, phoneCountryOptions } from "/js/wix/phone-core.js";
+
+// once, when the form arrives (field: a `phone` entry of s.form.fields)
+const select = document.querySelector('[data-phone-country="' + field.target + '"]');
+select.innerHTML = phoneCountryOptions(field.validation.allowedCountryCodes)
+  .map(function (c) { return '<option value="' + c.iso2 + '">' + esc(c.label) + "</option>"; }).join("");
+select.addEventListener("change", function () { store.setPhoneCountry(field.target, select.value); });
+
+// in render(s)
+select.value = s.phoneCountries[field.target] || "";
+flagEl.textContent = phoneCountryLabel(s.phoneCountries[field.target]); // "🇮🇱 +972"
+```
+
+The stylesheet puts `.phone-country` at `position: relative` and the select over it at
+`position: absolute; inset: 0; opacity: 0; cursor: pointer`, with the box styled like the other
+inputs. The store starts the country on the field's own `phoneCountry` (the owner's setting), else
+the region of the browser's language, else "US". `values[target]` is the number as typed, set
+with `setValue` like any text control; it is checked and sent as "+" with the country code and
+the digits, and one that can't be a number of that country gets "Enter a valid phone number." in
+`errors[target]`.
 
 ## Pages and routes
 

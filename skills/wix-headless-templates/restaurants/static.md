@@ -198,9 +198,10 @@ of type clears the time and calls `loadFulfillmentTimes()`.
 `onlineReservationsEnabled`, `form`), `date`, `time`, `partySize`, `approval` ("AUTOMATIC" or
 "MANUAL"), `slots` (null before a search, `[]` when none; each with `label`, `startIso`,
 `manualApproval`), `selectedSlot`, `held`, `holdSecondsLeft`, `reservee`, `fieldErrors`,
-`canConfirm`, `confirmed`, `loading`, `error`. The actions: `setLocationId(id)`,
+`phoneCountry`, `canConfirm`, `confirmed`, `loading`, `error`. The actions: `setLocationId(id)`,
 `setDate("YYYY-MM-DD")`, `setTime("HH:mm")`, `setPartySize(n)`, `findSlots()`, `holdSlot(slot)`,
 `setReserveeField(name, value)` for `firstName`, `lastName`, `phone` and `email`,
+`setPhoneCountry(iso2)`,
 `setMarketingConsent(bool)`, `setCustomField(id, value)`, `confirm()`, `reset()`.
 
 - Only open times come back, labelled in the restaurant's time zone; the date defaults to today
@@ -214,6 +215,7 @@ of type clears the time and calls `loadFulfillmentTimes()`.
   `name`, `required`), a consent checkbox when `marketingCheckbox` is set, `terms` and `privacy`
   when set. `fieldErrors` is keyed `firstName`, `lastName`, `phone`, `email` and `custom:` + id.
   `canConfirm` gates the button, `error` is the message when `confirm()` rejects.
+- The phone is one box: the country's flag and code, then the number ("The phone field").
 - `confirmed.outcome` "confirmed" reads as booked, "pending" as awaiting the restaurant's
   approval, anything else as not completed; `form.submitMessage` is the owner's line when set.
 - A location with `onlineReservationsEnabled` false, or no locations at all, reads as book by
@@ -250,6 +252,53 @@ The render writes the slots from `slots` with `data-slot` as the index, the hold
 `holdSecondsLeft`, the field errors, the button from `canConfirm` and `loading`, and the confirmed
 state from `confirmed`. The form's inputs are written once, when `selectedSlot` is first set; a
 render after that touches the errors, the button and the hold line, not the inputs.
+
+
+## The phone field
+
+Wix refuses a reservation whose phone has no country code, so the phone is never a bare
+`<input type="tel">`. It is one box holding the country's flag and code, then the number. The flag
+and code are text under a transparent native `<select>` that covers them: a click opens the
+browser's own list, typing a country's name jumps to it, a phone shows its own picker. The helpers
+are in `/js/wix/phone-core.js`; the country list is `/js/wix/phone-countries.js`. Build the
+options once, from `phoneCountryOptions()`, `label` as the text ("Israel +972", the name first so
+typing jumps).
+
+```html
+<div class="phone">
+  <label for="phone-number">Phone</label>
+  <div class="phone-box">
+    <span class="phone-country">
+      <span class="phone-flag" aria-hidden="true"></span><span aria-hidden="true">▾</span>
+      <select class="phone-select" aria-label="Country code"></select>
+    </span>
+    <input id="phone-number" type="tel" autocomplete="tel-national">
+  </div>
+  <p class="phone-error" role="alert"></p>
+</div>
+```
+
+```js
+import { phoneCountryLabel, phoneCountryOptions } from "/js/wix/phone-core.js";
+
+const select = document.querySelector(".phone-select");
+select.innerHTML = phoneCountryOptions()
+  .map(function (c) { return '<option value="' + c.iso2 + '">' + esc(c.label) + "</option>"; }).join("");
+select.addEventListener("change", function () { store.setPhoneCountry(select.value); });
+document.getElementById("phone-number").addEventListener("input", function (e) { store.setReserveeField("phone", e.target.value); });
+
+// in render(s)
+select.value = s.phoneCountry;
+document.querySelector(".phone-flag").textContent = phoneCountryLabel(s.phoneCountry); // "🇮🇱 +972"
+document.querySelector(".phone-error").textContent = s.reservee.phone.trim() ? (s.fieldErrors.phone || "") : "";
+```
+
+The stylesheet puts `.phone-country` at `position: relative` and the select over it at
+`position: absolute; inset: 0; opacity: 0; cursor: pointer`, with the box styled like the other
+inputs. The store starts `phoneCountry` on the country of the location's address, else the region
+of the browser's language, else "US". `reservee.phone` is the number as typed; `fieldErrors.phone`
+is "Enter a valid phone number." while it can't be one for that country, and `confirm()` sends
+"+" with the country code and the digits.
 
 ## Pages and routes
 

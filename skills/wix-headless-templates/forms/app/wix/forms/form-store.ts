@@ -37,6 +37,7 @@ import {
   uploadFiles,
 } from "./submissions";
 import type { FormDto, FormErrors, FormFieldDto, FormStep, FormValues, SubmitOutcome } from "./types";
+import { defaultPhoneCountry, findPhoneCountry, isValidPhone, toInternationalPhone } from "../phone-core";
 
 export { otherText, otherValue };
 
@@ -218,6 +219,12 @@ export interface FormState {
   form: FormDto | null;
   /** `target` → current value. Arrays for multi-choice and files, objects for an address. */
   values: FormValues;
+  /**
+   * Phone fields' country by target (ISO-2): the country-code picker's value. Starts on the field's
+   * own `phoneCountry` (the owner's setting), else the region of the visitor's locale, else "US".
+   * `values[target]` is the number as typed; it is checked and sent as "+<country code><number>".
+   */
+  phoneCountries: Record<string, string>;
   /** `target` (or `target/sub`) → a visitor-facing message; errors[FORM_ERROR] is form-level. */
   errors: FormErrors;
   /** Loading the schema, or submitting. */
@@ -243,6 +250,8 @@ export interface FormStore {
   setValues(next: FormValues | ((prev: FormValues) => FormValues)): void;
   /** One field's value — what a control's change handler calls. Rules re-run; a field a rule just hid is cleared. */
   setValue(target: string, value: unknown): void;
+  /** A phone field's country (ISO-2, one of `validation.allowedCountryCodes` when the field has them); anything else is ignored. */
+  setPhoneCountry(target: string, iso2: string): void;
   /** One field, one address subfield (`target/sub`), or the whole form when called with nothing. A URL field is https-prefixed here when it reads like a bare domain. */
   validate(target?: string): boolean;
   /** Multi-step: validate the current step; on success show the next one. Returns whether it moved. */
@@ -270,6 +279,10 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
   // The empty form to reset to after a successful submit — the schema's own defaults.
   let empty: FormValues = defaultValues(base?.fields ?? []);
   let values: FormValues = empty;
+  // Each phone field's country: the owner's default for the field, else the visitor's locale, else "US".
+  const startingPhoneCountries = (fields: FormFieldDto[]): Record<string, string> =>
+    Object.fromEntries(fields.filter((f) => f.control === "phone").map((f) => [f.target, defaultPhoneCountry({ fieldDefault: f.phoneCountry, allowed: f.validation.allowedCountryCodes })]));
+  let phoneCountries: Record<string, string> = startingPhoneCountries(base?.fields ?? []);
   let errors: FormErrors = {};
   let loading = !initialForm;
   let step = 0;
@@ -303,9 +316,25 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
     return { ...base, fields, steps };
   }
 
+  /**
+   * The values as they are checked and sent: each phone as "+<country code><digits>" for its picked
+   * country. A number that can't be one for that country stays as typed, which the check refuses.
+   */
+  const withPhones = (v: FormValues): FormValues => {
+    let out = v;
+    for (const f of applied) {
+      const typed = v[f.target];
+      if (f.control !== "phone" || typeof typed !== "string" || !typed.trim()) continue;
+      const country = phoneCountries[f.target];
+      const sent = isValidPhone(country, typed, f.validation.allowedCountryCodes) ? toInternationalPhone(country, typed) : typed.replace(/^\s*\+/, "");
+      if (sent !== typed) out = { ...out, [f.target]: sent };
+    }
+    return out;
+  };
+
   function getState(): FormState {
     if (snapshot) return snapshot;
-    snapshot = { form: visibleForm(), values, errors, loading, step, closed: base ? isClosed(base) : false, outcome };
+    snapshot = { form: visibleForm(), values, phoneCountries, errors, loading, step, closed: base ? isClosed(base) : false, outcome };
     return snapshot;
   }
 
@@ -347,6 +376,7 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
     empty = defaultValues(loaded.fields);
     applied = applyRules(loaded, empty);
     values = empty;
+    phoneCountries = startingPhoneCountries(loaded.fields);
     errors = {};
     step = 0;
     loading = false;
@@ -370,7 +400,7 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
   }
 
   function validateFields(fields: FormFieldDto[], formEl: HTMLFormElement | null): boolean {
-    const found = errorsForForm(fields, values);
+    const found = errorsForForm(fields, withPhones(values));
     const owned = new Set(fields.flatMap((f) => ownedKeys(f.target, f)));
     const next: FormErrors = {};
     for (const [k, msg] of Object.entries(errors)) if (!owned.has(k) && k !== FORM_ERROR) next[k] = msg;
@@ -421,6 +451,16 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
       adoptValues({ ...values, [target]: value });
       emit();
     },
+    setPhoneCountry(target, iso2) {
+      const field = applied.find((f) => f.target === target && f.control === "phone");
+      const code = findPhoneCountry(iso2)?.iso2;
+      if (!field || !code || phoneCountries[target] === code) return;
+      const allowed = field.validation.allowedCountryCodes;
+      if (allowed?.length && !allowed.map((c) => c.toUpperCase()).includes(code)) return;
+      phoneCountries = { ...phoneCountries, [target]: code };
+      if (errors[target]) { const { [target]: _cleared, ...rest } = errors; errors = rest; }
+      emit();
+    },
     validate(target) {
       if (!target) return validateFields(visibleFields(), null);
       const key = String(target);
@@ -433,7 +473,7 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
         if (fixed !== values[field.target]) { values = { ...values, [field.target]: fixed }; }
       }
       const owned = ownedKeys(key, field);
-      const found = errorsForField(field, values);
+      const found = errorsForField(field, withPhones(values));
       const next = { ...errors };
       for (const k of owned) {
         delete next[k];
@@ -490,7 +530,7 @@ export function createFormStore({ formId, initialForm }: FormStoreOptions): Form
         const uploaded = await uploadFiles(current.id, currentFields, values);
         values = uploaded; // keep the uploaded entries, so a rejection on another field never re-uploads
         emit();
-        const submission = await createSubmission(current.id, toSubmissionValues(currentFields, uploaded), captchaToken ? { captchaToken } : {});
+        const submission = await createSubmission(current.id, toSubmissionValues(currentFields, withPhones(uploaded)), captchaToken ? { captchaToken } : {});
         errors = {};
         captchaToken = null; // a token is single-use
         // What happens next is the owner's call (use-submit.ts): a paid form goes to checkout,

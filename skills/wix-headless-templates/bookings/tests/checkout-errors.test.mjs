@@ -147,6 +147,8 @@ async function loadWith(path, mocks) {
       const mock = mocks[specifier] ?? (specifier.endsWith('/client.js') ? mocks.client : undefined);
       if (mock) return mock;
       const file = specifier.replace(/\.js$/, '');
+      // phone-core is shared code: beside the solution's folder in a project, in shared/app/wix/ in the source.
+      if (specifier === '../phone-core' && parent.identifier.includes('/app/wix/bookings/')) return load(new URL('../../shared/app/wix/phone-core.ts', import.meta.url));
       return load(new URL(`${file}.ts`, parent.identifier));
     });
     return module;

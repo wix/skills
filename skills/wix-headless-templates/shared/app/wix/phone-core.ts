@@ -1,4 +1,4 @@
-// Phone numbers for a form with a country-code picker: the picker's options and flags, the default
+// Phone numbers for a form with a country-code picker (bookings, rentals, reservations, forms): the picker's options and flags, the default
 // country, the typed number → the international form Wix stores ("+972546798034"), and the check
 // before submit. Pure, no dependencies; the country list is phone-countries.ts. Wix rejects a
 // number without its country code (FORMAT_ERROR, INVALID_PHONE_COUNTRY_CODE_ERROR).

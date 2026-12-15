@@ -25,6 +25,7 @@ components, plus your home page.
 | file | what it is |
 |---|---|
 | `wix/config.ts` · `wix/sdk.ts` | shared auth seam (deploy configures it — nothing to set by hand) |
+| `wix/phone-core.ts` · `wix/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)`, `phoneCountryLabel(iso2)`; the store already uses the rest; see "The phone field" |
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(item.imageUrl, "6rem")} alt={item.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath, already used by everything shipped |
 | `wix/restaurants/types.ts` | the DTOs (`MenuData`, `MenuSection`, `MenuItem`, `OrderSelection`, `OrderCart`, `OrderingStatus`, `ReservationLocationInfo`, `ReservationSlot`, …) — contracts below |
 | `wix/restaurants/menu.ts` | `fetchMenus` — the whole display-ordered menu tree, every price formatted with the site's currency + locale (read once from the eCommerce settings, `fetchSiteMoney`); the transport only — the id-array stitching, the item mapping, the money formatting, and the **modifier rule engine** (`initialSelection`, `toggleModifier`, `validateSelection`, `itemPrice`, `needsSelection`, `ruleLabel`) are in `menu-core.ts` beside it (shared with the REST layer) |
@@ -185,13 +186,14 @@ else. Look at the seeded menu before designing (how many menus, sections, photos
 //   slots: ReservationSlot[]|null, findSlots(),   // AVAILABLE only; null until findSlots ran
 //   selectedSlot, holdSlot(slot),           // AUTOMATIC: 10-minute hold; MANUAL: just selects → render the details form either way
 //   held, holdSecondsLeft,                  // the hold and its countdown (null on the MANUAL path); 0 → the store sends the visitor back to the slots
-//   reservee, setReserveeField("firstName"|"lastName"|"phone"|"email", value),
+//   reservee, setReserveeField("firstName"|"lastName"|"phone"|"email", value),   // phone: the number as typed
+//   phoneCountry, setPhoneCountry(iso2),    // the phone's country-code picker ("IL"); see "The phone field"
 //   setMarketingConsent(bool), setCustomField(id, value),
 //   fieldErrors: Record<string, string>,    // firstName · lastName · phone · email · custom:<id> — against location.form; {} when valid
 //   canConfirm, confirm(),                  // gate the CTA on canConfirm; confirm reserves the hold or sends the request, by `approval`
 //   confirmed: { reservationId, status, outcome: "confirmed"|"pending"|"other" }|null,
 //   reset(), loading, error }
-// ReservationLocationInfo = { id, name, address, timeZone, default, partySizeMin, partySizeMax,
+// ReservationLocationInfo = { id, name, address, timeZone, country, default, partySizeMin, partySizeMax,
 //   approvalMode, manualApprovalPartySizeThreshold, onlineReservationsEnabled,
 //   form: { lastNameRequired, emailRequired, marketingCheckbox: { checkedByDefault }|null,
 //           customFields: [{ id, name, required }], terms: { url, text }|null, privacy: { url, text }|null, submitMessage } }
@@ -425,6 +427,27 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   code. No parallel theme files, no hardcoded palette values. Where they don't (`lib`, `static`,
   a port): style with whatever your stack does well, on one token set of your own; the rule that
   survives is the token set, not Tailwind.
+
+
+## The phone field
+
+Wix refuses a reservation whose phone has no country code (`4155552671` fails with
+INCORRECT_PHONE). So the phone is two controls in one box: the country's flag and code
+("🇮🇱 +972 ▾"), then the number. The rules are shared code, `wix/phone-core.ts` with its list
+`wix/phone-countries.ts`.
+
+- The flag and code are text over a **transparent native `<select>`** that covers them: a click
+  opens the browser's own list, typing a name jumps to it, a phone shows its own picker. Options
+  come from `phoneCountryOptions()`, value `iso2`, text `label` ("Israel +972": the name first, or
+  typing a name does not jump). The visible part is `phoneCountryLabel(phoneCountry)`. No images,
+  no picker library.
+- The store holds the country in `phoneCountry` and starts it on the country of the location's
+  address (`location.country`), else the region of the visitor's browser language, else "US".
+  `setPhoneCountry(iso2)` changes it.
+- `reservee.phone` is the number as typed. `fieldErrors.phone` is "Enter a valid phone number."
+  while it can't be a number of that country, which also holds `canConfirm` false. `confirm()`
+  sends `"+" + country code + digits` (formatting stripped, one national trunk 0 dropped, a number
+  typed with "+" kept as is).
 
 ## Point the user to their dashboard
 

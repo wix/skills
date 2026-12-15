@@ -105,6 +105,10 @@ export interface RentalFormField {
   type: "STRING" | "EMAIL" | "PHONE" | "NUMBER" | "URL";
   options?: string[];
   required: boolean;
+  /** PHONE: the country the owner set as the field's default (ISO-2), when the form has one. */
+  defaultCountry?: string;
+  /** PHONE: the only countries the field accepts (ISO-2), when the owner limited them. */
+  allowedCountries?: string[];
 }
 
 /** The outcome of rent(): either the browser is being redirected, or it's done. */

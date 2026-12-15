@@ -9,13 +9,13 @@
 //                  client id into src/wix/config.ts (pass --client-id, or it's read from
 //                  wix.config.json's appId when present).
 //   --stack lib    — a bundled JS project that isn't React (Vue, Svelte, Solid, plain Vite): copies
-//                  ONLY the data layer — shared app/wix/ (sdk, media, money, config) and each
+//                  ONLY the data layer — shared app/wix/ (sdk, media, money, config, phone-core) and each
 //                  vertical's app/wix/<vertical>/ (data layer, cart store, types, *-core rules) —
 //                  none of which imports React; writes the client id like react. No hooks, no
 //                  components, no global.css, no Tailwind deps. The agent writes its framework's
 //                  stores and components against the same DTO contracts.
 //   --stack static — a site with NO bundler (plain HTML/CSS/JS): composes the REST layer flat into
-//                  <out>/js/wix/ — shared/rest/ (client, media, config) + each vertical's rest/ + the
+//                  <out>/js/wix/ — shared/rest/ (client, media, config), the phone field's rules + each vertical's rest/ + the
 //                  vertical's transport-agnostic core files (types, *-core) from its app/ — writes
 //                  the client id, and strips it to browser-ready ESM with tsc (comments kept, the
 //                  .ts sources kept beside the .js). No package.json is touched. Every vertical
@@ -355,6 +355,8 @@ if (stack === "static") {
   cpSync(join(REF, "shared", "rest"), JS, COPY);
   // The Ricos renderer the cores import (../rich-content in the app layout), the same file on every stack.
   cpSync(join(REF, "shared", "app", "wix", "rich-content.ts"), join(JS, "rich-content.ts"), COPY);
+  // The phone field's rules and country list (../phone-core in the app layout), the same two files on every stack.
+  for (const f of ["phone-core.ts", "phone-countries.ts"]) cpSync(join(REF, "shared", "app", "wix", f), join(JS, f), COPY);
   // Every layer with a rest/ twin: the requested verticals, plus the site-search capability when the
   // plan turns it on (same shape — rest/ beside app/wix/<name>/ — at templates/shared/capabilities).
   const layers = requested.map((vertical) => [vertical, join(REF, vertical)]);
@@ -371,9 +373,8 @@ if (stack === "static") {
       if (f === "types.ts") cpSync(join(appWix, f), join(JS, `${vertical}-types.ts`), COPY);
       // A store file whose browser bundle couldn't be had (install/vendor.mjs): its pages say so.
       else if (leftOut.has(f)) continue;
-      // *.generated.ts: data a core file imports (the forms' per-country address templates); so is
-      // phone-countries.ts, the list phone-core.ts (Bookings' phone field) imports.
-      else if (f.endsWith("-core.ts") || f.endsWith("-store.ts") || f.endsWith(".generated.ts") || f === "phone-countries.ts") cpSync(join(appWix, f), join(JS, f), COPY);
+      // *.generated.ts: data a core file imports (the forms' per-country address templates).
+      else if (f.endsWith("-core.ts") || f.endsWith("-store.ts") || f.endsWith(".generated.ts")) cpSync(join(appWix, f), join(JS, f), COPY);
     }
     const own = new Set([...readdirSync(join(root, "rest")), ...readdirSync(appWix)].filter((f) => f.endsWith(".ts") && f !== "types.ts"));
     for (const f of own) {
