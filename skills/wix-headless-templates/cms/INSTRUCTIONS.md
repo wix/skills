@@ -51,7 +51,8 @@ pages bind to (collection ids and field keys verbatim).
    and rhythm, with skeletons while loading and an honest empty state — on `useCollection`
    (or SSR via `queryItems` alone when the page needs no interactivity).
 2. **An item page per collection with a `slug` field** — your detail layout on the DTO
-   (SSR fetch via `getItemBy`), with a real 404 on miss.
+   (SSR fetch via `getItemBy`), with a real 404 on miss, and the `wixMetadata` export
+   that names its collection (skeleton below).
 3. **The home page** — hero, featured items (fetch in frontmatter → your components), brand
    story.
 
@@ -165,13 +166,24 @@ try {
 
 ```astro
 ---
-// src/pages/recipes/[slug].astro — YOU create it. SEO is plain <title>/<meta name="description">
-// from the DTO via the layout props — CMS collections have NO owner-editable SEO item type, so
-// don't copy another vertical's wixMetadata/<SEO.Tags> wiring.
+// src/pages/recipes/[slug].astro — YOU create it. Keep the wixMetadata export on EVERY item
+// route: it tells Wix which collection the route serves, which is what Wix's sitemap and the
+// owner's SEO settings for that collection key on. `collectionId` is the plan's collection id
+// verbatim; `identifiers` maps the route param to the field key that holds the slug (the same
+// field you pass to getItemBy). Only for a collection visitors can read. The <title> and
+// description still come from the DTO via the layout props — don't copy another vertical's
+// <SEO.Tags> wiring, it does not resolve a CMS item yet.
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { getItemBy } from "../../wix/cms/items";
 import { formatDate } from "../../wix/cms/items-core";
 import { imgAttrs, imgRatio } from "../../wix/media";
+export const wixMetadata = {
+  appDefId: "e593b0bd-b783-45b8-97c2-873d42aacaf4", // Wix Data (CMS) — the same on every CMS item route
+  pageIdentifier: "wix.data.sub_pages.item",
+  collectionId: "recipes",
+  identifiers: { slug: "slug" }, // [slug] route param → the collection's slug field key
+};
+
 let item = null;
 try {
   item = await getItemBy("recipes", "slug", Astro.params.slug!, { include: ["categories"] });
