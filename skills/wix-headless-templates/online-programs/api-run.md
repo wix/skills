@@ -53,9 +53,11 @@ async function run() {
     if (!page.length || !(meta.hasNext != null ? meta.hasNext : offset < (meta.total || 0))) break;
   }
   const made = [];
+  const previews = new Map(); // program id → { n, steps }: the free previews to turn on
   for (const p of content.programs) {
     if (existing.has(p.title)) { made.push({ title: p.title, skipped: 'exists' }); continue; }
     let program = null;
+    const steps = []; // { sectionId, stepId } in order, for the free preview
     try {
       const selfPaced = p.selfPaced !== false;
       program = (await api('POST', `${OP}/programs`, { program: {
@@ -101,10 +103,11 @@ async function run() {
           }
           const type = wanted === 'QUIZ' ? 'QUIZ' : wanted === 'VIDEO' && videoId ? 'VIDEO' : 'ARTICLE';
           try {
-            await api('POST', `${OP}/steps`, { step: { sectionId: section.id, stepType: type,
+            const step = (await api('POST', `${OP}/steps`, { step: { sectionId: section.id, stepType: type,
               description: { title: st.title, ...(st.paragraphs && st.paragraphs.length ? { details: ricos(st.paragraphs) } : {}) },
               ...(type === 'VIDEO' ? { videoOptions: { video: { id: videoId } } } : {}),
-              ...(type === 'QUIZ' ? { quizOptions: { id: quizId, ...(quiz.passingGrade != null ? { passingGrade: quiz.passingGrade } : {}) } } : {}) } });
+              ...(type === 'QUIZ' ? { quizOptions: { id: quizId, ...(quiz.passingGrade != null ? { passingGrade: quiz.passingGrade } : {}) } } : {}) } })).step;
+            steps.push({ sectionId: section.id, stepId: step.id });
           } catch (e) {
             // A quiz step Wix refuses (the site's quiz limit) is skipped like a refused quiz.
             if (type !== 'QUIZ' || !/INVALID_QUIZ|QUIZ_SITE_LIMIT_REACHED/.test(String(e.message))) throw e;
@@ -113,6 +116,10 @@ async function run() {
         }
       }
       made.push({ title: p.title, id: program.id, plans: p.planIds || [] });
+      if (p.freePreviewSteps) {
+        if (!(p.planIds || []).length || p.selfPaced === false) failed.push({ title: p.title, freePreview: 'it needs planIds and a self-paced program' });
+        else previews.set(program.id, { n: p.freePreviewSteps, steps });
+      }
     } catch (e) {
       // Created but not finished: it stays a draft, named with its id so the user can finish it in
       // the dashboard. A rerun leaves the title alone.
@@ -152,8 +159,40 @@ async function run() {
     }
   }
 
+  // A free preview ("try the first lesson free"): Freemium on a program sold through a plan (Enable
+  // answers FREEMIUM_REQUIRES_PAID_ACCESS until the plan link arrives), then the paywall divider
+  // (created a moment after Enable) moved after step N. Wix's default is after the first step; with
+  // one step it would leave the whole program free, so that gets no preview.
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  for (const m of made.filter((x) => previews.has(x.id) && !x.unsold && !x.incomplete)) {
+    const { n, steps } = previews.get(m.id);
+    try {
+      if (steps.length < 2) throw new Error('it needs two steps or more');
+      for (let i = 0; ; i++) {
+        try { await api('POST', `${OP}/programs/${m.id}/enable-freemium`, {}); break; }
+        catch (e) { if (!/FREEMIUM_REQUIRES_PAID_ACCESS/.test(String(e.message)) || i >= 9) throw e; await wait(3000); }
+      }
+      const free = n > 1 && n < steps.length ? n : 1;
+      if (free > 1) {
+        let divider = null;
+        for (let i = 0; i < 10 && !divider; i++) {
+          try { divider = (await api('GET', `${OP}/paywall-dividers/program-id/${m.id}`)).paywallDivider; } catch (e) { await wait(1500); }
+        }
+        if (!divider) throw new Error('the paywall divider was not created yet: set the free steps in the dashboard');
+        const last = steps[free - 1];
+        await api('POST', `${OP}/paywall-dividers/${divider.id}/move`, { revision: divider.revision,
+          destination: { withinSection: { sectionId: last.sectionId, placement: 'AFTER_STEP', afterStepId: last.stepId } } });
+      }
+      m.freePreviewSteps = free;
+    } catch (e) {
+      if (steps.length >= 2) m.previewFailed = true;
+      failed.push({ title: m.title, freePreview: String(e.message).slice(0, 300) });
+    }
+  }
+
   // A program whose plan connection failed stays a draft: published, any member could join free.
-  for (const m of made.filter((x) => x.id && !x.unsold && !x.incomplete)) {
+  // So does one whose free preview failed: set the free steps in the dashboard, then publish.
+  for (const m of made.filter((x) => x.id && !x.unsold && !x.incomplete && !x.previewFailed)) {
     try {
       const pub = (await api('POST', `${OP}/programs/${m.id}/publish`, {})).program;
       m.status = pub.status;
@@ -166,7 +205,8 @@ async function run() {
 
 A program has a `title`, a `description`, a `slug`, `selfPaced` (default) or a `startDate` with
 `durationInDays`, an `accessType` (`PUBLIC` or `PRIVATE`), `resolveStepsInOrder`, `hideFutureSteps`
-and `planIds`. A section has a `title` and `delayInDays`. A lesson has a `title`, `paragraphs`, and
+and `planIds`; with `planIds`, `freePreviewSteps: N` makes the first N steps a free preview for
+members ("try the first lesson free"; see `seed/SEED.md`). A section has a `title` and `delayInDays`. A lesson has a `title`, `paragraphs`, and
 for a video a `videoUrl` the user supplied (a public mp4) or a `videoMediaId`; without a video it
 becomes an article. `type` is optional: a step with a `quiz` is a quiz, one with a video is a video. Only when the user asks for a quiz: a step
 `{ title, type: 'QUIZ', quiz: { passingGrade: 70, attempts: 3, questions: [{ question, options: ['…', '…'], answer: '…' }] } }`

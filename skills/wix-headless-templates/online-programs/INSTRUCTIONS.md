@@ -32,13 +32,14 @@ and your home page.
 | `wix/media.ts` · `wix/rich-content.ts` | `imgAttrs(url, sizes, ratio)` for every DTO image; the Ricos → sanitized HTML renderer the step body uses |
 | `wix/online-programs/types.ts` | the DTOs — contracts inlined below |
 | `wix/online-programs/programs.ts` | `fetchPrograms`, `fetchProgramBySlug`, `fetchProgramById`, `fetchProgramsByIds`, `fetchOutline` — visitor reads; the rules and mappers are in `programs-core.ts` (shared with the REST layer) |
-| `wix/online-programs/participation.ts` | `fetchJoinState`, `joinProgram`, `startPlanCheckout`, `fetchParticipant`, `fetchCompletedStepIds`, `fetchStepContent`, `completeStep`, `fetchQuiz`, `submitQuiz`, `fetchMyPrograms` — member calls (the session comes from `members`); the rules are in `participation-core.ts` and `quiz-core.ts` |
-| `wix/online-programs/programs-store.ts` · `program-store.ts` · `participant-store.ts` · `quiz-store.ts` · `my-programs-store.ts` | the listing, join, participant, quiz and my-programs state machines, framework-free (`getState`/`subscribe` + actions, one instance per surface); the hooks bind them to React, every other stack uses them directly |
-| `hooks/online-programs/usePrograms.ts` · `useProgramJoin.ts` · `useParticipant.ts` · `useQuiz.ts` · `useMyPrograms.ts` | the React bindings — contracts below |
-| `components/online-programs/JoinPanel.tsx` | the join control — neutral while unsettled, "Log in to join" for a visitor (no call), "Join" for a free program, "Get a plan to join" → Wix-hosted plan checkout for a sold one, the state's message otherwise; renders its `children(join)` once joined — **wire as-is** |
+| `wix/online-programs/participation.ts` | `fetchJoinState`, `joinProgram`, `startPlanCheckout`, `fetchParticipant`, `fetchCompletedStepIds`, `fetchStepContent`, `completeStep`, `fetchQuiz`, `submitQuiz`, `startPreview`, `fetchMyPrograms` — member calls (the session comes from `members`); the rules are in `participation-core.ts` and `quiz-core.ts` |
+| `wix/online-programs/programs-store.ts` · `program-store.ts` · `participant-store.ts` · `quiz-store.ts` · `preview-store.ts` · `my-programs-store.ts` | the listing, join, participant, quiz, free-preview and my-programs state machines, framework-free (`getState`/`subscribe` + actions, one instance per surface); the hooks bind them to React, every other stack uses them directly |
+| `hooks/online-programs/usePrograms.ts` · `useProgramJoin.ts` · `useParticipant.ts` · `useQuiz.ts` · `useFreePreview.ts` · `useMyPrograms.ts` | the React bindings — contracts below |
+| `components/online-programs/JoinPanel.tsx` | the join control — neutral while unsettled, "Log in to join" for a visitor (no call), "Join" for a free program, "Get a plan to join" → Wix-hosted plan checkout for a sold one, the state's message otherwise; renders its `children(join)` once joined, and its `preview(join)` under the action for a member who has not joined — **wire as-is** |
 | `components/online-programs/ParticipantView.tsx` | **REFERENCE** lesson view: progress bar, the outline with each step's access, the opened step (video + body), "Mark as complete"; a quiz step renders `QuizStep` |
 | `components/online-programs/QuizStep.tsx` | **REFERENCE** quiz of a quiz step: the questions, Submit, the grade and the attempts left; a pass completes the step |
-| `components/online-programs/ProgramView.tsx` | **REFERENCE** program-page island: `JoinPanel` → `ParticipantView` |
+| `components/online-programs/PreviewView.tsx` | **REFERENCE** free preview: the outline, the free steps to open (video + body, no completion), the others locked until the member joins |
+| `components/online-programs/ProgramView.tsx` | **REFERENCE** program-page island: `JoinPanel` → `ParticipantView`; `PreviewView` before the member joins when `program.freePreview` |
 | `components/online-programs/ProgramsView.tsx` (+ `ProgramCard`) · `MyProgramsView.tsx` | **REFERENCE** listing and my-programs |
 | `styles/global.css` | **the design system**: Tailwind v4 + the `@theme` tokens (shared across verticals) |
 
@@ -80,7 +81,9 @@ interface ProgramSummary {
 interface ProgramDetail extends ProgramSummary {
   resolveStepsInOrder: boolean; hideFutureSteps: boolean;
   sections: { id: string; title: string; delayInDays: number;
-              steps: { id: string; sectionId: string; title: string; type: "ARTICLE" | "VIDEO" | "QUIZ" }[] }[];
+              steps: { id: string; sectionId: string; title: string; type: "ARTICLE" | "VIDEO" | "QUIZ";
+                       preview: boolean /* in the free preview */ }[] }[];
+  freePreview: boolean;        // Freemium on: a logged-in member reads the `preview` steps before joining
 }
 interface JoinState {
   status: "visitor" | "can-join" | "joined" | "awaiting-approval" | "checkout"
@@ -101,6 +104,7 @@ usePrograms({ initialPrograms? })                    // → { programs: ProgramS
 useProgramJoin(programId, session, { client? })      // → { join, loading, busy, error, apply(), checkout(planId, options?) }
 useParticipant({ program, participantId, client? })  // → { sections, progress, current, pendingId, error, open(stepId), complete(stepId, quizSubmissionId?) }
 useQuiz({ quizId, complete(submissionId), participantId?, client? }) // → { quiz, answers, result, completed, noAttemptsLeft, busy, error, setAnswer(target, value), submit() }
+useFreePreview({ program, client? })                 // → { current, pendingId, error, open(stepId) } — a member who has not joined
 useMyPrograms(session, { client? })                  // → { rows: (MyProgram & { program: ProgramSummary })[] | null, error }
 // session = the members vertical's useMember(): { loggedIn, loading }
 ```
@@ -124,6 +128,12 @@ Rules the stores already apply — render them, don't re-implement them:
   only the save, also from a new store for that participant and quiz in the same browser session). The questions come from the quiz's Wix Forms form (a member can't read Get Quiz),
   with no answer key. A quiz with another kind of question (`quiz.supported` false) keeps the note to
   take it in the Wix app.
+- **Free preview.** "Try the first lesson free" is Wix's Freemium on the sold program (seed
+  `freePreviewSteps`), never a copy of the lessons in a free program. The steps before Wix's paywall
+  divider are `preview`; a logged-in member who has not joined opens them (`useFreePreview`: the
+  first `open()` starts the member's preview, then loads the body), and the rest stays behind "Get
+  a plan to join". A visitor gets the outline only. No completion and no progress: those start when
+  the member joins.
 
 ### The islands you create — skeletons
 
@@ -161,7 +171,7 @@ export default function ProgramPage({ program }: { program: ProgramDetail }) {
 
 On `lib`, `static`, and a port, nothing under `components/` or `hooks/` arrives. The stores do —
 `wix/online-programs/programs-store.ts`, `program-store.ts`, `participant-store.ts`,
-`my-programs-store.ts` — so you never rewrite them: create a store per surface, `subscribe`, render
+`preview-store.ts`, `my-programs-store.ts` — so you never rewrite them: create a store per surface, `subscribe`, render
 from `getState()`, call its actions. Read first:
 
 1. `components/online-programs/JoinPanel.tsx` — the join control: each state and what it shows.
@@ -274,7 +284,7 @@ lessons, the outline, join requests).
 ## Seeding
 
 Per `seed/SEED.md` — plain-data `programs.json` into `seed-online-programs.mjs` from the project
-root: programs, sections, article, video and quiz steps, plan connections; additive and idempotent
+root: programs, sections, article, video and quiz steps, plan connections, free previews; additive and idempotent
 by title. Seed a quiz only when the brief asks for one (`SEED.md` has the shape and the fallback: a
 site that had Online Programs before the Quizzes app became its dependency, or one made from an
 Online Programs template, answers `400 INVALID_QUIZ`). Seed `pricing-plans` first when the brief

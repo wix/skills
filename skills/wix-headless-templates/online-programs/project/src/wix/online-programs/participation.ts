@@ -9,7 +9,7 @@
 //             client.ts does), in islands and in frontmatter alike.
 //   manual client (React SPA, lib) — the shared seam holds a VISITOR token; pass modules bound to the
 //             member's client instead, e.g. from templates/members' client.ts strategy:
-//             `createClient({ auth: membersAuth, modules: { joinApplications, participants, resolvedSteps, steps, programs, quizSubmissions } })`.
+//             `createClient({ auth: membersAuth, modules: { joinApplications, participants, resolvedSteps, steps, programs, quizSubmissions, previewMembers } })`.
 // A visitor's join is refused (403): the stores check the session first and never call for a visitor.
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/introduction.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/payment-flows.md
@@ -18,6 +18,7 @@
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
+// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/preview-members/create-preview-member.md
 import {
   joinApplications as joinApplicationsModule,
   participants as participantsModule,
@@ -25,6 +26,7 @@ import {
   steps as stepsModule,
   programs as programsModule,
   quizSubmissions as quizSubmissionsModule,
+  previewMembers as previewMembersModule,
 } from "@wix/online-programs";
 import { redirects as redirectsModule } from "@wix/redirects";
 import { wixFetch, wixModule } from "../sdk";
@@ -38,6 +40,7 @@ import {
   PAID_PLANS_PAYMENT,
   participantStartDay,
   participantTimeZone,
+  previewReady,
   toMyPrograms,
   toProgress,
   toStepContent,
@@ -56,6 +59,8 @@ export interface ParticipationClient {
   programs?: typeof programsModule;
   /** Taking a quiz step submits through it; a client without it can't submit a quiz (never the visitor's instead). */
   quizSubmissions?: typeof quizSubmissionsModule;
+  /** Reading a program's free preview starts through it; a client without it can't (never the visitor's instead). */
+  previewMembers?: typeof previewMembersModule;
 }
 
 const shared: ParticipationClient = {
@@ -64,6 +69,7 @@ const shared: ParticipationClient = {
   resolvedSteps: wixModule(resolvedStepsModule),
   steps: wixModule(stepsModule),
   quizSubmissions: wixModule(quizSubmissionsModule),
+  previewMembers: wixModule(previewMembersModule),
 };
 const redirects = wixModule(redirectsModule);
 
@@ -150,6 +156,19 @@ export async function fetchCompletedStepIds(participantId: string, client: Parti
     all.push(...((res.items ?? []) as Raw[]));
   }
   return completedIds(all);
+}
+
+/**
+ * Start the current member's free preview of a program (Freemium on): Wix then serves the body of
+ * each step in the preview to this member (`fetchStepContent`). Safe to repeat.
+ */
+export async function startPreview(programId: string, client: ParticipationClient = shared): Promise<void> {
+  if (!client.previewMembers) throw new Error("This member client has no previewMembers module, so it can't open the free preview.");
+  try {
+    await client.previewMembers.createPreviewMember({ programId });
+  } catch (e) {
+    if (!previewReady(errorCode(e))) throw e;
+  }
 }
 
 /** One step's body, as a participant (a visitor or a member who has not joined gets the title only). */

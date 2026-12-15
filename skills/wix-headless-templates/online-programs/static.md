@@ -2,7 +2,7 @@
 
 The pages are HTML files at the root of the site. They import the online-programs layer from
 `/js/wix/`: the program reads, the member calls (join, checkout, a lesson's body, completing it,
-progress, a quiz) and five stores that hold the state and the rules. Nothing on the screen ships; every
+progress, a quiz, a free preview) and six stores that hold the state and the rules. Nothing on the screen ships; every
 element is yours, in the design of the site. This file shows how to drive the layer. The skeletons
 show the calls and the fields and leave the markup to you.
 
@@ -17,12 +17,12 @@ nothing), `fetchProgramById(id)`, `fetchProgramsByIds(ids)`. A program summary c
 `title`, `description`, `imageUrl` (https, 16:9, "" when none), `selfPaced`, `startLabel` ("Start any
 time" / "Starts Jan 12, 2027"), `durationInDays` (null when none), `stepCount`, `sectionCount`,
 `price` (formatted one-time price, "" when none), `access`. The detail adds `sections` — each with
-`title`, `delayInDays` and `steps` (`id`, `title`, `type`: `ARTICLE`, `VIDEO` or `QUIZ`) — plus
-`resolveStepsInOrder` and `hideFutureSteps`. These reads are public: a visitor gets titles only.
+`title`, `delayInDays` and `steps` (`id`, `title`, `type`: `ARTICLE`, `VIDEO` or `QUIZ`, `preview`) — plus
+`resolveStepsInOrder`, `hideFutureSteps` and `freePreview`. These reads are public: a visitor gets titles only.
 
 `/js/wix/participation.js`: the member calls; the pages reach them through the stores.
 
-Five stores:
+Six stores:
 
 - `createProgramsStore()` in `/js/wix/programs-store.js` — the listing: state `programs` (null while
   loading, `[]` when none or the load failed) and `error`; `start()` loads.
@@ -43,6 +43,10 @@ Five stores:
   step: state `quiz` (null while loading; `title`, `questions`, `supported`), `answers`, `result`
   (`passed`, `earnedGrade`, `passingGrade`, `remainingAttempts`), `completed`, `noAttemptsLeft`,
   `busy`, `error`; `start()`, `setAnswer(target, value)`, `submit()`. See "The lessons".
+- `createPreviewStore({ program })` in `/js/wix/preview-store.js` — the free preview, for a member
+  who has not joined a program with `freePreview` (the steps with `preview: true` are free): state
+  `current` (as above), `pendingId`, `error`; `start()`, `open(stepId)` — false for a step that is
+  not `preview`; the member gets those by joining. Read-only: no completion, no progress.
 - `createMyProgramsStore()` in `/js/wix/my-programs-store.js` — the member's programs: state `rows`
   (each with `program`, `progress`), `error`; `check(session)`.
 

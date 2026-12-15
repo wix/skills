@@ -163,6 +163,7 @@ export function toOutlineStep(raw: Raw): OutlineStep {
     sectionId: raw.sectionId ?? "",
     title: raw.description?.title ?? "",
     type: STEP_TYPES.includes(type) ? type : "ARTICLE",
+    preview: raw.previewAvailable === true,
   };
 }
 
@@ -185,9 +186,19 @@ export function toDetail(raw: Raw, outline: OutlineSection[], imgSrc: ImgSrc, op
     ...toSummary(raw, imgSrc, options),
     resolveStepsInOrder: raw.restrictions?.resolveStepsInOrder === true,
     hideFutureSteps: raw.restrictions?.hideFutureSteps === true,
+    freePreview: hasFreePreview(raw),
     sections: outline,
   };
 }
+
+/** True when the program has Freemium on (`freemiumSettings.enabled`): its outline reads `previewAvailable` per step. */
+export function hasFreePreview(raw: Raw | null | undefined): boolean {
+  // Wix opens a preview on a published program only (an ended one keeps its setting).
+  return raw?.status === "PUBLISHED" && raw?.freemiumSettings?.enabled === true;
+}
+
+/** Query Steps `fields` for a program with a free preview: each step then says whether it is in it. */
+export const PREVIEW_FIELDS = ["PREVIEW_AVAILABLE"] as const;
 
 /** True for a program a page may show: published, or ended (its page stays readable). */
 export function isViewable(raw: Raw | null | undefined): boolean {

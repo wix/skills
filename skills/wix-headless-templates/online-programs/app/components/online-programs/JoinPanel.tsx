@@ -3,7 +3,8 @@
 // in (log in, with a return to this page) and no call; a member gets "Join" (free), the plan
 // checkout (sold through a plan: the hosted Wix checkout, never a hand-built URL), or the state's
 // message (awaiting approval, invite only, not for sale, Premium needed). Joined renders `children`
-// — the participant view. The session comes from the `members` vertical (its useMember()): pass it.
+// — the participant view; a member who has not joined gets `preview(join)` under the action (the
+// free preview of a program with Freemium on). The session comes from the `members` vertical (its useMember()): pass it.
 import type { ReactNode } from "react";
 import { useProgramJoin, type MemberSession } from "../../hooks/online-programs/useProgramJoin";
 import type { CheckoutOptions, ParticipationClient } from "../../wix/online-programs/participation";
@@ -15,6 +16,8 @@ export interface JoinPanelProps {
   session: MemberSession;
   /** What a joined member sees — usually <ParticipantView participantId={join.participantId} …/>. */
   children: (join: JoinState) => ReactNode;
+  /** What a logged-in member who has not joined sees under the action — usually <PreviewView …/> when `program.freePreview`. */
+  preview?: (join: JoinState) => ReactNode;
   /** Where a visitor logs in; `{returnTo}` is replaced with the current path. */
   loginHref?: string;
   checkoutOptions?: CheckoutOptions;
@@ -24,7 +27,7 @@ export interface JoinPanelProps {
 const button =
   "rounded-control bg-primary px-6 py-2.5 text-sm font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50";
 
-export default function JoinPanel({ programId, session, children, loginHref = "/login?returnTo={returnTo}", checkoutOptions, client }: JoinPanelProps) {
+export default function JoinPanel({ programId, session, children, preview, loginHref = "/login?returnTo={returnTo}", checkoutOptions, client }: JoinPanelProps) {
   const { join, loading, busy, error, apply, checkout } = useProgramJoin(programId, session, { client });
 
   if (loading) {
@@ -65,6 +68,8 @@ export default function JoinPanel({ programId, session, children, loginHref = "/
       {action}
       {join.message && join.status !== "visitor" && <p className="text-sm text-muted-foreground">{join.message}</p>}
       {error && <p className="text-sm text-destructive" role="alert">{error}</p>}
+      {/* A visitor has no preview (it needs a member), nor does a site that can't add participants. */}
+      {preview && join.status !== "visitor" && join.status !== "unavailable" && preview(join)}
     </div>
   );
 }

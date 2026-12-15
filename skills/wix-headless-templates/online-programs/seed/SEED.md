@@ -62,6 +62,8 @@ real text — the participant page shows them.
   ARTICLE and lists a warning. **Only use a video URL the user supplied** — never invent one.
   `"QUIZ"` with `quiz` (see below).
 - `planIds` — sell the program through these pricing plans (see below). Omit for a free program.
+- `freePreviewSteps` — with `planIds`, on a self-paced program: the first N steps are a free preview
+  (see below). Omit for none.
 - `publish` — `true` by default. A draft is not shown on the site.
 
 **Quizzes — only when the brief asks for one.** A step with `quiz` is a quiz step: the seed creates
@@ -105,6 +107,17 @@ the button opens the Wix-hosted plan checkout. The result lists `plansConnected`
 `error` when a connection failed (the program is created and stays a draft, see below). A plan
 that already has programs connected takes the new one into the same pool.
 
+## A free preview ("try the first lesson free")
+
+When the brief lets people try a sold program before they pay, set `freePreviewSteps` on that
+program (1 = the first step, Wix's default). Don't copy lessons into extra free programs. The seed
+turns on Freemium after the plan is connected, and moves the paywall divider when N is more than 1.
+On the site, a logged-in member who has not joined opens those steps from the program page
+(`PreviewView`); the other steps stay locked behind "Get a plan to join". A visitor sees the outline
+only: the preview needs a member. The result shows `freePreviewSteps` on the program, or a
+warning when it was not set (no connected plan, a scheduled program, fewer than two steps, or a
+failed call).
+
 ## The site needs Premium for members to join
 
 On a site without a Premium plan, a member's join answers `428 PREMIUM_PLAN_REQUIRED` — for a free
@@ -116,10 +129,10 @@ and its outline.
 program whose title already exists is reported under `existing` (with its `status`) and left
 alone; to change one, edit it in the dashboard.
 
-**A program the seed could not finish stays a draft.** Two cases, each with a line in the
+**A program the seed could not finish stays a draft.** Three cases, each with a line in the
 program's `warnings`: a section or step call failed (`incomplete: true`; the rest of the batch
-still runs), or its plan connection failed (see `plansConnected`; published, any member could
-join free). A rerun skips the title, so tell the user what is missing and give the program's
+still runs), its plan connection failed (see `plansConnected`; published, any member could
+join free), or its free preview failed (the free steps are not set). A rerun skips the title, so tell the user what is missing and give the program's
 dashboard link: they finish it there (content, Settings → Enrollment & payment) and publish.
 
 A program that failed before Wix created it is listed under `failed` (not `created`), and the

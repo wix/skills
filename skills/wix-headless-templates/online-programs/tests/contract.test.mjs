@@ -55,6 +55,7 @@ const load = async (root) => ({
   programsStore: await import(new URL(`${root}programs-store.ts`, import.meta.url).href),
   quizCore: await import(new URL(`${root}quiz-core.ts`, import.meta.url).href),
   quizStore: await import(new URL(`${root}quiz-store.ts`, import.meta.url).href),
+  previewStore: await import(new URL(`${root}preview-store.ts`, import.meta.url).href),
 });
 const rest = {
   programs: await import(`${REST}programs.ts`),
@@ -465,6 +466,64 @@ for (const [name, root] of Object.entries(ROOTS)) {
     assert.deepEqual(offsets, [0, 50]);
   });
 
+  test(`${name}: free preview — flags from Wix; a member opens a preview step (preview started once), never a paid one`, async () => {
+    assert.equal(m.programsCore.toOutlineStep({ id: A, stepType: 'ARTICLE', description: { title: 'Welcome' }, previewAvailable: true }).preview, true);
+    assert.equal(m.programsCore.toOutlineStep({ id: B, stepType: 'ARTICLE', description: { title: 'Lesson 1' } }).preview, false);
+    assert.equal(m.programsCore.toDetail(rawProgram({ freemiumSettings: { enabled: true } }), [], () => "").freePreview, true);
+    assert.equal(m.programsCore.toDetail(rawProgram(), [], () => "").freePreview, false);
+    assert.equal(m.programsCore.toDetail(rawProgram({ status: 'ENDED', freemiumSettings: { enabled: true } }), [], () => "").freePreview, false);
+
+    const withPreview = program({ id: P });
+    withPreview.sections[0].steps[0].preview = true;
+    let created = 0;
+    fake.respond((method, path, body) => {
+      if (method === 'POST' && path === '/online-programs/participants/v3/preview-members') {
+        assert.deepEqual(body, { previewMember: { programId: P } });
+        created++;
+        if (created === 1) throw new fake.WixApiError('exists', 409, 'ALREADY_EXISTS'); // a record from an earlier visit: ready
+        throw new Error('the preview was started twice');
+      }
+      if (path === `/online-programs/v3/steps/${A}`) return { step: { id: A, stepType: 'ARTICLE', description: { title: 'Welcome', details: JSON.stringify({ nodes: [] }) } } };
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const preview = m.previewStore.createPreviewStore({ program: withPreview });
+    assert.equal(await preview.open(A), false); // not started
+    preview.start();
+    assert.equal(await preview.open(B), false); // paid step
+    assert.equal(await preview.open(C), false);
+    assert.equal(fake.requests.length, 0);
+    assert.equal(await preview.open(A), true);
+    assert.equal(await preview.open(A), true);
+    assert.equal(created, 1);
+    assert.equal(preview.getState().current.id, A);
+    assert.equal(preview.getState().error, null);
+    preview.stop();
+
+    // A refused start is an error state, and the next open tries again.
+    fake.respond((method, path) => {
+      if (path === '/online-programs/participants/v3/preview-members') throw new fake.WixApiError('premium', 428, 'PREMIUM_PLAN_REQUIRED');
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const refused = m.previewStore.createPreviewStore({ program: withPreview });
+    refused.start();
+    assert.equal(await refused.open(A), false);
+    assert.match(refused.getState().error, /not open yet/);
+    assert.equal(await refused.open(A), false);
+    assert.equal(fake.requests.filter((r) => r.path.endsWith('/preview-members')).length, 2);
+    refused.stop();
+
+    // A participant (a plan that ended) is not in a preview: no lesson read.
+    fake.respond((method, path) => {
+      if (path === '/online-programs/participants/v3/preview-members') throw new fake.WixApiError('enrolled', 428, 'ALREADY_ENROLLED');
+      throw new Error(`unexpected ${method} ${path}`);
+    });
+    const enrolled = m.previewStore.createPreviewStore({ program: withPreview });
+    enrolled.start();
+    assert.equal(await enrolled.open(A), false);
+    assert.match(enrolled.getState().error, /Get a plan/);
+    enrolled.stop();
+  });
+
   test(`${name}: programs store renders SSR data without a call`, async () => {
     fake.respond(() => { throw new Error('no call expected'); });
     const s = m.programsStore.createProgramsStore({ initialPrograms: [] });
@@ -528,6 +587,38 @@ test('REST twin: the listing and the outline read every page', async () => {
   assert.deepEqual(d.sections[0].steps.map((t) => t.title), ['Day 1', 'Day 101']);
 });
 
+test('REST twin: a free-preview outline asks for the preview flag on every page, and reads without it when refused', async () => {
+  const steps = (body) => {
+    if (body.query.cursorPaging.cursor === 'n1') return { steps: [{ id: B, ordering: 2, stepType: 'ARTICLE', description: { title: 'Paid' } }], pagingMetadata: { cursors: {} } };
+    return { steps: [{ id: A, ordering: 1, stepType: 'ARTICLE', description: { title: 'Free' }, ...(body.fields ? { previewAvailable: true } : {}) }], pagingMetadata: { cursors: { next: 'n1' } } };
+  };
+  const site = (freemium, refuse = false) => (method, path, body) => {
+    if (path === `/online-programs/v3/programs/${P}`) return { program: rawProgram(freemium ? { freemiumSettings: { enabled: true } } : {}) };
+    if (path === '/online-programs/v3/sections') return { sections: [{ id: S1, ordering: 1, description: { title: 'Week 1' } }] };
+    if (path === '/online-programs/v3/steps/query') {
+      if (refuse && body.fields) throw new fake.WixApiError('not found', 404, 'NOT_FOUND');
+      return steps(body);
+    }
+    throw new Error(`unexpected ${method} ${path}`);
+  };
+  const flags = (d) => d.sections[0].steps.map((t) => `${t.title}:${t.preview}`);
+  const stepQueries = () => fake.requests.filter((r) => r.path === '/online-programs/v3/steps/query').map((r) => r.body.fields ?? null);
+
+  fake.respond(site(true));
+  const d = await rest.programs.fetchProgramById(P);
+  assert.equal(d.freePreview, true);
+  assert.deepEqual(flags(d), ['Free:true', 'Paid:false']);
+  assert.deepEqual(stepQueries(), [['PREVIEW_AVAILABLE'], ['PREVIEW_AVAILABLE']]);
+
+  fake.respond(site(false));
+  assert.deepEqual(flags(await rest.programs.fetchProgramById(P)), ['Free:false', 'Paid:false']);
+  assert.deepEqual(stepQueries(), [null, null]);
+
+  fake.respond(site(true, true));
+  assert.deepEqual(flags(await rest.programs.fetchProgramById(P)), ['Free:false', 'Paid:false']);
+  assert.deepEqual(stepQueries(), [['PREVIEW_AVAILABLE'], null, null]);
+});
+
 test('REST twin: listing body; join maps payment and error codes', async () => {
   fake.respond(() => ({ programs: [] }));
   await rest.programs.fetchPrograms({ limit: 12 });
@@ -571,6 +662,40 @@ test('REST twin: plan checkout is a redirect session', async () => {
   });
   assert.equal(await rest.participation.startPlanCheckout(PLAN, { postFlowUrl: 'https://site.example/programs/yoga' }), 'https://www.wix.com/checkout-example');
   await assert.rejects(rest.participation.startPlanCheckout(''));
+});
+
+test('seed: a free preview of N steps moves the paywall divider after step N; 1 (the default) or all steps leave it', async () => {
+  const { previewDestination, enableFreePreview } = await import(new URL('../seed/seed-online-programs.mjs', import.meta.url).href);
+  const sections = [{ id: 'S1', stepIds: ['a', 'b'] }, { id: 'S2', stepIds: ['c', 'd'] }];
+  assert.deepEqual(previewDestination(sections, 3), { withinSection: { sectionId: 'S2', placement: 'AFTER_STEP', afterStepId: 'c' } });
+  assert.equal(previewDestination(sections, 1), null);
+  assert.equal(previewDestination(sections, 4), null);
+
+  const realFetch = globalThis.fetch;
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    const path = new URL(url).pathname;
+    calls.push({ method: init.method, path, body: init.body ? JSON.parse(init.body) : undefined });
+    const ok = (data) => ({ ok: true, status: 200, json: async () => data });
+    if (path.endsWith('/enable-freemium')) return ok({ program: { freemiumSettings: { enabled: true } } });
+    if (path === '/online-programs/v3/paywall-dividers/program-id/P1') return ok({ paywallDivider: { id: 'DV', revision: '1' } });
+    if (path === '/online-programs/v3/paywall-dividers/DV/move') return ok({});
+    throw new Error(`unexpected ${path}`);
+  };
+  try {
+    assert.equal(await enableFreePreview({ token: 't', siteId: 'site' }, { id: 'P1', sections }, 2), 2);
+    assert.deepEqual(calls.map((c) => `${c.method} ${c.path}`), [
+      'POST /online-programs/v3/programs/P1/enable-freemium',
+      'GET /online-programs/v3/paywall-dividers/program-id/P1',
+      'POST /online-programs/v3/paywall-dividers/DV/move',
+    ]);
+    assert.deepEqual(calls[2].body, { destination: { withinSection: { sectionId: 'S1', placement: 'AFTER_STEP', afterStepId: 'b' } }, revision: '1' });
+    calls.length = 0;
+    assert.equal(await enableFreePreview({ token: 't', siteId: 'site' }, { id: 'P1', sections }, 9), 1);
+    assert.equal(calls.length, 1);
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('seed: a local image path is used only inside the project folder', async () => {
@@ -711,6 +836,9 @@ function siteStub({ titles = [], pageSize = 2, pools = [], failStep = null, tota
     }
     if (path.endsWith('/bulk/items/create')) return { results: body.items.map((_, i) => ({ itemMetadata: { originalIndex: i, success: true } })) };
     if (path.endsWith('/publish')) return { program: { status: 'PUBLISHED', seo: { slug: 's' } } };
+    if (path.endsWith('/enable-freemium')) return { program: { freemiumSettings: { enabled: true } } };
+    if (path.includes('/paywall-dividers/program-id/')) return { paywallDivider: { id: 'DV', revision: '1' } };
+    if (path.endsWith('/paywall-dividers/DV/move')) return {};
     throw new Error(`unexpected ${method} ${path}`);
   };
   return { calls, answer };
@@ -762,6 +890,74 @@ test('seed: the same-title check reads every page; a plan with a pool takes the 
   await withFetch(has, () => connectPlan(ctx, 'PLAN', [{ id: 'P2', title: 'Two' }]));
   assert.equal(has.calls.some((c) => c.path.endsWith('/pool-definitions')), false);
   assert.equal(has.calls.find((c) => c.path.endsWith('/bulk/items/create')).body.items[0].itemSetId, 'SET-OURS');
+});
+
+test('api-run.md: a free preview of N steps on a plan-sold program; one step or no plan gets none', async () => {
+  const stub = siteStub();
+  // The id Wix gives each section and step, by title.
+  const ids = {};
+  const answer = stub.answer;
+  stub.answer = (method, path, body) => {
+    const r = answer(method, path, body);
+    if (path.endsWith('/sections')) ids[body.section.description.title] = r.section.id;
+    if (path.endsWith('/steps')) ids[body.step.description.title] = r.step.id;
+    return r;
+  };
+  const lesson = (title) => ({ title, paragraphs: ['x'] });
+  const out = await apiRun(stub, { programs: [
+    { title: 'Two free', planIds: ['PLAN'], freePreviewSteps: 2, sections: [{ title: 'S1', steps: [lesson('a')] }, { title: 'S2', steps: [lesson('b'), lesson('c')] }] },
+    { title: 'One step', planIds: ['PLAN'], freePreviewSteps: 1, sections: [{ title: 'S', steps: [lesson('only')] }] },
+    { title: 'No plan', freePreviewSteps: 1, sections: [{ title: 'S', steps: [lesson('x1'), lesson('x2')] }] },
+  ] });
+  const enabled = stub.calls.filter((c) => c.path.endsWith('/enable-freemium')).map((c) => c.path.split('/')[4]);
+  const two = out.programs.find((p) => p.title === 'Two free');
+  assert.deepEqual(enabled, [two.id]);
+  assert.equal(two.freePreviewSteps, 2);
+  const move = stub.calls.find((c) => c.path.endsWith('/move'));
+  // after the second step ('b', in section S2): 'a' and 'b' are free, 'c' is paid
+  assert.deepEqual(move.body, { revision: '1', destination: { withinSection: { sectionId: ids.S2, placement: 'AFTER_STEP', afterStepId: ids.b } } });
+  // the move comes before the publish
+  assert.ok(stub.calls.indexOf(move) < stub.calls.findIndex((c) => c.path.endsWith('/publish')));
+  assert.deepEqual(out.failed.filter((f) => f.freePreview).map((f) => f.title).sort(), ['No plan', 'One step']);
+});
+
+// A free preview that fails keeps the program a draft in both paths; the other programs still publish.
+function failingMove(stub) {
+  const answer = stub.answer;
+  stub.answer = (method, path, body) => {
+    if (path.endsWith('/move')) { stub.calls.push({ method, path, body }); throw Object.assign(new Error('POST /move -> 500: internal'), { status: 500 }); }
+    return answer(method, path, body);
+  };
+  return stub;
+}
+const previewContent = () => {
+  const lesson = (title) => ({ title, paragraphs: ['x'] });
+  return { programs: [
+    { title: 'Breaks', planIds: ['PLAN'], freePreviewSteps: 2, sections: [{ title: 'S', steps: [lesson('m1'), lesson('m2'), lesson('m3')] }] },
+    { title: 'Sold', planIds: ['PLAN'], sections: [{ title: 'S', steps: [lesson('k1')] }] },
+  ] };
+};
+
+test('seed: a failed free preview keeps the program a draft', async () => {
+  const { setupOnlinePrograms } = await import(new URL('../seed/seed-online-programs.mjs', import.meta.url).href);
+  const stub = failingMove(siteStub());
+  const out = await withFetch(stub, () => setupOnlinePrograms({ token: 't', siteId: 'site' }, previewContent()));
+  const breaks = out.created.find((p) => p.title === 'Breaks');
+  assert.notEqual(breaks.status, 'PUBLISHED');
+  assert.match(breaks.warnings.join('\n'), /free preview: POST .*move -> 500/);
+  assert.match(breaks.warnings.join('\n'), /kept as a draft: its free preview failed/);
+  assert.equal(out.created.find((p) => p.title === 'Sold').status, 'PUBLISHED');
+  assert.equal(stub.calls.filter((c) => c.path.endsWith('/publish')).length, 1);
+});
+
+test('api-run.md: a failed free preview keeps the program a draft', async () => {
+  const stub = failingMove(siteStub());
+  const out = await apiRun(stub, previewContent());
+  const breaks = out.programs.find((p) => p.title === 'Breaks');
+  assert.equal(breaks.status, undefined);
+  assert.deepEqual(out.failed.filter((f) => f.freePreview).map((f) => f.title), ['Breaks']);
+  assert.equal(out.programs.find((p) => p.title === 'Sold').status, 'PUBLISHED');
+  assert.equal(stub.calls.filter((c) => c.path.endsWith('/publish')).length, 1);
 });
 
 test('api-run.md: every page of titles, the step kind inferred, one pool per plan, a partial draft named and left a draft', async () => {

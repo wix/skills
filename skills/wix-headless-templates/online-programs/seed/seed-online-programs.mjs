@@ -14,6 +14,7 @@
 //                    "hideFutureSteps"?, "resolveStepsInOrder"?, "maxParticipants"?,
 //                    "image"?: { "url" } | { "prompt" } | { "path" } | { "mediaId" },
 //                    "planIds"?: ["<pricing plan id>"],  // sell it through these plans (see below)
+//                    "freePreviewSteps"?: 1,  // with planIds: the first N steps are a free preview for members
 //                    "publish"?: true (default),
 //                    "sections": [{ "title", "delayInDays"?: 0,
 //                                   "steps": [{ "title", "type"?: "ARTICLE" (default) | "VIDEO" | "QUIZ",
@@ -403,7 +404,57 @@ export async function connectPlan(ctx, planId, programs) {
   return { planId, programIds: programs.map((p) => p.id), ...(failed.length ? { failed } : {}) };
 }
 
-/** ONE-CALL seed: install → skip titles that exist → images (one parallel wave) → create each program → connect plans → publish. */
+// ---- free preview (Freemium) -----------------------------------------------------------------------
+
+/**
+ * The paywall divider's destination that leaves the first `n` steps (outline order) free, or null
+ * when Wix's default already does (the divider starts right after the first step) or every step
+ * would be free. `sections` is createProgram's `out.sections` ({ id, stepIds }).
+ */
+export function previewDestination(sections, n) {
+  const steps = sections.flatMap((s) => s.stepIds.map((stepId) => ({ sectionId: s.id, stepId })));
+  if (!(n > 1) || n >= steps.length) return null;
+  const last = steps[n - 1];
+  return { withinSection: { sectionId: last.sectionId, placement: "AFTER_STEP", afterStepId: last.stepId } };
+}
+
+/**
+ * Turn on the free preview of a program sold through a plan (connected first): a logged-in member
+ * reads the first `n` steps before joining. The plan connection reaches Online Programs a moment
+ * later (until then Enable answers 428 FREEMIUM_REQUIRES_PAID_ACCESS), and Wix creates the paywall
+ * divider a moment after Enable: both retry. The divider moves only when `n` is not the default of 1. Resolves to the
+ * number of free steps it set (1 when `n` would leave no paid step).
+ * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/enable-program-freemium.md
+ * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/paywall-dividers/get-paywall-divider-by-program-id.md
+ * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/paywall-dividers/move-paywall-divider.md
+ */
+export async function enableFreePreview(ctx, created, n) {
+  for (let i = 0; ; i++) {
+    try {
+      await req(ctx, `${OP}/programs/${created.id}/enable-freemium`, { body: {} });
+      break;
+    } catch (e) {
+      if (e.code !== "FREEMIUM_REQUIRES_PAID_ACCESS" || i >= 9) throw e;
+      await sleep(3000);
+    }
+  }
+  const destination = previewDestination(created.sections, n);
+  if (!destination) return 1;
+  let divider = null;
+  for (let i = 0; i < 10 && !divider; i++) {
+    try {
+      divider = (await req(ctx, `${OP}/paywall-dividers/program-id/${created.id}`, { method: "GET" })).paywallDivider;
+    } catch (e) {
+      if (!e.message.includes("-> 404")) throw e;
+      await sleep(1500);
+    }
+  }
+  if (!divider) throw new Error("the paywall divider was not created yet: set the free steps in the dashboard");
+  await req(ctx, `${OP}/paywall-dividers/${divider.id}/move`, { body: { destination, revision: divider.revision } });
+  return n;
+}
+
+/** ONE-CALL seed: install → skip titles that exist → images (one parallel wave) → create each program → connect plans → free previews → publish. */
 export async function setupOnlinePrograms(ctx, { programs = [] } = {}) {
   await installOnlineProgramsApp(ctx);
   const existing = await existingProgramsByTitle(ctx);
@@ -454,12 +505,43 @@ export async function setupOnlinePrograms(ctx, { programs = [] } = {}) {
       list.forEach((p) => notSold.add(p.id));
     }
   }
+  // The free preview needs a price or a plan: only a program whose plan is connected gets it.
+  const previewFailed = new Set();
+  for (let i = 0; i < todo.length; i++) {
+    const n = todo[i].freePreviewSteps;
+    if (!n || !created[i] || created[i].incomplete) continue;
+    if (!todo[i].planIds?.length || notSold.has(created[i].id)) {
+      created[i].warnings.push("no free preview: it needs a connected plan (planIds)");
+      continue;
+    }
+    if (todo[i].selfPaced === false) {
+      created[i].warnings.push("no free preview: Wix offers it on a self-paced program only");
+      continue;
+    }
+    if (created[i].sections.reduce((k, s) => k + s.stepIds.length, 0) < 2) {
+      // With one step, Wix puts the paywall divider after it: the whole program would be free.
+      created[i].warnings.push("no free preview: it needs two steps or more");
+      continue;
+    }
+    try {
+      created[i].freePreviewSteps = await enableFreePreview(ctx, created[i], n);
+      if (created[i].freePreviewSteps !== n) created[i].warnings.push(`free preview: ${n} steps would leave no paid step, so only the first step is free`);
+    } catch (e) {
+      created[i].warnings.push(`free preview: ${e.message.slice(0, 300)}`);
+      previewFailed.add(created[i].id);
+    }
+  }
   // Publish last: a program sold through a plan is connected before it goes live. One whose plan
-  // connection failed stays a draft: published, it would let any member join for free.
+  // connection failed stays a draft: published, it would let any member join for free. So does one
+  // whose free preview failed: published, it would open more or fewer steps than asked.
   for (let i = 0; i < todo.length; i++) {
     if (todo[i].publish === false || !created[i] || created[i].incomplete) continue;
     if (notSold.has(created[i].id)) {
       created[i].warnings.push("kept as a draft: its plan connection failed (see plansConnected); connect the plan, then publish");
+      continue;
+    }
+    if (previewFailed.has(created[i].id)) {
+      created[i].warnings.push("kept as a draft: its free preview failed; set the free steps in the dashboard, then publish");
       continue;
     }
     try {

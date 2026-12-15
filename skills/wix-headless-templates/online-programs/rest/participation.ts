@@ -11,6 +11,7 @@
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
+// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/preview-members/create-preview-member.md
 import { wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
 import {
@@ -22,6 +23,7 @@ import {
   PAID_PLANS_PAYMENT,
   participantStartDay,
   participantTimeZone,
+  previewReady,
   resolveStepBody,
   toMyPrograms,
   toProgress,
@@ -144,6 +146,20 @@ export async function fetchCompletedStepIds(participantId: string, _client?: Par
     query = { cursorPaging: { limit: 100, cursor: next } };
   }
   return completedIds(all);
+}
+
+/**
+ * Start the current member's free preview of a program (Freemium on): Wix then serves the body of
+ * each step in the preview to this member (`fetchStepContent`). Safe to repeat.
+ * POST /online-programs/participants/v3/preview-members  { previewMember: { programId } }
+ *   (409 ALREADY_EXISTS: started before, so ready; 428 ALREADY_ENROLLED, a participant, rejects: not a preview)
+ */
+export async function startPreview(programId: string, _client?: ParticipationClient): Promise<void> {
+  try {
+    await wixRequest<Raw>("/online-programs/participants/v3/preview-members", { body: { previewMember: { programId } } });
+  } catch (e) {
+    if (!previewReady(errorCode(e))) throw e;
+  }
 }
 
 /**

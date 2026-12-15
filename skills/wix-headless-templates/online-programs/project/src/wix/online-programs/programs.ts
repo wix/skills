@@ -12,10 +12,12 @@ import { programs as programsModule, sections as sectionsModule, steps as stepsM
 import { wixModule } from "../sdk";
 import { imgSrc } from "../media";
 import {
+  hasFreePreview,
   isNotFound,
   isViewable,
   MAX_PROGRAMS,
   MAX_STEP_PAGES,
+  PREVIEW_FIELDS,
   programsQuery,
   toDetail,
   toOutline,
@@ -49,9 +51,10 @@ export async function fetchPrograms({ limit = 50, locale }: FetchProgramsOptions
   return toSummaries(all, imgSrc, { locale });
 }
 
-/** One section's steps in order, every page (a section can hold more than 100). */
-async function sectionSteps(sectionId: string): Promise<Raw[]> {
-  let res = await steps.querySteps().eq("sectionId", sectionId).ascending("ordering").limit(100).find();
+/** One section's steps in order, every page (a section can hold more than 100). `preview`: each step says if it is free. */
+async function sectionSteps(sectionId: string, preview = false): Promise<Raw[]> {
+  const options = preview ? { fields: [...PREVIEW_FIELDS] } : undefined;
+  let res = await steps.querySteps(options).eq("sectionId", sectionId).ascending("ordering").limit(100).find();
   const all: Raw[] = [...((res.items ?? []) as Raw[])];
   for (let page = 1; page < MAX_STEP_PAGES && res.hasNext() && (res.items ?? []).length; page++) {
     res = await res.next();
@@ -60,11 +63,16 @@ async function sectionSteps(sectionId: string): Promise<Raw[]> {
   return all;
 }
 
-/** The outline: the sections, then each section's steps in order (titles and types only). */
-export async function fetchOutline(programId: string): Promise<OutlineSection[]> {
+/**
+ * The outline: the sections, then each section's steps in order (titles and types only). `preview`
+ * (a program with Freemium on) also reads which steps are in the free preview.
+ */
+export async function fetchOutline(programId: string, { preview = false }: { preview?: boolean } = {}): Promise<OutlineSection[]> {
   const res = await sections.listSections(programId);
   const list = (res.sections ?? []) as Raw[];
-  const found = await Promise.all(list.map((s) => sectionSteps(s._id)));
+  const read = (withPreview: boolean) => Promise.all(list.map((s) => sectionSteps(s._id, withPreview)));
+  // The preview flag is extra: when Wix can't tell it, the page still gets the outline (no step free).
+  const found = preview ? await read(true).catch(() => read(false)) : await read(false);
   const bySection: Record<string, Raw[]> = {};
   list.forEach((s, i) => (bySection[s._id] = found[i] ?? []));
   return toOutline(list, bySection);
@@ -80,7 +88,7 @@ export async function fetchProgramById(programId: string, { locale }: FormatOpti
     throw e;
   }
   if (!isViewable(raw)) return null;
-  return toDetail(raw!, await fetchOutline(programId), imgSrc, { locale });
+  return toDetail(raw!, await fetchOutline(programId, { preview: hasFreePreview(raw) }), imgSrc, { locale });
 }
 
 /** One program by its page slug (a custom `seo.slug`, or the program id); null when the slug does not resolve. */
