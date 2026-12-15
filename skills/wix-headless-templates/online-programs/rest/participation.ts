@@ -9,6 +9,8 @@
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/resolved-steps/upsert-resolved-step.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/participants/get-participant.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
+// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
 import { wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
 import {
@@ -26,7 +28,8 @@ import {
   toStepContent,
 } from "../app/wix/online-programs/participation-core.js";
 import { isNotFound, type Raw } from "../app/wix/online-programs/programs-core.js";
-import type { JoinState, MyProgram, Progress, StepContent } from "../app/wix/online-programs/types.js";
+import { quizSubmissionBody, toQuiz, toQuizResult } from "../app/wix/online-programs/quiz-core.js";
+import type { JoinState, MyProgram, Progress, Quiz, QuizAnswers, QuizResult, StepContent } from "../app/wix/online-programs/types.js";
 
 const JA = "/online-programs/participants/v3/join-applications";
 
@@ -153,14 +156,37 @@ export async function fetchStepContent(stepId: string, _client?: ParticipationCl
 }
 
 /**
- * Mark a non-quiz step completed. The same pair updates the same record: a repeat is safe.
- * POST /online-programs/participants/v3/resolved-steps/upsert/participant/<participantId>/step/<stepId>  { resolvedStep: { participantId, programStepId } }
+ * Mark a step completed; a quiz step with the id of the member's passing submission. Resolves to the
+ * resolved step's status (COMPLETED, or FAILED for a quiz below its passing grade). The same pair
+ * updates the same record: a repeat is safe.
+ * POST /online-programs/participants/v3/resolved-steps/upsert/participant/<participantId>/step/<stepId>  { resolvedStep: { participantId, programStepId, quizSubmissionId? } }
  */
-export async function completeStep(participantId: string, stepId: string, _client?: ParticipationClient): Promise<void> {
-  await wixRequest<Raw>(
+export async function completeStep(participantId: string, stepId: string, _client?: ParticipationClient, quizSubmissionId?: string): Promise<string> {
+  const res = await wixRequest<Raw>(
     `/online-programs/participants/v3/resolved-steps/upsert/participant/${encodeURIComponent(participantId)}/step/${encodeURIComponent(stepId)}`,
-    { body: resolveStepBody(participantId, stepId) },
+    { body: resolveStepBody(participantId, stepId, quizSubmissionId) },
   );
+  return res?.resolvedStep?.status ?? "";
+}
+
+/**
+ * A quiz step's questions, from the quiz's Wix Forms form (the quiz id is the form id; a member can't
+ * read Get Quiz). No answer key comes back.
+ * GET /form-schema-service/v4/forms/<quizId>
+ */
+export async function fetchQuiz(quizId: string, _client?: ParticipationClient): Promise<Quiz> {
+  const res = await wixRequest<Raw>(`/form-schema-service/v4/forms/${encodeURIComponent(quizId)}`, { method: "GET" });
+  return toQuiz(res?.form ?? {});
+}
+
+/**
+ * Submit the member's answers; Wix grades them. Not idempotent: each call is one attempt, so never
+ * retry it on its own. No attempts left → 428 with the code ATTEMPTS_LIMIT_EXCEEDED.
+ * POST /online-programs/v1/quiz-submissions  { quizSubmission: { quizId, answers: { <target>: { value } } } }
+ */
+export async function submitQuiz(quiz: Quiz, answers: QuizAnswers, _client?: ParticipationClient): Promise<QuizResult> {
+  const res = await wixRequest<Raw>("/online-programs/v1/quiz-submissions", { body: quizSubmissionBody(quiz, answers) });
+  return toQuizResult(res?.quizSubmission ?? {});
 }
 
 /**

@@ -2,7 +2,7 @@
 
 The pages are HTML files at the root of the site. They import the online-programs layer from
 `/js/wix/`: the program reads, the member calls (join, checkout, a lesson's body, completing it,
-progress) and four stores that hold the state and the rules. Nothing on the screen ships; every
+progress, a quiz) and five stores that hold the state and the rules. Nothing on the screen ships; every
 element is yours, in the design of the site. This file shows how to drive the layer. The skeletons
 show the calls and the fields and leave the markup to you.
 
@@ -22,7 +22,7 @@ time" / "Starts Jan 12, 2027"), `durationInDays` (null when none), `stepCount`, 
 
 `/js/wix/participation.js`: the member calls; the pages reach them through the stores.
 
-Four stores:
+Five stores:
 
 - `createProgramsStore()` in `/js/wix/programs-store.js` — the listing: state `programs` (null while
   loading, `[]` when none or the load failed) and `error`; `start()` loads.
@@ -37,8 +37,12 @@ Four stores:
   `sections` (each step with `access`: `available`, `completed`, `locked` or `hidden`; a locked step
   has `opensOn` "YYYY-MM-DD" or `lockReason` "order"), `progress` (`completed`, `available`,
   `percent`), `current` (the open lesson: `title`, `type`, `html` sanitized, `videoUrl` https mp4 or
-  ""), `pendingId`, `error`; `start()`, `open(stepId)`, `complete(stepId)` — both refuse a locked
-  step and return false.
+  "", `quizId` on a `QUIZ` step), `pendingId`, `error`; `start()`, `open(stepId)`,
+  `complete(stepId)` — both refuse a locked step and return false.
+- `createQuizStore({ quizId, complete, participantId })` in `/js/wix/quiz-store.js` — the quiz of an open `QUIZ`
+  step: state `quiz` (null while loading; `title`, `questions`, `supported`), `answers`, `result`
+  (`passed`, `earnedGrade`, `passingGrade`, `remainingAttempts`), `completed`, `noAttemptsLeft`,
+  `busy`, `error`; `start()`, `setAnswer(target, value)`, `submit()`. See "The lessons".
 - `createMyProgramsStore()` in `/js/wix/my-programs-store.js` — the member's programs: state `rows`
   (each with `program`, `progress`), `error`; `check(session)`.
 
@@ -132,8 +136,20 @@ as "2 of 4 steps done" and a bar from `percent`; per step — `available` a butt
 the day (`opensOn`) or "Finish the earlier steps first" (`lockReason === "order"`), `hidden` nothing.
 The open lesson (`current`): its title, a `<video controls>` for `videoUrl` when set, `html` inserted
 as it is (the core sanitized it), and a "Mark as complete" button calling `lessons.complete(current.id)`
-while the step is not `completed` and is not a `QUIZ` (disabled while `pendingId` is its id). A `QUIZ`
-step has no button (`complete` is for non-quiz steps): it says the quiz is not available here. Progress updates about 2.5 s after a completion — Wix computes it.
+while the step is not `completed` and is not a `QUIZ` (disabled while `pendingId` is its id). Progress updates about 2.5 s after a completion — Wix computes it.
+
+A `QUIZ` step has no button: it renders the quiz from `createQuizStore({ quizId: current.quizId,
+complete: (id) => lessons.complete(current.id, id), participantId: join.participantId })` (`quiz-store.js`; subscribe, `start()`, one
+store per opened quiz step, `stop()` when another step opens). `quiz === null` is the loading state;
+`quiz.supported` false → the note "This step is a quiz. Open it in the Wix app to take it." Otherwise
+each question (`question`) by `kind`: `single` radio buttons, `multi` checkboxes (options' `label`
+shown, `value` passed), `short` a text input, `long` a textarea, each calling `setAnswer(target,
+value)` (multi: the array of checked values); a Submit button calling `submit()`, disabled while
+`busy`. A failed `result`: "Not passed yet", `earnedGrade`/`passingGrade` and `remainingAttempts`
+left; `noAttemptsLeft`: no Submit, "You have no attempts left"; `error` as an alert; a passed
+`result` not yet `completed` (its save failed, maybe before the member left the step; also when
+`quiz.supported` is false): "Save my result" calling `submit()`, which saves without a new attempt; `completed`:
+"You passed". Opening an already `completed` quiz step shows "You completed this quiz" instead.
 
 ## The checkout
 

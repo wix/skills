@@ -98,10 +98,6 @@ async function run() {
               if (!/INVALID_QUIZ|QUIZ_SITE_LIMIT_REACHED/.test(String(e.message))) throw e;
               failed.push({ step: st.title, quiz: String(e.message).slice(0, 200) }); continue;
             }
-            const all = (p.sections || []).flatMap((x) => x.steps || []);
-            if (p.resolveStepsInOrder && all.indexOf(st) < all.length - 1) {
-              failed.push({ step: st.title, warning: 'a quiz before other steps in an in-order program locks them until it is completed; put it last' });
-            }
           }
           const type = wanted === 'QUIZ' ? 'QUIZ' : wanted === 'VIDEO' && videoId ? 'VIDEO' : 'ARTICLE';
           try {
@@ -174,9 +170,8 @@ and `planIds`. A section has a `title` and `delayInDays`. A lesson has a `title`
 for a video a `videoUrl` the user supplied (a public mp4) or a `videoMediaId`; without a video it
 becomes an article. `type` is optional: a step with a `quiz` is a quiz, one with a video is a video. Only when the user asks for a quiz: a step
 `{ title, type: 'QUIZ', quiz: { passingGrade: 70, attempts: 3, questions: [{ question, options: ['…', '…'], answer: '…' }] } }`
-(the question kinds are the ones in `seed/SEED.md`). These pages have no quiz-taking UI: a
-quiz step shows a note, and in an in-order program the steps after it stay locked until the quiz
-step is completed, so put a quiz last there. A refused quiz (`INVALID_QUIZ`, or the site's quiz limit) is skipped and listed
+(the question kinds are the ones in `seed/SEED.md`). The member takes the quiz on the program page;
+in an in-order program the steps after it open once it is passed. A refused quiz (`INVALID_QUIZ`, or the site's quiz limit) is skipped and listed
 in `failed`; any other error stops that program before its publish: it stays a draft, listed in
 `failed` with its `id` and `incomplete: true`, and a rerun leaves it alone, so give the user its
 dashboard link to finish it. A plan that already has programs takes the new one into the same pool. A site that had Online Programs

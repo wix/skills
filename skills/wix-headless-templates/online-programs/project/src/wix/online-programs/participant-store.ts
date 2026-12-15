@@ -10,6 +10,7 @@
 // `open(stepId)` loads the step's body (Ricos → sanitized HTML). `complete(stepId)` marks it done: the
 // step turns `completed` at once (from the call's success), the later locks re-apply, and progress is
 // re-read a moment later — Wix computes it asynchronously, so an immediate re-read can be stale.
+// A QUIZ step completes the same way, with the passing submission's id (./quiz-store.ts passes it).
 import {
   completeStep,
   fetchCompletedStepIds,
@@ -48,8 +49,8 @@ export interface ParticipantStore {
   start(): void;
   /** Load a step's body. False (and nothing loaded) when the step is locked or hidden. */
   open(stepId: string): Promise<boolean>;
-  /** Mark a step completed. False when it is locked or the call failed. */
-  complete(stepId: string): Promise<boolean>;
+  /** Mark a step completed (a quiz step: with its passing submission's id). False when it is locked, the call failed or Wix graded the quiz FAILED. */
+  complete(stepId: string, quizSubmissionId?: string): Promise<boolean>;
   stop(): void;
 }
 
@@ -112,11 +113,14 @@ export function createParticipantStore({ program, participantId, client, progres
         return false;
       }
     },
-    async complete(stepId) {
+    async complete(stepId, quizSubmissionId) {
       if (!state.sections || !canOpen(state.sections, stepId)) return false;
       setState({ pendingId: stepId, error: null });
       try {
-        await completeStep(participantId, stepId, client);
+        if ((await completeStep(participantId, stepId, client, quizSubmissionId)) === "FAILED") {
+          if (started) setState({ pendingId: null });
+          return false;
+        }
         done.add(stepId);
         if (!started) return true;
         setState({ sections: sections(), pendingId: null });

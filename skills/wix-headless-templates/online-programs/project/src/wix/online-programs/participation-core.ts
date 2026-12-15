@@ -237,6 +237,7 @@ export function toStepContent(raw: Raw, imgSrc: ImgSrc): StepContent {
     html: rc ? richContentToHtml(rc, imgSrc) : "",
     text: rc ? richContentToText(rc) : "",
     videoUrl: stepVideoUrl(raw),
+    quizId: type === "QUIZ" ? rawId(raw?.quizOptions) : "",
   };
 }
 
@@ -268,8 +269,8 @@ export function completedIds(resolvedSteps: Raw[]): string[] {
   return resolvedSteps.filter((r) => r?.status === "COMPLETED").map((r) => r.programStepId).filter(Boolean);
 }
 
-/** The Upsert Resolved Step body for a non-quiz step. */
-export function resolveStepBody(participantId: string, stepId: string): Raw {
+/** The Upsert Resolved Step body. A quiz step needs the passing submission's id: Wix grades the step from it. */
+export function resolveStepBody(participantId: string, stepId: string, quizSubmissionId?: string): Raw {
   if (!participantId || !stepId) throw new Error("A participant id and a step id are required.");
-  return { resolvedStep: { participantId, programStepId: stepId } };
+  return { resolvedStep: { participantId, programStepId: stepId, ...(quizSubmissionId ? { quizSubmissionId } : {}) } };
 }

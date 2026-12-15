@@ -139,6 +139,44 @@ export interface StepContent {
   text: string;
   /** VIDEO steps: the video's playable https URL ("" when not given). */
   videoUrl: string;
+  /** QUIZ steps: the quiz id, which is also the id of the quiz's Wix Forms form ("" otherwise). */
+  quizId: string;
+}
+
+/** A question kind these pages can show. A quiz with any other kind (numeric, file upload…) is not supported here. */
+export type QuizQuestionKind = "single" | "multi" | "short" | "long";
+
+export interface QuizQuestion {
+  /** The key the answer is submitted under. */
+  target: string;
+  question: string;
+  kind: QuizQuestionKind;
+  /** single / multi: the choices; `value` is what is submitted, `label` what is shown. */
+  options: { label: string; value: string }[];
+  required: boolean;
+}
+
+/** A quiz as a member can take it: the questions only, never the answer key. */
+export interface Quiz {
+  id: string;
+  title: string;
+  questions: QuizQuestion[];
+  /** False when the quiz has no questions or a kind these pages can't show: show the "open it in the Wix app" note. */
+  supported: boolean;
+}
+
+/** Answers by question `target`: a string, or the selected values of a multiple-choice question. */
+export type QuizAnswers = Record<string, string | string[]>;
+
+/** One graded attempt. */
+export interface QuizResult {
+  submissionId: string;
+  passed: boolean;
+  /** Percent of correct answers (null when the quiz has no passing grade). */
+  earnedGrade: number | null;
+  passingGrade: number | null;
+  /** Attempts left after this one (null = no limit). */
+  remainingAttempts: number | null;
 }
 
 /** One program the current member takes part in ("My programs"). */

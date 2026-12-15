@@ -9,22 +9,25 @@
 //             client.ts does), in islands and in frontmatter alike.
 //   manual client (React SPA, lib) — the shared seam holds a VISITOR token; pass modules bound to the
 //             member's client instead, e.g. from templates/members' client.ts strategy:
-//             `createClient({ auth: membersAuth, modules: { joinApplications, participants, resolvedSteps, steps, programs } })`.
+//             `createClient({ auth: membersAuth, modules: { joinApplications, participants, resolvedSteps, steps, programs, quizSubmissions } })`.
 // A visitor's join is refused (403): the stores check the session first and never call for a visitor.
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/introduction.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/payment-flows.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/resolved-steps/upsert-resolved-step.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/participants/get-participant.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
+// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
 import {
   joinApplications as joinApplicationsModule,
   participants as participantsModule,
   resolvedSteps as resolvedStepsModule,
   steps as stepsModule,
   programs as programsModule,
+  quizSubmissions as quizSubmissionsModule,
 } from "@wix/online-programs";
 import { redirects as redirectsModule } from "@wix/redirects";
-import { wixModule } from "../sdk";
+import { wixFetch, wixModule } from "../sdk";
 import { imgSrc } from "../media";
 import {
   completedIds,
@@ -40,7 +43,8 @@ import {
   toStepContent,
 } from "./participation-core";
 import { isNotFound, rawId, type Raw } from "./programs-core";
-import type { JoinState, MyProgram, Progress, StepContent } from "./types";
+import { quizSubmissionBody, toQuiz, toQuizResult } from "./quiz-core";
+import type { JoinState, MyProgram, Progress, Quiz, QuizAnswers, QuizResult, StepContent } from "./types";
 
 /** The SDK modules the member calls go through; pass ones bound to the member's client on a manual-client stack. */
 export interface ParticipationClient {
@@ -50,6 +54,8 @@ export interface ParticipationClient {
   steps: typeof stepsModule;
   /** Optional: "My programs" names each row with it, so a SECRET program the member joined resolves. */
   programs?: typeof programsModule;
+  /** Taking a quiz step submits through it; a client without it can't submit a quiz (never the visitor's instead). */
+  quizSubmissions?: typeof quizSubmissionsModule;
 }
 
 const shared: ParticipationClient = {
@@ -57,6 +63,7 @@ const shared: ParticipationClient = {
   participants: wixModule(participantsModule),
   resolvedSteps: wixModule(resolvedStepsModule),
   steps: wixModule(stepsModule),
+  quizSubmissions: wixModule(quizSubmissionsModule),
 };
 const redirects = wixModule(redirectsModule);
 
@@ -151,13 +158,36 @@ export async function fetchStepContent(stepId: string, client: ParticipationClie
   return toStepContent(raw, imgSrc);
 }
 
-/** Mark a non-quiz step completed. A repeat is safe (the same record updates). */
-export async function completeStep(participantId: string, stepId: string, client: ParticipationClient = shared): Promise<void> {
+/**
+ * Mark a step completed; a quiz step with the id of the member's passing submission. Resolves to the
+ * resolved step's status (COMPLETED, or FAILED for a quiz below its passing grade). A repeat is safe
+ * (the same record updates).
+ */
+export async function completeStep(participantId: string, stepId: string, client: ParticipationClient = shared, quizSubmissionId?: string): Promise<string> {
   if (!participantId || !stepId) throw new Error("A participant id and a step id are required.");
-  await client.resolvedSteps.upsertResolvedStep(
+  const res = await client.resolvedSteps.upsertResolvedStep(
     { resolvedStepParticipantId: participantId, resolvedStepProgramStepId: stepId },
-    {},
+    quizSubmissionId ? { quizSubmissionId } : {},
   );
+  return res?.resolvedStep?.status ?? "";
+}
+
+/**
+ * A quiz step's questions, from the quiz's Wix Forms form (the quiz id is the form id; a member can't
+ * read Get Quiz). Over wixFetch: the Forms SDK module is too heavy to bundle. No answer key comes back.
+ */
+export async function fetchQuiz(quizId: string, _client?: ParticipationClient): Promise<Quiz> {
+  const r = await wixFetch(`/form-schema-service/v4/forms/${encodeURIComponent(quizId)}`, { method: "GET" });
+  if (!r.ok) throw new Error(`The quiz couldn't load (${r.status}).`);
+  return toQuiz(((await r.json()) as Raw)?.form ?? {});
+}
+
+/** Submit the member's answers; Wix grades them. Not idempotent: each call is one attempt, so never retry it on its own. */
+export async function submitQuiz(quiz: Quiz, answers: QuizAnswers, client: ParticipationClient = shared): Promise<QuizResult> {
+  // Never fall back to the shared client for a member's client: the attempt would not be the member's.
+  const subs = client === shared ? shared.quizSubmissions : client.quizSubmissions;
+  if (!subs) throw new Error("This client has no quizSubmissions module. Add it to the client's modules.");
+  return toQuizResult((await subs.createQuizSubmission(quizSubmissionBody(quiz, answers) as Parameters<typeof subs.createQuizSubmission>[0])) as Raw);
 }
 
 /** The current member's programs with progress (Query Participants returns the caller's own rows). */

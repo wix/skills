@@ -32,11 +32,12 @@ and your home page.
 | `wix/media.ts` · `wix/rich-content.ts` | `imgAttrs(url, sizes, ratio)` for every DTO image; the Ricos → sanitized HTML renderer the step body uses |
 | `wix/online-programs/types.ts` | the DTOs — contracts inlined below |
 | `wix/online-programs/programs.ts` | `fetchPrograms`, `fetchProgramBySlug`, `fetchProgramById`, `fetchProgramsByIds`, `fetchOutline` — visitor reads; the rules and mappers are in `programs-core.ts` (shared with the REST layer) |
-| `wix/online-programs/participation.ts` | `fetchJoinState`, `joinProgram`, `startPlanCheckout`, `fetchParticipant`, `fetchCompletedStepIds`, `fetchStepContent`, `completeStep`, `fetchMyPrograms` — member calls (the session comes from `members`); the rules are in `participation-core.ts` |
-| `wix/online-programs/programs-store.ts` · `program-store.ts` · `participant-store.ts` · `my-programs-store.ts` | the listing, join, participant and my-programs state machines, framework-free (`getState`/`subscribe` + actions, one instance per surface); the hooks bind them to React, every other stack uses them directly |
-| `hooks/online-programs/usePrograms.ts` · `useProgramJoin.ts` · `useParticipant.ts` · `useMyPrograms.ts` | the React bindings — contracts below |
+| `wix/online-programs/participation.ts` | `fetchJoinState`, `joinProgram`, `startPlanCheckout`, `fetchParticipant`, `fetchCompletedStepIds`, `fetchStepContent`, `completeStep`, `fetchQuiz`, `submitQuiz`, `fetchMyPrograms` — member calls (the session comes from `members`); the rules are in `participation-core.ts` and `quiz-core.ts` |
+| `wix/online-programs/programs-store.ts` · `program-store.ts` · `participant-store.ts` · `quiz-store.ts` · `my-programs-store.ts` | the listing, join, participant, quiz and my-programs state machines, framework-free (`getState`/`subscribe` + actions, one instance per surface); the hooks bind them to React, every other stack uses them directly |
+| `hooks/online-programs/usePrograms.ts` · `useProgramJoin.ts` · `useParticipant.ts` · `useQuiz.ts` · `useMyPrograms.ts` | the React bindings — contracts below |
 | `components/online-programs/JoinPanel.tsx` | the join control — neutral while unsettled, "Log in to join" for a visitor (no call), "Join" for a free program, "Get a plan to join" → Wix-hosted plan checkout for a sold one, the state's message otherwise; renders its `children(join)` once joined — **wire as-is** |
-| `components/online-programs/ParticipantView.tsx` | **REFERENCE** lesson view: progress bar, the outline with each step's access, the opened step (video + body), "Mark as complete" |
+| `components/online-programs/ParticipantView.tsx` | **REFERENCE** lesson view: progress bar, the outline with each step's access, the opened step (video + body), "Mark as complete"; a quiz step renders `QuizStep` |
+| `components/online-programs/QuizStep.tsx` | **REFERENCE** quiz of a quiz step: the questions, Submit, the grade and the attempts left; a pass completes the step |
 | `components/online-programs/ProgramView.tsx` | **REFERENCE** program-page island: `JoinPanel` → `ParticipantView` |
 | `components/online-programs/ProgramsView.tsx` (+ `ProgramCard`) · `MyProgramsView.tsx` | **REFERENCE** listing and my-programs |
 | `styles/global.css` | **the design system**: Tailwind v4 + the `@theme` tokens (shared across verticals) |
@@ -91,12 +92,15 @@ interface JoinState {
 // The participant's steps: OutlineStep + access
 interface ParticipantStep { id; title; type; access: "available" | "completed" | "locked" | "hidden";
   opensOn: string /* "YYYY-MM-DD" when locked by date */; lockReason: "" | "date" | "order"; }
-interface StepContent { id; title; type; html: string /* sanitized */; text: string; videoUrl: string /* https mp4 or "" */; }
+interface StepContent { id; title; type; html: string /* sanitized */; text: string; videoUrl: string /* https mp4 or "" */; quizId: string /* QUIZ steps */; }
+interface Quiz { id; title; questions: { target; question; kind: "single" | "multi" | "short" | "long"; options: { label; value }[]; required }[]; supported: boolean; }
+interface QuizResult { submissionId; passed: boolean; earnedGrade: number | null; passingGrade: number | null; remainingAttempts: number | null; }
 interface Progress { completed: number; available: number; percent: number; status: string; }
 
 usePrograms({ initialPrograms? })                    // → { programs: ProgramSummary[] | null, error }
 useProgramJoin(programId, session, { client? })      // → { join, loading, busy, error, apply(), checkout(planId, options?) }
-useParticipant({ program, participantId, client? })  // → { sections, progress, current, pendingId, error, open(stepId), complete(stepId) }
+useParticipant({ program, participantId, client? })  // → { sections, progress, current, pendingId, error, open(stepId), complete(stepId, quizSubmissionId?) }
+useQuiz({ quizId, complete(submissionId), participantId?, client? }) // → { quiz, answers, result, completed, noAttemptsLeft, busy, error, setAnswer(target, value), submit() }
 useMyPrograms(session, { client? })                  // → { rows: (MyProgram & { program: ProgramSummary })[] | null, error }
 // session = the members vertical's useMember(): { loggedIn, loading }
 ```
@@ -113,8 +117,13 @@ Rules the stores already apply — render them, don't re-implement them:
   application: the panel offers the plan checkout again (`checkout`), not a new Join.
 - **Progress** is Wix's, re-read about 2.5 s after a completion (Wix computes it asynchronously);
   the completed step shows done at once.
-- **Quiz steps** list in the outline but can't be taken here (this solution has no quiz-taking UI):
-  the reference view says so. Don't build a quiz UI.
+- **Quiz steps.** The member takes the quiz on the page (`QuizStep`, on `useQuiz`): single choice,
+  multiple choice, short and long text. Wix grades each submit; a fail shows the grade and the
+  attempts left, a pass completes the step, so the next in-order step opens. A submit is one of the
+  member's attempts: never retry it on its own (after a pass whose save failed, `submit()` retries
+  only the save, also from a new store for that participant and quiz in the same browser session). The questions come from the quiz's Wix Forms form (a member can't read Get Quiz),
+  with no answer key. A quiz with another kind of question (`quiz.supported` false) keeps the note to
+  take it in the Wix app.
 
 ### The islands you create — skeletons
 
@@ -139,7 +148,8 @@ export default function ProgramPage({ program }: { program: ProgramDetail }) {
 // YourLessonView: const { sections, progress, current, pendingId, error, open, complete } = useParticipant({ program, participantId });
 // sections === null → skeleton; step.access "locked" → title + (step.lockReason === "order" ? "Finish the earlier steps first" : `Opens ${formatDay(step.opensOn)}`);
 // "hidden" → nothing; open(step.id) → current; current.videoUrl → <video controls src>; current.html → dangerouslySetInnerHTML (already sanitized);
-// "Mark as complete" → complete(current.id), disabled while pendingId === current.id. None for a QUIZ step.
+// "Mark as complete" → complete(current.id), disabled while pendingId === current.id. None for a QUIZ step: render
+// <QuizStep key={current.id} quizId={current.quizId} completed={step.access === "completed"} complete={(id) => complete(current.id, id)} participantId={participantId} /> (or your own on useQuiz).
 ```
 
 ```tsx
