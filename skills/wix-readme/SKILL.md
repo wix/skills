@@ -161,7 +161,7 @@ REST recipes to configure and manage a site's business solutions, one recipe per
 
 Online: https://www.wix.com/skills/wix-studio-two/SKILL.md. On disk: the plugin's `skills/wix-studio-two/`, or `.agents/skills/wix-studio-two/`.
 
-Creates a Wix Studio Two site, or opens an existing one, and builds or changes it with no local files: the site is exported to a remote Dev Machine, edited and previewed there, and saved to Wix when the user asks. Studio Two sites only; never publishes.
+Creates a Wix Studio Two site, or opens an existing one, and builds or changes it with no local files: the site is exported to a remote machine, edited and previewed there, and saved to Wix when the user asks. Studio Two sites only; never publishes.
 
 ### wix-docs
 
