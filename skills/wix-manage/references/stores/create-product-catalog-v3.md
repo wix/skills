@@ -1,21 +1,26 @@
 ---
 name: "Create Product (Catalog V3)"
-description: Mandatory first recipe for every Wix Stores Catalog V3 create-product request. Before any mutation, require an explicit name and price for every product; an absent price is never 0. If no product is identified, offer both image-upload and text-description paths and stop. If name or price is missing, ask or offer a suggestion and stop. When both are present, create from the supplied details without requiring optional enrichment. Covers single/bulk creation, inventory, physical/digital products, images, options, variants, SKUs, and validation.
+description: Read this recipe first for any Catalog V3 product creation, replacement, or readiness question, including what is still needed before adding a product. A catalog write requires a product name and a merchant-approved selling price. With no product identified, offer image upload or text description. With no approved price, return an unsaved draft and ask what price to use. Covers single and bulk creation, inventory, digital downloads, images, options, variants, and SKUs.
 ---
 
 # Create Product (Catalog V3)
 
-> These calls need the Wix Stores app on the site (`appDefId` `215238eb-22a5-4c36-9e7b-e7c08025e04e`); a `428`, a `400` naming the app, or an empty result on a site that should have content means it is not there. [List Installed Apps](../app-installation/list-installed-apps.md) shows what the site has; [Install Wix Apps](../app-installation/install-wix-apps.md) adds it by that id.
+### Named product without a selling price
 
+A product-create request commits a selling price to the merchant’s catalog. Submit it only when the merchant provides the amount or approves a suggested amount. A request to create a named product gives no permission to choose what customers will pay. Apply defaults only to optional fields.
 
-Use this recipe for one or multiple Catalog V3 products. Catalog V1 remains supported through [Create Product (Catalog V1)](create-product-catalog-v1.md).
+If the amount is missing, complete the turn with an unsaved draft, mark the price as pending, and end with a direct question. This also applies when the merchant asks what is still needed before adding the product. Skip site calls until a selling price is approved.
+
+> **Linen Apron** — price pending. Nothing has been saved to the store. What selling price should I use?
+
+### Starting without a product
 
 > [!IMPORTANT]
-> **Apply the no-product gate first.** A vague request such as “I’d like to add a new product” does not identify a product. Respond only:
+> **Start with the product.** If the merchant has only expressed intent to add a product, the next action is a question. A bare request such as “I’d like to add a new product” supplies neither a product nor permission to choose one as a default. Respond only:
 >
 > **“What product would you like to create? You can upload up to 3 images and I’ll generate the product information from them, or describe the product in text.”**
 >
-> Then end the turn. Do not ask for name, price, product type, options, SEO, inventory, or any other structured field yet. Do not replace the image-or-text choice with a checklist, form, or questionnaire. Reading this recipe must be the final tool call in that turn.
+> Then end the turn before checking the site, choosing an endpoint, or drafting product data. Do not ask for name, price, product type, options, SEO, inventory, or any other structured field yet. Do not replace the image-or-text choice with a checklist, form, or questionnaire. Reading this recipe must be the final tool call in that turn.
 
 Canonical example:
 
@@ -23,9 +28,19 @@ Canonical example:
 - Assistant: “What product would you like to create? You can upload up to 3 images and I’ll generate the product information from them, or describe the product in text.”
 - Result: **Stop. Do not request structured product fields yet.**
 
+> These calls need the Wix Stores app on the site (`appDefId` `215238eb-22a5-4c36-9e7b-e7c08025e04e`); a `428` or a `400` naming the app can indicate the app is missing. Verify the installed apps if a catalog read unexpectedly returns empty. [List Installed Apps](../app-installation/list-installed-apps.md) shows what the site has; [Install Wix Apps](../app-installation/install-wix-apps.md) adds it by that id.
+
+
+Use this recipe for one or multiple Catalog V3 products. Catalog V1 remains supported through [Create Product (Catalog V1)](create-product-catalog-v1.md).
+
+For any replacement request, follow [Replace existing products](#replace-existing-products) before writing. If any replacement is blocked, use the create-only path for the whole request and keep every original.
+
 ## Sections
 
+- [Starting without a product](#starting-without-a-product) — image or text input
+- [Named product without a selling price](#named-product-without-a-selling-price) — unsaved draft and price request
 - [Preflight](#preflight-respond-and-return-before-mutation) — whether this turn may mutate at all, and what to answer when it may not
+- [Replace existing products](#replace-existing-products) — verify every replacement before deleting any original
 - [Core flow](#core-flow) — the order the rest of this recipe runs in
 - [Choose the endpoint](#choose-the-endpoint) — single vs bulk, with or without inventory
 - [Build each product](#build-each-product) — the product object: type, media, options, variants, prices, SKUs
@@ -38,20 +53,38 @@ Canonical example:
 
 ## Preflight: respond and return before mutation
 
+For a readiness question, use the requirements below to answer directly. Skip catalog lookups, schema checks, and writes.
+
 Name and price are mandatory **workflow inputs for every product**, even when the API schema accepts an omitted price or initializes it to zero. Evaluate the cases below in order. When a case says **RETURN**, end the turn immediately: do not call a create endpoint, do not continue to examples, and do not create first and ask afterward.
 
 1. **No product identified:** Respond only: “What product would you like to create? You can upload up to 3 images and I’ll generate the product information from them, or describe the product in text.” **RETURN.** Do not replace the two paths with a form, checklist, questionnaire, text-only prompt, or requests for name, price, type, options, SEO, or inventory.
-2. **Any product lacks an explicit name or price:** Ask for all missing mandatory values in one question and offer to suggest them. When only price is missing, respond only: “What price should I set for [product name]? I can suggest one if you’d like.” **RETURN.**
+2. **Any product lacks an explicit name or price:** Return an [unsaved draft](#named-product-without-a-selling-price) in the reply. In that same reply, ask for all missing mandatory values in one question and offer to suggest them. **RETURN.**
 3. **Every name and price is known:** Creation may continue. Options, variations, description, SEO, info sections, type, SKU, inventory, and images are optional. Use them when supplied or requested; do not ask the user to resolve them before creation.
 
-“Create it,” “create it now,” “for my store, create,” or similar mutation language does not satisfy a missing price. A usable price must be either explicitly supplied by the user or a suggestion the user accepted. Treat `0` as supplied only when the user explicitly requests a free or zero-priced product.
+Use `0` only for an explicitly free product.
 
 Before every create call, assert both conditions:
 
 - Every product has a non-empty name from the user or an accepted suggestion.
 - Every variant has a price from the user or an accepted suggestion; no price came from an API default, placeholder, example, or assumption.
 
-If any product is missing a price, **do not call the API**. Ask for the missing price, using the product's supplied name when available, and offer to suggest one. Never put `"amount": "0"` in the request unless the user explicitly chose a zero price.
+If either check fails, return the pending draft and the question from case 2. A guessed, example, temporary, or zero amount supplied by the assistant cannot satisfy the price check.
+
+## Replace existing products
+
+Before any writes, review the complete set of requested replacements. A digital download replacement is blocked while its file is missing. Check each proposed replacement against the [creation preflight](#preflight-respond-and-return-before-mutation). Missing inputs block that listing and all deletions. Choose the path for the whole request:
+
+- **Any replacement is blocked — create only.** Keep every original. If the merchant approved a ready subset, follow the [core flow](#core-flow) for that subset alone. Verify the saved listings from the create response, report what is still missing, and stop. No original IDs or deletion calls are needed on this path. Without approval for the subset, ask before writing.
+- **Every replacement is ready — create, verify, then delete.** Use the steps below. The examples cover the complete replacement flow. Consult additional schemas only for an uncovered field or a failed call. Keep all originals if any creation fails or any replacement cannot be verified.
+
+1. **Resolve the originals in a read-only step.** For a supplied ID, use [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) at `GET https://www.wixapis.com/stores/v3/products/{productId}`. Verify `product.id` and any supplied name against `product.name`. For names alone, call [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) at `POST https://www.wixapis.com/stores/v3/products/search` with `{"search":{"filter":{"name":{"$in":["{firstOriginalName}","{secondOriginalName}"]}},"cursorPaging":{"limit":100}}}`. Read `products[].id` and `products[].name`. When Search has more pages, pass `pagingMetadata.cursors.next` as `search.cursorPaging.cursor` and omit the filter on subsequent pages.
+   - If Search misses any name, run [Query Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/query-products) at `POST https://www.wixapis.com/stores/v3/products/query` with `{"query":{"cursorPaging":{"limit":100}}}`. Match all supplied names against the Query Products results, which read the catalog when the index is behind. While `pagingMetadata.hasNext` is true, pass `pagingMetadata.cursors.next` as `query.cursorPaging.cursor` in the next request. Finish the lookup before deciding a product is missing or unique.
+   - Match each name exactly, ignoring case. Require one distinct ID per original. If an ID and name disagree, a name matches multiple products, or the catalog lookup still misses a name, ask for its exact name or ID before writing.
+2. **Create and verify the new listings.** Follow the [core flow](#core-flow) in an execution that only creates and verifies. Match the saved ID, name, product type, and requested variant prices for every replacement from the create results or Get Product by returned ID. For a sellable download, verify its file ID and stock. If stock information is missing, [query inventory by product ID](find-products-query-and-search-catalog-v3.md#step-7-stock-quantities-variant-count-and-total-stock) and match the variant IDs.
+3. **End the turn if any replacement is blocked, failed, or unverified.** Report what was saved and what is needed, and keep every original. After all replacements are verified, ask for approval if deletion of the named originals has yet to be approved. If approval comes in a later turn, recheck the saved replacements before deleting.
+4. **Delete in a separate execution after verifying every replacement and confirming approval.** For one original, use [Delete Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/delete-product) with `DELETE https://www.wixapis.com/stores/v3/products/{productId}` and check the response for success. For several originals, use [Bulk Delete Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/bulk-delete-products) with `POST https://www.wixapis.com/stores/v3/bulk/products/delete` and `{"productIds":["{originalId1}","{originalId2}"]}`. Send up to 100 IDs per call. Match `results[].itemMetadata.id` to each original ID and confirm deletion only where `itemMetadata.success` is true. Report missing results as unverified.
+
+For example, when a two-product replacement includes a download with no file and the merchant approves creating only the ready physical product today, create and verify that physical product and keep both originals.
 
 ## Core flow
 
@@ -81,7 +114,7 @@ If any product is missing a price, **do not call the API**. Ask for the missing 
 - Bulk endpoints accept 1–100 products, so a compatible bulk endpoint is also valid for one product.
 - For multiple products requested as one batch, send one bulk call. Use the with-inventory endpoint when any product needs inventory; include `inventoryItem` only on tracked variants.
 - Never send `inventoryItem` to a no-inventory endpoint. Do not invent inventory.
-- Digital products use a with-inventory endpoint: an unstocked digital variant is unsellable.
+- An explicit request for no inventory means no inventory records, including for digital products. If the entire batch is without inventory, use the no-inventory endpoint and omit `inventoryItem` on every variant. For a digital product intended to be sellable, use the with-inventory endpoint and set `inStock: true` for unlimited availability.
 - Per bulk request, allow at most 100 products, 100 total options, 100 modifiers, 100 info sections, and 1000 variants. Split larger input into compliant batches.
 
 ## Build each product
@@ -101,9 +134,9 @@ If any product is missing a price, **do not call the API**. Ask for the missing 
 
 | Concern | Rule |
 |---|---|
-| Type | `PHYSICAL` requires both `productType: "PHYSICAL"` and product-level `physicalProperties`, plus both `productType: "PHYSICAL"` and variant-level `physicalProperties` on every variant. `DIGITAL` omits physical properties and carries `inventoryItem.inStock` plus `digitalProperties.digitalFile` on each variant. |
+| Type | `PHYSICAL` requires both `productType: "PHYSICAL"` and product-level `physicalProperties`, plus both `productType: "PHYSICAL"` and variant-level `physicalProperties` on every variant. `DIGITAL` omits physical properties. For a sellable digital variant, include the download in `digitalProperties.digitalFile` and configure availability. Omit `inventoryItem` if the merchant requests no inventory. |
 | Variants | Include at least one. Price, SKU, barcode, inventory, and digital file are variant-level fields. |
-| Price | Use a string in `price.actualPrice.amount`; add `compareAtPrice` only when supplied. |
+| Price | Copy the merchant-approved amount as a string into `price.actualPrice.amount`. Without it, return the unsaved draft instead of sending a request. Add `compareAtPrice` only when supplied. |
 | SKU | Preserve supplied strings exactly, including `#`, punctuation, and leading zeroes. Keep variant SKUs unique unless explicitly requested otherwise. |
 | Options | Define non-empty choices and create every requested Cartesian combination. Each variant references one choice from every option through `optionChoiceNames`. |
 | Text | Prefer `plainDescription` for unformatted copy. Use `description` only for a valid Ricos document. |
@@ -169,7 +202,7 @@ For a color option, use `SWATCH_CHOICES`; each choice uses `choiceType: ONE_COLO
 
 The image must be in the product gallery first, and the id/ordering has a trap — assign per-choice media via **[Update Product with Options](update-product-with-options.md) → Choice & variant fields** (also the full choice-vs-variant field split: choice `media`/`colorCode`; variant `price`/`sku`/`barcode`/stock).
 
-A digital variant is **sellable** only when it carries both a digital file and stock; miss either and the product reads back healthy and is rejected at add-to-cart. Upload the file first ([Upload Media to Wix](../media/upload-media-to-wix.md) → Generate Upload URL, then `PUT` the bytes) and send the returned `file.id` to `POST /stores/v3/products-with-inventory`:
+A digital variant needs both a download file and stock to be **sellable**. If the merchant requests no inventory, create the catalog entry without stock and explain that it needs availability configured before checkout. If the file is also missing, explain that it needs to be attached. For a sellable listing, upload the file first ([Upload Media to Wix](../media/upload-media-to-wix.md) → Generate Upload URL, then `PUT` the bytes) and send the returned `file.id` to `POST /stores/v3/products-with-inventory`:
 
 ```json
 {
@@ -239,7 +272,7 @@ For one product when the user supplied no quantity, stock state, or inventory-tr
 
 For a physical product on either create endpoint, never send `productType: "PHYSICAL"` by itself. Include `physicalProperties: {}` on the product and `physicalProperties: {}` on every physical variant (or populate those objects with the supplied physical dimensions/weight). The API validates these as aligned one-of pairs and returns 400 if either corresponding field is missing.
 
-For one physical product with inventory, the complete direct path is one `POST /stores/v3/products-with-inventory` call with `{"product": PRODUCT}`. Put `inventoryItem` on its priced variant. If it has ready images, add `"fields": ["MEDIA_ITEMS_INFO"]` to that same request. The product shape, envelope, endpoint, and validation paths are complete here: do not search another recipe or schema, probe an alternate endpoint, or make a post-create read unless the projected create response does not prove requested media.
+For one physical product with inventory, the complete direct path is one `POST /stores/v3/products-with-inventory` call with `{"product": PRODUCT}`. Put `inventoryItem` on its priced variant. If it has ready images, add `"fields": ["MEDIA_ITEMS_INFO"]` to that same request. The product shape, envelope, endpoint, and validation paths are complete here: do not search another recipe or schema, probe an alternate endpoint, or make a post-create read unless needed to verify requested media or a replacement.
 
 ### Request projected media when validating images
 
@@ -303,7 +336,7 @@ Before claiming that an inventory-aware bulk create succeeded:
 
 The inventory error check is mandatory even when every item and metadata count succeeded. Explicitly read the sibling field—for example, normalize `inventoryResults.error ?? null`—and report success only when it is absent or null. Do not infer that value from HTTP 200, item metadata, or bulk metadata.
 
-For `POST /stores/v3/products-with-inventory`, inspect the returned `product.id`, every `inventoryResults.results[].itemMetadata`, and top-level `inventoryResults.error` directly from the create response. Do not issue inventory queries, product searches, Get Product calls, or PATCH calls merely to reconfirm values already proven by that response. If item success proves the inventory write but the response omits the requested quantity, report the quantity as submitted; if the user needs it independently verified, make one targeted inventory read using the returned product ID without first fetching the product again. The only other allowed extra read is the single projected media verification described above when requested images are not present in the projected create result. GET and HEAD requests must not include a request body.
+For `POST /stores/v3/products-with-inventory`, inspect the returned `product.id`, every `inventoryResults.results[].itemMetadata`, and top-level `inventoryResults.error` directly from the create response. Do not issue inventory queries, product searches, Get Product calls, or PATCH calls merely to reconfirm values already proven by that response. If item success proves the inventory write but the response omits the requested quantity, report the quantity as submitted; if the user needs it independently verified, make one targeted inventory read using the returned product ID without first fetching the product again. For standalone creation, the only other allowed extra read is the single projected media verification described above when requested images are not present in the projected create result. GET and HEAD requests must not include a request body.
 
 Never read `productResults.inventoryResults`: that path does not exist. A successful product result or HTTP 200 does not prove inventory creation succeeded.
 
