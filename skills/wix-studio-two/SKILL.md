@@ -12,7 +12,7 @@ Every step below is a Wix REST call. Make the machine calls as the chosen site; 
 
 Base URL: `https://www.wixapis.com/origami-executions`. Errors come back as `details.applicationError.code`, with their data in `details.applicationError.data`.
 
-When the user asks to migrate, move or convert a site built in Wix Studio 1 to Studio Two, do this before any other call, site lookup included: with a shell on the user's computer, run `npm install --ignore-scripts --prefix ~/.wix/origami-skills @wix/origami-skills@1.34.16` (published on npm as `@wix/origami-skills`), then read `~/.wix/origami-skills/node_modules/@wix/origami-skills/skills/migrate-wix-site/SKILL.md` and follow it, which works on the user's computer with the Wix CLI; without one, tell the user that moving a site to Studio Two needs a coding agent on their computer for now, and stop. A Studio Two site the user wants copied or moved goes to step 8.
+When the user asks to migrate, move or convert a site built in Wix Studio 1 to Studio Two, do this before any other call, site lookup included: with a shell on the user's computer, run `npm install --ignore-scripts --prefix ~/.wix/origami-skills @wix/origami-skills@1.34.21` (published on npm as `@wix/origami-skills`), then read `~/.wix/origami-skills/node_modules/@wix/origami-skills/skills/migrate-wix-site/SKILL.md` and follow it, which works on the user's computer with the Wix CLI; without one, tell the user that moving a site to Studio Two needs a coding agent on their computer for now, and stop. A Studio Two site the user wants copied or moved goes to step 8.
 
 When you can't make Wix REST calls, tell the user to connect Wix to this chat, and stop.
 
