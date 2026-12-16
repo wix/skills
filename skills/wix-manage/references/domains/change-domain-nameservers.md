@@ -55,18 +55,12 @@ if they did. Never name an endpoint, a field or an enum value.
    names must be from one cluster, see the table in [Analyse Domain
    DNS](analyse-domain-dns.md#rules-the-checks-rely-on). When they fail a check, say which and ask again.
 4. **When DNSSEC is on** (`addons.dnssec.enabled` is `true`; a domain whose `addons` holds no `dnssec` has it
-   off), settle it before the nameserver change: a provider
-   that does not serve the same DNSSEC keys makes the domain fail validation until DNSSEC is off or set up
-   there. Say so and ask "Switch DNSSEC off first?", then stop. An approval of the nameserver change does not
-   answer this question.
-   - **Yes:** that yes is the confirmation. Switch DNSSEC off with the zone call
-     ([Switch DNSSEC](update-domain-dns.md#what-the-user-wants)), without a second table, then read the
-     registered domain again. Go on to step 5 only when `addons.dnssec.enabled` is `false`; when it still shows
-     `true`, say the change may not have applied yet, send nothing more and stop.
-   - **No:** the user may still go ahead. Ask once more, "Change the nameservers with DNSSEC left on?", and
-     stop; on a yes go on to step 5, on a no change nothing. Do not ask a third time.
-
-   When DNSSEC is off, go straight to step 5.
+   off) and the new nameservers are not Wix's, add one line to the warning in step 5: DNSSEC is on now, Wix
+   turns it off as part of the nameserver change, and if the new provider should use DNSSEC the user turns it
+   on there after the move. When the user's message already holds the approval and no table is shown, give that
+   line in the report (step 7). Do not ask a separate question about DNSSEC, and never switch it yourself: no
+   DNSSEC call and no zone write in this recipe. Switching DNSSEC off in the Wix zone does not remove it at the
+   registry, and that takes the domain offline. When the new nameservers are Wix's, say nothing about DNSSEC.
 5. **Get a clear approval.** These are clear approvals:
    - a message that says the user approves this change and wants it done now, such as "I approve this change,
      do it now without further approval requests", when it names or follows the two nameservers it covers;
@@ -108,4 +102,5 @@ differs from the two nameservers the user approved, and never send it again.
 settings, certificate and email: the site's records, its SSL certificate, Wix mailboxes and mail routing all
 depend on the zone held at the new provider. When that provider has no matching records, the site and the mail
 go offline. The records now in the Wix zone stay there but stop being used. The change can take up to 48 hours to take
-effect, and undoing it takes as long. When DNSSEC is on, add that to the warning (step 4).
+effect, and undoing it takes as long. When DNSSEC is on and the new nameservers are not Wix's, add the DNSSEC
+line from step 4.
