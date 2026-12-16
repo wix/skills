@@ -1,0 +1,13 @@
+/* Write every field of a theme slot you use (references/supplement.md, Required lines). */
+.s1-bg {
+    --backgroundColor: var(--wst-base-1-color);
+}
+.s1-title {
+    font: var(--wst-heading-2-font);
+}
+.s1-a {
+    background: var(--wst-button-primary-background-color);
+}
+.s1-b {
+    background: var(--wst-button-secondary-background-color);
+}

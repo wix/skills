@@ -1,0 +1,60 @@
+/* Decisions only: add the required lines in references/supplement.md. Desktop rules first, then the mobile block. */
+.s1-ic {
+    @origami-target internal-container-content-wrapper {
+        display: grid;
+        grid-template-columns: minmax(0px, 1fr);
+        grid-template-rows: min-content 1fr;
+        padding-top: --spx(80);
+        padding-right: --spx(40);
+        padding-bottom: --spx(80);
+        padding-left: --spx(40);
+    }
+}
+.s1-title {
+    grid-row: 1 / 2;
+    grid-column: 1 / 2;
+    width: 100%;
+    align-self: start;
+    justify-self: start;
+    margin-top: --spx(0);
+    margin-bottom: --spx(24);
+    margin-left: --spx(0);
+}
+.s1-actions {
+    grid-row: 2 / 3;
+    grid-column: 1 / 2;
+    width: max-content;
+    align-self: start;
+    justify-self: start;
+    margin-top: --spx(0);
+    margin-bottom: --spx(0);
+    margin-left: --spx(0);
+}
+.s1-actions-ic {
+    @origami-target internal-container-content-wrapper {
+        display: flex;
+        flex-direction: row;
+    }
+}
+.s1-a {
+    width: --spx(140);
+    align-self: center;
+    margin-right: --spx(12);
+}
+.s1-b {
+    width: --spx(140);
+    align-self: center;
+}
+@media (--variants-mqxfr2bo1) {
+    .s1-ic {
+        @origami-target internal-container-content-wrapper {
+            display: grid;
+            grid-template-columns: minmax(0px, 1fr);
+            grid-template-rows: min-content 1fr;
+            padding-top: --spx(40);
+            padding-right: --spx(16);
+            padding-bottom: --spx(40);
+            padding-left: --spx(16);
+        }
+    }
+}

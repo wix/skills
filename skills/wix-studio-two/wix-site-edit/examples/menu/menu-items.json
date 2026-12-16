@@ -1,0 +1,7 @@
+{
+    "name": "Custom Main Menu",
+    "items": [
+        { "label": "Platform", "link": { "type": "AnchorLink", "anchorName": "Platform", "pageId": "#c1dmp", "anchorDataId": "#anchors-platform" } },
+        { "label": "Home", "link": { "target": "_self", "href": "/" } }
+    ]
+}
