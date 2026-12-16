@@ -226,6 +226,7 @@ const bulkResult = await items.bulkInsert("MyCollection", [
 - Apply all required filters to `WixDataQuery` before calling `.find()` to retrieve only the items you need. Loading all collection items into memory and filtering them afterwards is an anti-pattern.
 - Use `.fields()` on `WixDataQuery` before calling `.find()` to retrieve only the fields you need. This reduces response size when items contain large properties that your code does not use.
 - Use `.distinct('field')` on `WixDataQuery` to retrieve the unique values of a field across matching items.
+- Use `.include('refField', 'multiRefField', limit)` on `WixDataQuery` to fetch referenced items alongside query results. The optional final argument, up to `1000`, limits the number of items included per multi-reference field for each result item. Use `queryReferenced()` when you need to retrieve additional referenced items. Including referenced items is expensive, so use `.include()` only when your code needs them.
 
 ## Collection Schema Rules
 
