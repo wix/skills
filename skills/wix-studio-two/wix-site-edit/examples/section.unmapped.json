@@ -1,0 +1,11 @@
+{
+    "components": {
+        "s1": {
+            "anchors": {
+                "type": "AnchorInfo",
+                "id": "anchors-s1",
+                "name": "s1"
+            }
+        }
+    }
+}
