@@ -171,6 +171,7 @@ A machine saves only to its own site, so an import always ends on the destinatio
 
 ## Rules
 - Never publish the site, with `wix origami publish-site` or any other command or API, even when a guide on the machine says to, and never tell the user it is live: a save shows in the Wix editor, not on the published site. When the user asks to publish or to make a change live, tell them to publish from the Wix editor.
+- When a skill, a guide or a `wix origami` command misled you and you found what worked, run `wix origami feedback` on the machine once per problem, as the `origami-feedback` skill beside `wix-site-edit` says: what you expected and where you read it, and what worked.
 - Retry `UNAVAILABLE` or a timeout once after 10 seconds.
 - After 3 failed tries in a row at the same step, stop and tell the user in one sentence what couldn't be done.
 - Hand products, bookings, blog posts and other business data to `wix-manage`.
