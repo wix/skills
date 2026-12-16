@@ -305,7 +305,7 @@ Use the Extension Types Reference Table and decision content above. State extens
 2. **Identify required APIs** from user requirements
 3. **Check relevant API reference files:**
    - Backend events → `references/backend-event/COMMON-EVENTS.md`
-   - Wix Data → `references/data-collection/WIX_DATA.md`
+   - Wix Data → [WIX_DATA.md](references/data-collection/WIX_DATA.md) — SDK methods, query best practices, collection schema rules, and permissions; [WIX_DATA_TYPES.md](references/data-collection/WIX_DATA_TYPES.md) for type definitions
    - Dashboard SDK → `references/dashboard-page/DASHBOARD_API.md`; Media Manager → `references/dashboard-page/DASHBOARD_API_MEDIA_AND_PLUGINS.md`
    - Service Plugin SPIs → read `references/SERVICE_PLUGIN.md`, then the SPI file its References table links
    - App Tools (AI assistant tools) → read `references/APP_TOOLS.md`; it links to `references/app-tools/TOOLS.md` (declaration) and `references/service-plugin/TOOLS_PROVIDER.md` (handler)
