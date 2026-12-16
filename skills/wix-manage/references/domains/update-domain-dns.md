@@ -113,7 +113,7 @@ root domain's zone instead and work on the subdomain's host names inside it (`sh
 | **Email setup** | Put the `MX` values the mail provider gave in the apex's one `MX` record. Get the values from the user or the provider's setup page, never from memory. When the apex already has an `MX` record, the change replaces it (mail moves, so ask first): delete it exactly as read and add the new one. The SPF value goes in the apex's one `TXT` record: when the apex already has a `TXT` record (a verification code such as `MS=…`, or an older SPF), delete it exactly as read and add it back with its values plus the SPF value; when one of its values already starts with `v=spf1`, merge the new `include:` into that value instead of adding a second `v=spf1` value. An autodiscover or other alias host gets its own `CNAME`, only on a host with no other record. |
 | **Apply the fix [Analyse Domain DNS](analyse-domain-dns.md) proposed** | Replace the records it named with the values it gave. In a zone Wix serves those are the apex `A` set `185.230.63.107`, `185.230.63.186`, `185.230.63.171` and the `www` `CNAME` `initial.wixdns.net`, not the preview's. Change nothing else. Never replace an apex `A` or a `www` `CNAME` that holds a current or older [Wix value](analyse-domain-dns.md#find-out-why-the-site-isnt-live) (such as `cdn3.wixdns.net`) unless the user said yes to that exact change: it already sends visitors to Wix. This skill does not diagnose: when the user asks to fix a site that isn't loading and no fix was proposed yet, hand over to Analyse Domain DNS first. |
 | **Change or remove a record** | Delete it exactly as read; add the new one if it is a change. |
-| **Switch DNSSEC** | Send the flag alone, and show it in the table. |
+| **Switch DNSSEC** | Send the flag alone, and show it in the table. **Never switch it off for a domain registered through Wix** (`GET https://www.wixapis.com/domains/v1/registered-domains/{domain}` returns it; `404` means it is registered elsewhere): on a domain registered through Wix with Wix nameservers, switching DNSSEC off here can leave it set at the registry and take the site and the mail offline. Do not offer it; send the user to the Domains page of the Wix dashboard, `https://manage.wix.com/account/domains`. Never switch DNSSEC as part of a nameserver change. |
 | **Start the zone over, or delete it** | Only when the user asks. See [Create or delete the whole zone](#create-or-delete-the-whole-zone). |
 
 Read what Wix expects (the zone preview):
@@ -165,7 +165,8 @@ Content-Type: application/json
   "additions": [ { "type": "A", "hostName": "example.com", "ttl": 3600, "values": [ "203.0.113.10" ] } ] }
 ```
 
-DNSSEC only, when the user asked for it:
+DNSSEC only, when the user asked for it (never off for a domain registered through Wix, see [What the user
+wants](#what-the-user-wants)):
 
 ```
 PATCH https://www.wixapis.com/domains/v1/dns-zones/example.com
