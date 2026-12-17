@@ -1,5 +1,5 @@
 # Wix Automations recipes.
-# Published content SHA-256: 31defa2b9ec0e68488a3145b98e2bcffbd0b037eaa81339782d48757bdcd67b3
+# Published content SHA-256: 8f2d593d8b8b08593c7548f6c9fc89f6453eb299469eecb6a78dc162598346fd
 apiDoc:
   title: Wix Automations Recipes
 
@@ -54,9 +54,5 @@ apiDoc:
       tags: [automations]
     - file: ../../../skills/wix-manage/references/automations/activation-status.md
       title: "Automations Activation Status"
-      docsEntry: https://dev.wix.com/docs/api-reference/business-management/automations
-      tags: [automations]
-    - file: ../../../skills/wix-manage/references/automations/code-automations.md
-      title: "Code Automations"
       docsEntry: https://dev.wix.com/docs/api-reference/business-management/automations
       tags: [automations]
