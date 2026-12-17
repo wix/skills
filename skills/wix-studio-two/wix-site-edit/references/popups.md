@@ -46,11 +46,12 @@ To go from per-page to every page, remove `autoOpenPopup` from every page and se
 
 ## Add a popup
 
-Write a page item JSON and run `wjsx-add-page`, steps 1 and 2 of [New page](new-page.md), with these differences. The dev server picks up the new popup by itself: do not restart it.
+Copy an existing popup folder, `_generated/` and `servicesConfigs/` included, to `src/popups/<name>/` and rename its generated files, as in steps 1 and 2 of [New page](new-page.md), with these differences. The dev server picks up the new popup by itself: do not restart it.
 
-- `metadata.targetPath` is `popups/<name>`, where `<name>` is groups of lowercase letters and digits joined by single hyphens (`summer-sale-2026`, not `-sale` or `sale--2026`).
-- Start every file from an existing popup in `src/popups/`, not from a page. When the export has none, ask the user to add a popup in the Wix editor, then export the site again into the same folder with `-d <site> --yes`.
+- `<name>` is groups of lowercase letters and digits joined by single hyphens (`summer-sale-2026`, not `-sale` or `sale--2026`). The generated component name follows the same rule as for a page, with the prefix `Popup` instead of `Page` for a name that is empty or starts with a digit.
+- Start from an existing popup in `src/popups/`, not from a page. When the export has none, ask the user to add a popup in the Wix editor, then export the site again into the same folder with `-d <site> --yes`.
 - In `structure.jsx`, give the `PopupRoot` a new `id`, with a `className` equal to it, and set `data.id` to it and `data.title`. In `layout.css`, keep the source popup's root rules and change only their selector to the new `.id`. Then replace the content of the `PopupContainer`.
+- In `unmapped.json`, empty the top-level `components` object (`"components": {}`) and keep `export`, as for a page: the source popup's ids are gone once you replace its content, and the import rejects entries with no matching element.
 
 The import adds popups before pages and `src/global/pagesContext`, so a link or an `autoOpenPopup` can name a popup added in the same import. To see a popup locally, open any page with `?popup=<name>` in the URL.
 
