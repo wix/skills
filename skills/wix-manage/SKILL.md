@@ -641,11 +641,11 @@ Helps a Wix store sell on Instagram and Facebook after it connects to Meta throu
 ### [Stores Dashboard Navigation](references/stores/stores-dashboard-navigation.md)
 "Builds direct links to Wix Stores and eCommerce dashboard pages on manage.wix.com — products list, edit a specific product, categories, inventory, orders list, a specific order, abandoned checkouts, gift cards, shipping and tax settings. Pairs each main Stores/eCommerce entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
+<!-- automations-builder-sync:begin -->
 ## Aria Routines
 
 ---
 
-<!-- automations-builder-sync:begin -->
 ## Automations
 
 ### [Build and Manage Wix Automations](references/automations/build-and-manage-automations.md)
@@ -693,9 +693,6 @@ For entity IDs/keys or provider-owned configuration, load [Automations Entity an
 
 - [Automations Activation Status](references/automations/activation-status.md)
   Inspect or change active status with lock checks, revision handling and read-back, without requiring unrelated repairs before deactivation.
-
-- [Code Automations](references/automations/code-automations.md)
-  Build new automations as Code Automations by default, recognize a Code Automation in classic query results without editing it, and create, update, test and switch one on or off through the Code Automations profile APIs.
 
 </details>
 

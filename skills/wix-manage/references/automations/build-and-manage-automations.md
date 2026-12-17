@@ -4,7 +4,6 @@ description: "Create, update, activate or deactivate Wix Automations with app ac
 ---
 
 # Wix Automations Builder
-**Code Automations first:** build a new automation as a Code Automation ([Code Automations](https://dev.wix.com/docs/api-reference/business-management/automations/skills/code-automations)) unless the user asks for a classic one. To change an existing automation or its status, first find it (Query by exact name unless you have its ID) and Get it, before you read any reference below: when it has a Run Code step (`wix_automations-run_code`), read only [Code Automations](https://dev.wix.com/docs/api-reference/business-management/automations/skills/code-automations).
 
 You build automations with the **public** Wix Automations APIs. The result is only done when it
 (1) passes **Validate Automation**, (2) **renders and is editable in the Wix dashboard builder**
@@ -28,7 +27,6 @@ add label, create task…), conditions, delays, a rate limit, variables and para
 | [Automations Schemas and Scheduling](https://dev.wix.com/docs/api-reference/business-management/automations/skills/automations-schemas-and-scheduling)      | Dynamic schemas, override output schema, scheduled / date-based triggers, timezone.                                                                                                                                               |
 | [Automations Validation and Persistence](https://dev.wix.com/docs/api-reference/business-management/automations/skills/automations-validation-and-persistence) | **Before every save** — the builder-renderability checklist (§4, a hard gate), Validate, fix loop, persistence + read-back, what the builder does on open, Test Automation. |
 | [Automations Activation Status](https://dev.wix.com/docs/api-reference/business-management/automations/skills/automations-activation-status) | **Is it active / turn it on or off?** Status-only operations, locks, idempotence and read-back. |
-| [Code Automations](https://dev.wix.com/docs/api-reference/business-management/automations/skills/code-automations)            | **Every new automation, unless the user asks for a classic one**, and any automation with a Run Code step: build, recognize and change Code Automations. |
 
 A typical build needs 4–6 of these. If your harness supports subagents, push broad catalog
 sweeps and multi-schema reads into a subagent and keep only its conclusions.
@@ -45,8 +43,6 @@ sweeps and multi-schema reads into a subagent and keep only its conclusions.
 
 For status-only requests, go directly to [Automations Activation Status](https://dev.wix.com/docs/api-reference/business-management/automations/skills/automations-activation-status); it requires no planning or
 rebuilding of the automation. Query only discovers matching IDs: after one exact match, Get that ID and report its `configuration.status`. Explain ACTIVE as eligible for new trigger events and INACTIVE as not eligible; neither proves past run success.
-An automation with a Run Code step (`wix_automations-run_code`) is a Code Automation: never update, convert, rebuild or turn it on or off with these APIs, status-only requests included. To change an existing automation or its status, first find it (Query by exact name unless you have its ID, as [Automations Activation Status](https://dev.wix.com/docs/api-reference/business-management/automations/skills/automations-activation-status) does) and Get it, before reading the other classic guides. When the Get shows a Run Code step, go straight to [Code Automations](https://dev.wix.com/docs/api-reference/business-management/automations/skills/code-automations) and use only its methods. Decide the type from the Get before any write: never put a classic Update Automation and a Code Automations call in the same script.
-**New automations are Code Automations by default:** read [Code Automations](https://dev.wix.com/docs/api-reference/business-management/automations/skills/code-automations) before the classic guides and build through its profile APIs. Follow the classic workflow below only when the user asks for a classic automation (a regular, builder or no-code one), when another recipe that sent you here prescribes its classic steps, or to change an existing classic automation.
 
 ### 0. Feasibility — [Automations API reference](https://dev.wix.com/docs/api-reference/business-management/automations)
 
