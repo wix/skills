@@ -89,7 +89,22 @@ one. Each step narrows the next:
    the first one.
 2. Call **List Unimported Locations** with the chosen `accountId`. It returns
    only what the site hasn't imported yet, so re-running never offers
-   duplicates.
+   duplicates. An empty page is not the end while `pagingMetadata.hasNext`
+   is `true`: send `pagingMetadata.cursors.next` back as `paging.cursor` on
+   the next call. When the whole list is empty (`locations` is empty and
+   `hasNext` is not `true`):
+   - If **Query GBP Locations** shows the site already has imported
+     locations, everything is imported. Show those instead.
+   - If the site has no imported location and every entry in the
+     **List GBP Accounts** response's `accounts[]` has
+     `accountType: "PERSONAL"` (only the login's own account), the listing
+     the owner sees on Google is owned or managed by a different Google
+     account. Ask which Google
+     account manages it on business.google.com (or to add this login as a
+     manager there), then reconnect with that account, following the
+     switching-account warning in the connect flow. Do not reconnect the same
+     login again, and do not import a listing found by search: it has no
+     location ID this login can import.
 3. Let the owner select which locations to import, and confirm before writing.
 4. Call **Bulk Create Locations** with the selected locations, supplying `id`
    and `accountId` on each.
