@@ -181,6 +181,7 @@ export function errorCode(err: unknown): string | undefined {
 // Buyer copy for the codes Wix's own storefront maps; anything else keeps the API's message.
 const CART_ERRORS: Record<string, string> = {
   ITEM_NOT_FOUND_IN_CATALOG: "This item is no longer available.",
+  INVALID_CATALOG_REFERENCE: "This item is no longer available.",
   INSUFFICIENT_INVENTORY: "This item is now out of stock.",
   ERROR_COUPON_DOES_NOT_EXIST: "That code doesn't exist. Check it and try again.",
   ERROR_COUPON_EXPIRED: "That code has expired.",
