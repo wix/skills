@@ -21,9 +21,10 @@ locations.
 > `PERMISSION_DENIED`, or other terminal recovery-rule error ends the flow:
 > the **next action is the final response** explaining the blocker. Make no
 > further tool call: no API probe, documentation search, alternate request
-> shape, or call against another site. Only the explicitly
-> retryable `CONNECTING_USER_LOOKUP_UNAVAILABLE` error permits another connect-URL
-> attempt.
+> shape, or call against another site. Another connect URL is allowed only
+> after the explicitly retryable `CONNECTING_USER_LOOKUP_UNAVAILABLE` error, or
+> after the owner's attempt failed with a `lastConnectFailure` reason that step 5
+> of the connect flow says to retry, read from **Get Connection** first.
 
 Wix stores the Google credentials server-side. The API never returns tokens or
 any Google identity — only whether a connection exists and its dates.
@@ -76,8 +77,30 @@ call as the authoritative signal and re-run the connect flow when one appears.
    interval of a few seconds), call **Get Connection** and confirm `status` is
    `VALID`. The `status` field is the only source of truth — a returned
    connect URL alone proves nothing.
-5. If the 15-minute window elapses with `status` unchanged, request a fresh
-   URL and let the owner try again.
+5. If `status` is still not `VALID`, read `lastConnectFailure` (`reason`,
+   `failedDate`) from that same **Get Connection** answer before anything
+   else. It says why the owner's latest finished attempt failed. Compare
+   `failedDate` with when you requested the connect URL: an older failure is
+   history, not this attempt. Then:
+   - `SCOPE_NOT_GRANTED` — the owner signed in but did not grant the
+     permission to manage their Business Profile listings. Tell them that on
+     Google's consent screen they must also tick the checkbox for managing
+     their business listings (its exact wording is Google's and can change),
+     then request one fresh connect URL: the old one is already used.
+   - `ACCESS_DENIED` — the owner declined. Request a fresh URL only if they
+     say they want to connect.
+   - `CONNECT_URL_ALREADY_USED` or `CONNECT_URL_EXPIRED` — request one fresh
+     URL, and say each link works once, within 15 minutes, and that the
+     browser's Back button reuses a spent link.
+   - `GOOGLE_ERROR` or `COMPLETION_FAILED` — request one fresh URL. If that
+     attempt fails the same way, stop and report it.
+   - No `lastConnectFailure`, or one older than this URL — the attempt has not
+     finished. Wait and check again; only after the 15-minute window passes
+     with nothing new, offer a fresh URL.
+
+   Never request a fresh URL without reading `lastConnectFailure` first: a
+   new link does not fix an unticked permission, and the owner ends up in a
+   loop of links that all fail the same way.
 
 **Get Connect URL is not idempotent, despite its GET route.** Every successful
 call creates a distinct live authorization attempt. Never retry it
