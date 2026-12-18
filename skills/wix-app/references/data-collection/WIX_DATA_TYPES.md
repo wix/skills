@@ -1,128 +1,264 @@
 # Wix Data SDK Type Definitions
 
-For installation, SDK methods, usage examples, query best practices, permissions, and date/time handling, see [WIX_DATA.md](WIX_DATA.md).
+See [methods](WIX_DATA.md), [examples](WIX_DATA_USAGE.md), and
+[legacy patterns](WIX_DATA_LEGACY.md). Core public shapes; infer types
+when SDK exports vary. The
+[Items reference](https://dev.wix.com/docs/api-reference/business-solutions/cms/data-items/introduction?apiView=SDK)
+has the full contract.
 
-## Full Type Definitions
+## Items and Query Requests
 
-### WixDataItem
+Items are flat. `get` and `remove` can return `null`.
 
 ```ts
 interface WixDataItem {
-  _id: string;
-  _createdDate?: Date;   // read-only, set by Wix on insert
-  _updatedDate?: Date;   // read-only, set by Wix on insert/update
-  _owner?: string;       // ID of the user who created the item
-  [key: string]: any;    // custom fields from your collection schema
+  _id: string; // Item ID.
+  readonly _createdDate?: Date; // Wix-set creation timestamp.
+  readonly _updatedDate?: Date; // Wix-set update timestamp.
+  _owner?: string; // Creator ID.
+  [key: string]: any; // Custom collection fields.
+}
+
+interface WixDataQueryRequest {
+  filter?: Record<string, any>; // Item selection filter.
+  sort?: { // Ordered sort fields.
+    fieldName: string; // Field key to sort by.
+    order: "ASC" | "DESC"; // Ascending or descending order.
+  }[];
+  fields?: string[]; // Field keys to return.
+  paging?: { // Offset-based page settings.
+    limit: number; // Maximum page size.
+    offset?: number; // Items to skip.
+  };
+  cursorPaging?: { // Cursor-based page settings.
+    limit?: number; // Maximum page size.
+    cursor?: string; // Requested page token.
+  };
 }
 ```
 
-### WixDataResult (returned by `query().find()`)
+Use one paging mode. Build requests directly or with `QueryBuilder`, `Filter`,
+and `Sort` from `@wix/data`, then `.build()`.
+
+## Query, Distinct, and Reference Responses
+
+Read `pagingMetadata` and request the next page explicitly.
 
 ```ts
-interface WixDataResult {
-  readonly items: WixDataItem[];
-  readonly totalCount: number | undefined;  // both only when returnTotalCount: true
-  readonly totalPages: number | undefined;
-  readonly pageSize: number | undefined;
-  readonly currentPage: number | undefined;
-  readonly length: number;
-  hasNext(): boolean;
-  hasPrev(): boolean;
-  next(): Promise<WixDataResult>;
-  prev(): Promise<WixDataResult>;
+interface PagingMetadata {
+  count?: number | null; // Items in this page.
+  offset?: number | null; // Items to skip.
+  total?: number | null; // Matching total with offset paging and returnTotalCount, unless tooManyToCount.
+  tooManyToCount?: boolean | null; // Whether total could not be calculated.
+  cursors?: { // Page navigation tokens.
+    next?: string | null; // Token for the next page.
+    prev?: string | null; // Token for the previous page.
+  };
+  hasNext?: boolean | null; // Whether more results exist.
+}
+
+// Returned by items.query(collectionId, request, options).
+interface WixDataQueryResponse<Item = WixDataItem> {
+  items: Item[]; // Items in this page.
+  pagingMetadata: PagingMetadata; // Page metadata.
+}
+
+// Returned by items.distinct(collectionId, fieldName, options).
+interface WixDataDistinctResponse<Value = any> {
+  values: Value[]; // Distinct values in this page.
+  pagingMetadata: PagingMetadata; // Page metadata.
+}
+
+// Returned by items.queryReferencedItems(collectionId, referringItem, field, options).
+interface WixDataQueryReferencedItemsResponse<Item = WixDataItem> {
+  results: ReferencedResult<Item>[]; // References in this page.
+  pagingMetadata: PagingMetadata; // Page metadata.
+}
+
+interface ReferencedResult<Item = WixDataItem> {
+  referringItemId: string; // Referring item ID.
+  item?: Item; // Resolved referenced item.
+  unresolvedReference?: { // Unresolved reference details.
+    referencedItemId: string; // Unresolved item ID.
+    unauthorized: boolean; // Whether access to the item is denied.
+  };
 }
 ```
 
-### WixDataQuery (returned by `items.query()`)
+## Read Options
 
-Chainable. Build filters, then `.find()`, `.count()` or `.distinct()`.
+Query requests are argument two; query options are argument three.
 
 ```ts
-interface WixDataQuery {
-  // --- Filters ---
-  eq(field: string, value: any): WixDataQuery;
-  ne(field: string, value: any): WixDataQuery;
-  gt(field: string, value: string | number | Date): WixDataQuery;
-  ge(field: string, value: string | number | Date): WixDataQuery;
-  lt(field: string, value: string | number | Date): WixDataQuery;
-  le(field: string, value: string | number | Date): WixDataQuery;
-  between(field: string, rangeStart: string | number | Date, rangeEnd: string | number | Date): WixDataQuery;
-  contains(field: string, value: string): WixDataQuery;
-  startsWith(field: string, value: string): WixDataQuery;
-  endsWith(field: string, value: string): WixDataQuery;
-  hasSome(field: string, values: string[] | number[] | Date[]): WixDataQuery;
-  hasAll(field: string, values: string[] | number[] | Date[]): WixDataQuery;
-  isEmpty(field: string): WixDataQuery;
-  isNotEmpty(field: string): WixDataQuery;
+interface WixDataQueryOptions {
+  includeReferences?: { // Fields to expand into full items.
+    field: string; // Reference field key.
+    limit?: number; // Multi-reference expansion limit, up to 1000.
+  }[];
+  language?: string; // BCP 47 translation language.
+  consistentRead?: boolean; // Read primary DB after writes.
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  showDrafts?: boolean; // Include draft items.
+  appOptions?: Record<string, any>; // Wix app collection options.
+  returnTotalCount?: boolean; // Include matching total.
+}
 
-  // --- Logical operators ---
-  or(filter: WixDataFilter): WixDataQuery;
-  and(filter: WixDataFilter): WixDataQuery;
-  not(filter: WixDataFilter): WixDataQuery;
+interface WixDataGetOptions {
+  fields?: string[]; // Field keys to return.
+  includeReferences?: { // Fields to expand into full items.
+    field: string; // Reference field key.
+    limit?: number; // Multi-reference expansion limit, up to 1000.
+  }[];
+  language?: string; // BCP 47 translation language.
+  consistentRead?: boolean; // Read primary DB after writes.
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  showDrafts?: boolean; // Include draft items.
+  appOptions?: Record<string, any>; // Wix app collection options.
+}
 
-  // --- Sorting ---
-  ascending(...fields: string[]): WixDataQuery;
-  descending(...fields: string[]): WixDataQuery;
+interface WixDataCountOptions {
+  filter?: Record<string, any>; // Item selection filter.
+  language?: string; // BCP 47 translation language.
+  consistentRead?: boolean; // Read primary DB after writes.
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  appOptions?: Record<string, any>; // Wix app collection options.
+}
 
-  // --- Pagination ---
-  limit(limitNumber: number): WixDataQuery;   // default 50, max 1000
-  skip(skipCount: number): WixDataQuery;
+interface WixDataDistinctOptions {
+  filter?: Record<string, any>; // Item selection filter.
+  language?: string; // BCP 47 translation language.
+  consistentRead?: boolean; // Read primary DB after writes.
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  appOptions?: Record<string, any>; // Wix app collection options.
+  returnTotalCount?: boolean; // Include matching total.
+  paging?: { // Offset-based page settings.
+    limit?: number; // Maximum page size.
+    offset?: number; // Items to skip.
+  };
+  cursorPaging?: { // Cursor-based page settings.
+    limit?: number; // Maximum page size.
+    cursor?: string; // Requested page token.
+  };
+}
 
-  // --- Projection ---
-  fields(...fields: string[]): WixDataQuery;
-  include(...fields: string[]): WixDataQuery; // include referenced items
-
-  // --- Execute ---
-  find(options?: WixDataQueryOptions): Promise<WixDataResult>;
-  count(options?: WixDataReadOptions): Promise<number>;
-  distinct(field: string, options?: WixDataQueryOptions): Promise<WixDataResult<any>>;
+interface WixDataQueryReferencedItemsOptions {
+  language?: string; // BCP 47 translation language.
+  consistentRead?: boolean; // Read primary DB after writes.
+  showDrafts?: boolean; // Include draft items.
+  appOptions?: Record<string, any>; // Wix app collection options.
+  returnTotalCount?: boolean; // Include matching total.
+  fields?: string[]; // Field keys to return.
+  paging?: { // Offset-based page settings.
+    limit?: number; // Maximum page size.
+    offset?: number; // Items to skip.
+  };
+  cursorPaging?: { // Cursor-based page settings.
+    limit?: number; // Maximum page size.
+    cursor?: string; // Requested page token.
+  };
 }
 ```
 
-### Options Types
+## Writes and Field Modifications
+
+Updates replace items; retain all fields. Direct patches need no `.run()`.
+Confirm mutations unless authorized.
 
 ```ts
-interface WixDataOptions {
-  suppressHooks?: boolean;  // skip beforeX/afterX hooks
-  showDrafts?: boolean;     // include draft items
-  appOptions?: Record<string, any>;
+type FieldModification =
+  | { fieldPath: string; action: "SET_FIELD"; value: any }
+  | { fieldPath: string; action: "REMOVE_FIELD" }
+  | { fieldPath: string; action: "INCREMENT_FIELD"; value: any }
+  | { fieldPath: string; action: "APPEND_TO_ARRAY"; value: any }
+  | { fieldPath: string; action: "REMOVE_FROM_ARRAY"; value: any };
+
+interface WixDataInsertOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
+}
+interface WixDataSaveOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
+}
+interface WixDataBulkInsertOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
+}
+interface WixDataBulkSaveOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
 }
 
-interface WixDataReadOptions extends WixDataOptions {
-  language?: string;        // IETF BCP 47 language tag
-  consistentRead?: boolean; // read from primary DB (slower but up-to-date)
+// Conditions accept plain filters or legacy WixDataFilter.
+interface WixDataUpdateOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
 }
-
-interface WixDataQueryOptions extends WixDataReadOptions {
-  returnTotalCount?: boolean; // populate totalCount/totalPages in results
+interface WixDataBulkUpdateOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  saveReferences?: boolean; // Save item references.
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
 }
-
-interface WixDataGetOptions extends WixDataReadOptions {
-  fields?: string[];                              // fields to return
-  includeReferences?: { field: string; limit?: number }[];
-  includeFieldGroups?: string[];
+interface WixDataRemoveOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
 }
-
-// Insert/Save options add nothing to WixDataOptions.
-// Update/Remove/BulkUpdate/BulkRemove options add an optional guard:
-//   condition?: WixDataFilter  — only apply when the condition is met
+interface WixDataBulkRemoveOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
+}
+interface WixDataPatchOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
+}
+interface WixDataBulkPatchOptions {
+  suppressHooks?: boolean; // Skip hooks (backend only).
+  condition?: Record<string, any> | WixDataFilter; // Only change matching items.
+}
 ```
 
-### WixDataBulkResult (returned by bulk operations)
+### Bulk Results
+
+Check `errors` for partial failures. Draft bulk results differ.
 
 ```ts
 interface WixDataBulkResult {
-  inserted: number;
-  updated: number;
-  removed: number;
-  skipped: number;
-  errors: WixDataBulkError[];
-  insertedItemIds: string[];
-  updatedItemIds: string[];
-  removedItemIds: string[];
+  inserted: number; // Successful insertion count.
+  updated: number; // Successful update count.
+  removed: number; // Successful removal count.
+  skipped: number; // Unprocessed item count.
+  errors: WixDataBulkError[]; // Per-item failures despite call success.
+  insertedItemIds: string[]; // Successfully inserted IDs.
+  updatedItemIds: string[]; // Successfully updated IDs.
+  removedItemIds: string[]; // Successfully removed IDs.
 }
 
-// WixDataBulkError extends Error with `code`, `originalIndex` (position in the
-// request array) and `item` (the failed item or its id).
+interface WixDataBulkError extends Error {
+  code: string; // Failure code.
+  originalIndex: number; // Zero-based request index.
+  item: WixDataItem | string; // Failed item or bulk-removal ID.
+}
 ```
 
+## Legacy Types (supported)
+
+Supported legacy query results; see [legacy patterns](WIX_DATA_LEGACY.md).
+
+```ts
+// Returned by legacy query().find() and queryReferenced().
+interface WixDataResult<Item = WixDataItem> {
+  readonly items: Item[]; // Items in this page.
+  readonly totalCount: number | undefined; // Matching total when returnTotalCount is true.
+  readonly totalPages: number | undefined; // Total pages when returnTotalCount is true.
+  readonly pageSize: number | undefined; // Page size, when available.
+  readonly currentPage: number | undefined; // Page index, when available.
+  readonly length: number; // Number of items in this page.
+  hasNext(): boolean; // Whether a next page exists.
+  hasPrev(): boolean; // Whether a previous page exists.
+  next(): Promise<WixDataResult<Item>>; // Fetch the next page.
+  prev(): Promise<WixDataResult<Item>>; // Fetch the previous page.
+}
+```
+
+Do not mix legacy and direct response shapes.
