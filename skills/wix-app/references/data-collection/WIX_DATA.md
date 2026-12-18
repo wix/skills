@@ -6,134 +6,90 @@
 
 `Cannot find module '@wix/data'` means it is not installed. Install it — never mock it.
 
+## Related References
+
+Before implementing, read [WIX_DATA_USAGE.md](WIX_DATA_USAGE.md) for
+examples, schemas, and dates. Read
+[WIX_DATA_TYPES.md](WIX_DATA_TYPES.md) for request and response shapes.
+
 ## SDK Methods & Interfaces
 
-All of these come from `import { items } from '@wix/data'`.
+Use the public `items` API from `@wix/data` for new code. Queries take a request
+object and execute immediately; pass `{}` even for an unfiltered query. The
+single-argument query builder is a supported legacy API (see below).
+
+Items are flat objects (`item.title`, `item._id`), not REST `DataItem` envelopes
+(`item.data.title`). CRUD method names remain `get`, `insert`, `update`, etc.
+See the [Items reference](https://dev.wix.com/docs/api-reference/business-solutions/cms/data-items/introduction?apiView=SDK)
+for the full public API and [WIX_DATA_TYPES.md](WIX_DATA_TYPES.md) for request,
+response, options, item, and bulk-result types.
+
+In the signatures below, `Item` extends `Record<string, any>`; `update` and
+`bulkUpdate` require `Item` to include `_id: string`. `WithId` means
+`{ _id: string }`; `Result` is the aggregation result object type, and `Value`
+is the distinct field value type. Method availability depends on the installed
+SDK version; the linked reference describes the current public API.
 
 | Method Call | TypeScript Signature | Description |
 | --- | --- | --- |
-| `items.get()` | `(collectionId: string, itemId: string, options?: WixDataGetOptions) => Promise<WixDataItem \| null>` | Get a single item by ID |
-| `items.query()` | `(collectionId: string) => WixDataQuery` | Build a chainable query (call `.find()` to execute) |
-| `items.insert()` | `(collectionId: string, item: Partial<WixDataItem>, options?: WixDataInsertOptions) => Promise<WixDataItem>` | Add a new item to a collection |
-| `items.update()` | `(collectionId: string, item: WixDataItem, options?: WixDataUpdateOptions) => Promise<WixDataItem>` | Replace an existing item (item MUST include `_id`) |
-| `items.save()` | `(collectionId: string, item: Partial<WixDataItem>, options?: WixDataSaveOptions) => Promise<WixDataItem>` | Insert or update (upsert) based on `_id` |
-| `items.remove()` | `(collectionId: string, itemId: string, options?: WixDataRemoveOptions) => Promise<WixDataItem \| null>` | Remove an item by ID |
-| `items.bulkInsert()` | `(collectionId: string, items: Partial<WixDataItem>[], options?: WixDataOptions) => Promise<WixDataBulkResult>` | Insert multiple items (max 1000) |
-| `items.bulkUpdate()` | `(collectionId: string, items: WixDataItem[], options?: WixDataBulkUpdateOptions) => Promise<WixDataBulkResult>` | Update multiple items (max 1000) |
-| `items.bulkRemove()` | `(collectionId: string, itemIds: string[], options?: WixDataBulkRemoveOptions) => Promise<WixDataBulkResult>` | Remove multiple items (max 1000) |
-| `items.filter()` | `() => WixDataFilter` | Create a standalone filter (for use with `.or()`, `.and()`, `.not()`) |
-
-## ⚠️ Common Wrong Method Names (DO NOT USE)
-
-| ❌ WRONG (does not exist) | ✅ CORRECT |
-| --- | --- |
-| `items.queryDataItems()` | `items.query("Collection").find()` |
-| `items.insertDataItem()` | `items.insert("Collection", data)` |
-| `items.updateDataItem()` | `items.update("Collection", data)` |
-| `items.removeDataItem()` | `items.remove("Collection", id)` |
-| `items.getDataItem()` | `items.get("Collection", itemId)` |
-| `items.bulkInsertDataItems()` | `items.bulkInsert("Collection", items)` |
-
-If you see any method with `DataItem` in the name, it is **wrong**.
-
-## Full Type Definitions
-
-For item, query, result, bulk-result, and options interfaces, see [WIX_DATA_TYPES.md](WIX_DATA_TYPES.md).
-
-## Usage Examples
-
-```typescript
-import { items } from "@wix/data";
-
-// --- Get by ID ---
-const item = await items.get("MyCollection", "item-id-123");
-// Returns WixDataItem | null
-
-// --- Query with filters ---
-const result = await items.query("MyCollection")
-  .eq("status", "active")
-  .gt("price", 10)
-  .ascending("name")
-  .limit(20)
-  .find();
-// result.items: WixDataItem[]
-
-// --- Compound query with or/and ---
-// `or()` COMBINES two filters; it is not a condition. Called on a query or
-// filter that holds no condition yet, it contributes an empty `{}` branch, and
-// `{} OR x` matches the whole collection. Seed with the first condition, `or()`
-// the rest onto it, then `and()` the result onto the query.
-const pendingOrActive = items.filter().eq("status", "pending")
-  .or(items.filter().eq("status", "active"));
-const result = await items.query("MyCollection").and(pendingOrActive).find();
-
-// ❌ WRONG — or() onto a query holding no condition: matches every row
-items.query("MyCollection").or(filter1).or(filter2);
-// ❌ WRONG — or() onto the query itself: `country` is dropped from branch two
-items.query("MyCollection").eq("country", "IL").contains("name", t).or(filter2);
-
-// --- Insert ---
-const created = await items.insert("MyCollection", {
-  title: "New Item",
-  price: 29.99,
-});
-
-// --- Update (MUST include _id) ---
-await items.update("MyCollection", {
-  _id: "item-id-123",
-  title: "Updated Title",
-  price: 39.99,
-});
-
-// ❌ WRONG — three args
-await items.update("MyCollection", "item-id", { title: "x" });
-// ✅ CORRECT — _id inside data object
-await items.update("MyCollection", { _id: "item-id", title: "x" });
-
-// --- Remove ---
-await items.remove("MyCollection", "item-id-123");
-
-// --- Bulk Insert ---
-const bulkResult = await items.bulkInsert("MyCollection", [
-  { title: "Item 1" },
-  { title: "Item 2" },
-]);
-// bulkResult.inserted: 2, bulkResult.insertedItemIds: [...]
-```
+| `items.get()` | `(collectionId: string, itemId: string, options?: WixDataGetOptions) => Promise<(Item & WixDataItem) \| null>` | Get a flat item by ID |
+| `items.query()` | `(collectionId: string, request: WixDataQueryRequest, options?: WixDataQueryOptions) => Promise<WixDataQueryResponse<Item & WixDataItem>>` | Execute a query; read `items` and `pagingMetadata` |
+| `items.insert()` | `(collectionId: string, item: Item, options?: WixDataInsertOptions) => Promise<Item & WixDataItem>` | Insert an item |
+| `items.update()` | `(collectionId: string, item: Item, options?: WixDataUpdateOptions) => Promise<Item & WixDataItem>` | Replace an item; include `_id` and all fields to retain |
+| `items.save()` | `(collectionId: string, item: Item, options?: WixDataSaveOptions) => Promise<Item & WixDataItem>` | Insert or update based on `_id` |
+| `items.patch()` | `(collectionId: string, itemId: string, modifications: FieldModification[], options?: WixDataPatchOptions) => Promise<Item & WixDataItem>` | Change only the specified fields |
+| `items.remove()` | `(collectionId: string, itemId: string, options?: WixDataRemoveOptions) => Promise<(Item & WixDataItem) \| null>` | Remove an item |
+| `items.bulkInsert()` | `(collectionId: string, items: Item[], options?: WixDataBulkInsertOptions) => Promise<WixDataBulkResult>` | Insert up to 1000 items |
+| `items.bulkUpdate()` | `(collectionId: string, items: Item[], options?: WixDataBulkUpdateOptions) => Promise<WixDataBulkResult>` | Replace up to 1000 items |
+| `items.bulkSave()` | `(collectionId: string, items: Item[], options?: WixDataBulkSaveOptions) => Promise<WixDataBulkResult>` | Insert or update up to 1000 items |
+| `items.bulkRemove()` | `(collectionId: string, itemIds: string[], options?: WixDataBulkRemoveOptions) => Promise<WixDataBulkResult>` | Remove up to 1000 items |
+| `items.distinct()` | `(collectionId: string, fieldName: string, options?: WixDataDistinctOptions) => Promise<WixDataDistinctResponse<Value>>` | Read distinct values from `values` |
+| `items.count()` | `(collectionId: string, options?: WixDataCountOptions) => Promise<number>` | Count matching items using `options.filter` |
+| `items.queryReferencedItems()` | `(collectionId: string, referringItem: WixDataItem \| string \| (WixDataItem \| string)[], field: string, options?: WixDataQueryReferencedItemsOptions) => Promise<WixDataQueryReferencedItemsResponse<Item & WixDataItem>>` | Read `results[].item` or `results[].unresolvedReference` and `pagingMetadata` |
+| `items.truncate()` | `(collectionId: string) => Promise<void>` | Remove every item in the collection |
+| `items.bulkPatch()` | `(collectionId: string, itemIds: string[], modifications: FieldModification[], options?: WixDataBulkPatchOptions) => Promise<WixDataBulkResult>` | Partially update up to 100 items |
+| `items.asyncPatchByFilter()` | `(collectionId: string, filter: WixDataFilterInput, modifications: FieldModification[], options?: WixDataAsyncPatchByFilterOptions) => Promise<WixDataAsyncPatchByFilterResponse>` | Start a background patch job; read `jobId` |
+| `items.asyncRemoveByFilter()` | `(collectionId: string, filter: WixDataFilterInput, options?: WixDataAsyncRemoveByFilterOptions) => Promise<WixDataAsyncRemoveByFilterResponse>` | Start a background removal job; read `jobId` |
+| `items.getAsyncJobStatus()` | `(jobId: string) => Promise<WixDataAsyncJobStatus>` | Poll a background job; read `status` and `successCount` |
+| `items.search()` | `(collectionId: string, request: WixDataSearchRequest, options?: WixDataSearchOptions) => Promise<WixDataSearchResponse<Item & WixDataItem>>` | Execute a search request; read `items` and `pagingMetadata` |
+| `items.aggregate()` | `(collectionId: string, pipeline: AggregationPipeline, options?: WixDataAggregateOptions) => Promise<WixDataAggregateResponse<Result>>` | Execute a pipeline; read `results` and `pagingMetadata` |
+| `items.countReferencedItems()` | `(collectionId: string, referringItem: string \| string[], field: string, options?: WixDataCountReferencedItemsOptions) => Promise<WixDataCountReferencedItemsResponse>` | Read `results[].referringItemId` and `totalCount`, including unresolved references |
+| `items.isReferenced()` | `(collectionId: string, field: string, referringItem: WithId \| string, referencedItem: WithId \| string, options?: WixDataIsReferencedOptions) => Promise<boolean>` | Check whether a reference exists |
+| `items.insertReference()` | `(collectionId: string, field: string, referringItem: WithId \| string, referencedItem: WithId \| string \| WithId[] \| string[], options?: WixDataOptions) => Promise<void>` | Add one or more references; internally uses the bulk REST endpoint |
+| `items.removeReference()` | `(collectionId: string, field: string, referringItem: WithId \| string, referencedItem: WithId \| string \| WithId[] \| string[], options?: WixDataOptions) => Promise<void>` | Remove one or more references; internally uses the bulk REST endpoint |
+| `items.replaceReferences()` | `(collectionId: string, field: string, referringItem: WithId \| string, referencedItem: WithId \| string \| WithId[] \| string[], options?: WixDataOptions) => Promise<void>` | Replace references in a field; an empty array clears them |
+| `items.createDataItemDraft()` | `(collectionId: string, itemId: string) => Promise<WixDataItem>` | Create a draft copy of a published item |
+| `items.publishDataItemDraft()` | `(collectionId: string, itemId: string) => Promise<WixDataItem>` | Publish a draft item |
+| `items.unpublishDataItem()` | `(collectionId: string, itemId: string, options?: WixDataUnpublishDataItemOptions) => Promise<WixDataItem \| undefined>` | Unpublish an item; `copyToDraft` controls draft creation |
+| `items.bulkCreateDataItemDrafts()` | `(collectionId: string, itemIds: string[], options?: WixDataBulkCreateDataItemDraftsOptions) => Promise<WixDataBulkDraftResult>` | Create draft copies of published items |
+| `items.bulkPublishDataItemDrafts()` | `(collectionId: string, itemIds: string[], options?: WixDataBulkPublishDataItemDraftsOptions) => Promise<WixDataBulkDraftResult>` | Publish multiple draft items |
+| `items.bulkUnpublishDataItems()` | `(collectionId: string, itemIds: string[], options?: WixDataBulkUnpublishDataItemsOptions) => Promise<WixDataBulkDraftResult>` | Unpublish multiple items |
 
 ## Best Practices
 
-- Apply all required filters to `WixDataQuery` before calling `.find()` to retrieve only the items you need. Loading all collection items into memory and filtering them afterwards is an anti-pattern.
-- Use `.fields()` on `WixDataQuery` before calling `.find()` to retrieve only the fields you need. This reduces response size when items contain large properties that your code does not use.
-- Use `.distinct('field')` on `WixDataQuery` to retrieve the unique values of a field across matching items.
-- Use `.include('refField', 'multiRefField', limit)` on `WixDataQuery` to fetch referenced items alongside query results. The optional final argument, up to `1000`, limits the number of items included per multi-reference field for each result item. Use `queryReferenced()` when you need to retrieve additional referenced items. Including referenced items is expensive, so use `.include()` only when your code needs them.
-
-## Collection Schema Rules
-
-Use the collection id, field keys and field types exactly as the schema defines them. Custom fields
-live in the `[key: string]: any` part of `WixDataItem`.
+Read [WIX_DATA_BEST_PRACTICES.md](WIX_DATA_BEST_PRACTICES.md) before implementing queries.
 
 ## Permissions
 
 | Operation | Required Scope |
 | --- | --- |
-| `get`, `query`, `count`, `distinct` | `SCOPE.DC-DATA.READ` |
-| `insert`, `update`, `save`, `remove`, `bulkInsert`, `bulkUpdate`, `bulkRemove` | `SCOPE.DC-DATA.WRITE` |
+| `get`, `query`, `distinct`, `count`, `queryReferencedItems`, `getAsyncJobStatus`, `search`, `aggregate`, `countReferencedItems`, `isReferenced` | `SCOPE.DC-DATA.READ` |
+| `insert`, `update`, `save`, `patch`, `remove`, `bulkInsert`, `bulkUpdate`, `bulkSave`, `bulkRemove`, `truncate`, `bulkPatch`, `asyncPatchByFilter`, `asyncRemoveByFilter`, `insertReference`, `removeReference`, `replaceReferences`, `createDataItemDraft`, `publishDataItemDraft`, `unpublishDataItem`, `bulkCreateDataItemDrafts`, `bulkPublishDataItemDrafts`, `bulkUnpublishDataItems` | `SCOPE.DC-DATA.WRITE` |
 
 ### Elevating permissions (backend only)
 
 In backend code (service plugins, events, backend APIs), wrap the `items` method with `auth.elevate` from `@wix/essentials` to run with elevated permissions:
 
 ```typescript
+import { items } from '@wix/data';
 import { auth } from '@wix/essentials';
 const elevatedQuery = auth.elevate(items.query);
-const configResult = await elevatedQuery('MyCollection').find();
+const configResult = await elevatedQuery('MyCollection', { paging: { limit: 20, offset: 0 } });
 ```
 
-## Date/Time Handling
+## Legacy API Reference (supported)
 
-- **Date (date-only)**: Store as a string in "YYYY-MM-DD" format (as returned by `<input type="date" />`).
-- **DateTime (date + time)**: Store as a Date object. Accept the YYYY-MM-DDTHH:mm format returned by `<input type="datetime-local" />` and convert to a Date object using `new Date()`.
-- **Time (time-only)**: Store as a string in HH:mm or HH:mm:ss 24-hour format (as returned by `<input type="time" />`).
-- Use native JavaScript Date methods for parsing, formatting, and manipulating dates/times (e.g., `new Date()`, `toISOString()`, `toLocaleString()`, `toLocaleDateString()`).
-- Always validate incoming date/time values and provide graceful fallback or explicit error handling when values are invalid.
+Existing chained queries are supported legacy code, not broken code. Prefer
+request objects for new code. Read [WIX_DATA_LEGACY.md](WIX_DATA_LEGACY.md) when
+maintaining legacy code; it includes migration mappings and legacy-only
+`AggregateDataItems` aggregation.
