@@ -1,6 +1,6 @@
 ---
 name: "Wix Restaurants Setup"
-description: Creates new Wix Restaurants menus, sections, dishes, labels, modifiers and modifier groups, assigning each menu to a business location. Use when the user wants to add a menu, a section, dishes, or an option group that does not exist yet. To change or delete existing menus, dishes, prices, labels or modifiers, use the Restaurants reference recipes instead.
+description: Creates new Wix Restaurants menus, sections, dishes, labels, modifiers and modifier groups, assigning each menu to a business location. Use when the user wants to add a menu, a section, dishes, or an option group that does not exist yet, including a new dish in a section of an existing menu. To change or delete existing menus, dishes, prices, labels or modifiers, use the Restaurants reference recipes instead.
 ---
 # Wix Restaurants Setup API Reference
 
@@ -13,9 +13,9 @@ All calls need the Manage Restaurants permission. Structure: **Menu** (belongs t
 - **Fetch, never ask.** Locations, menus, sections, items and labels are all readable through the APIs. Read them yourself; do not ask the user to paste addresses or names. Ask only to choose between several fetched candidates, or when nothing matches.
 - **Read before you write.** Query existing menus (`POST https://www.wixapis.com/restaurants/menus-menu/v1/menus/query`, body `{"query": {"cursorPaging": {"limit": 100}}}`) so you do not duplicate a menu that already exists at that location.
 - **Resolve the location before creating a menu.** It can be set only at creation and cannot be changed later.
-- **Confirm only what the user did not state.** A request that names the menu, the location and the dishes is the confirmation: go ahead. Ask first when you chose between several candidates, when a menu with that name already exists, or when the request is ambiguous. A label the user asked you to apply (for example "mark as Vegan") may be created without a further question.
+- **Confirm only what the user did not state.** A request that names the menu, the location and the dishes is the confirmation: go ahead. Ask first when you chose between several candidates (placing a dish in an existing menu is not such a choice when exactly one section's name fits it, see Step 3a), when a menu with that name already exists, or when the request is ambiguous. A label the user asked you to apply (for example "mark as Vegan") may be created without a further question.
 - **Updates send only what changes.** Send `id`, the current `revision` and the fields you change; an array you change is sent in full. After an update, GET the entity once to confirm unchanged fields survived.
-- **Finish with a link** to the new menu: see [Restaurants Dashboard Navigation](restaurants-dashboard-navigation.md).
+- **Finish with a link** to the new menu, or to the menu that received the dish: see [Restaurants Dashboard Navigation](restaurants-dashboard-navigation.md).
 
 ## Step 0: Resolve the business location
 
@@ -57,9 +57,17 @@ An item has one price form: `priceInfo` (one price) or `priceVariants` (a price 
 
 `POST https://www.wixapis.com/restaurants/menus-section/v1/sections` with `{"section": {"name": "Appetizers", "visible": true, "itemIds": ["<ITEM_ID_1>", "<ITEM_ID_2>"]}}`. 
 
-To add dishes to a section that already exists, create the items, then get the section, append the new ids to its full `itemIds` and send `id`, `revision` and `itemIds` (rules in [Menus and Sections](restaurants-menus-and-sections-reference.md)).
-
 There is no sort-order field. Position comes from the order of `itemIds` in a section and of `sectionIds` in a menu. A section takes its business location from the menu that lists it, so attach it in Step 4.
+
+## Step 3a: Add a dish to a menu that already exists
+
+This path replaces Steps 0 to 4: no location is needed, no menu or section is created, so there is nothing to attach, and the dish is created inline below. When exactly one section fits and the user gave a price, it needs no user input.
+
+1. **Read menus and sections.** The menus query in *Read before you write* returns `menus[]` with `id`, `name` and `sectionIds`. Read all their sections in one call: `GET https://www.wixapis.com/restaurants/menus-section/v1/sections?sectionIds=<ID_1>&sectionIds=<ID_2>`, which returns `sections[]` with `id`, `name`, `revision` and `itemIds`.
+2. **Pick the section by name, not by position.** Use the section the user named. If the user named a menu, consider only that menu's sections. Otherwise use the one whose name fits the dish (a pizza goes in "Pizzas", not "Baked Goods" or "Drinks"), in whichever menu lists it. Exactly one fits: go ahead without asking. Several fit or none does: ask, listing each section with its menu's name. Never default to the first section, and create a new section or menu only if the user asks for one.
+3. **Check the dish is not already there.** `POST https://www.wixapis.com/restaurants/menus-item/v1/items/query` with `{"query": {"filter": {"name": "Margherita Pizza"}}}` returns `items[]`; the match is exact. A returned `id` already in the chosen section's `itemIds`: say so and stop. The dish exists in another section: ask whether to reuse that existing item or create a new item with the same name; to reuse or move it, update the sections as [Menus and Sections](restaurants-menus-and-sections-reference.md) describes. A returned item that no section lists: use its `id` in step 5 instead of creating a new item, and tell the user you reused it.
+4. **Create the dish.** If the user gave no price, ask for it; never invent one. `POST https://www.wixapis.com/restaurants/menus-item/v1/items` with `{"item": {"name": "Margherita Pizza", "priceInfo": {"price": "12.00"}, "visible": true}}`. If the user named labels or option groups, resolve or create them first (Steps 5 and 6) and add them to this body as `"labels": [{"id": "<LABEL_ID>"}]` and `"modifierGroups": [{"id": "<GROUP_ID>"}]`; otherwise the body is complete. The new id is `item.id`.
+5. **Append it to the section.** `PATCH https://www.wixapis.com/restaurants/menus-section/v1/sections/{sectionId}` with `{"section": {"id": "<SECTION_ID>", "revision": "<SECTION_REVISION>", "itemIds": ["<EXISTING_ITEM_ID>", "<NEW_ITEM_ID>"]}}`, keeping every existing id at the front. The response is the updated `section`. Then, per the update rule, `GET https://www.wixapis.com/restaurants/menus-section/v1/sections/{sectionId}` once and confirm its `itemIds` still hold every earlier id.
 
 ## Step 4: Attach the sections to the menu
 
@@ -92,7 +100,7 @@ The surcharge sits on the group entry, not on the modifier, and there is no curr
 
 ## Order of work
 
-Resolve the location and labels; create the menu; create modifiers, then groups; create items with their labels and groups; create sections with `itemIds`; update the menu's `sectionIds`; give the user the dashboard link.
+Resolve the location and labels; create the menu; create modifiers, then groups; create items with their labels and groups; create sections with `itemIds`; update the menu's `sectionIds`; give the user the dashboard link. Adding a dish to an existing menu: resolve any labels and modifier groups the user named (Steps 5 and 6), then follow Step 3a, then give the link.
 
 ## Example: "Create a new menu for my Spanish address with the spicy dishes"
 

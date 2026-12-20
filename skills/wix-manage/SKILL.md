@@ -493,7 +493,7 @@ Sells a Bookings service through a Pricing Plan, start to finish: creates the pl
 ## Restaurants
 
 ### [Wix Restaurants Setup](references/restaurants/wix-restaurants-setup.md)
-Creates new Wix Restaurants menus, sections, dishes, labels, modifiers and modifier groups, assigning each menu to a business location. Use when the user wants to add a menu, a section, dishes, or an option group that does not exist yet. To change or delete existing menus, dishes, prices, labels or modifiers, use the Restaurants reference recipes instead.
+Creates new Wix Restaurants menus, sections, dishes, labels, modifiers and modifier groups, assigning each menu to a business location. Use when the user wants to add a menu, a section, dishes, or an option group that does not exist yet, including a new dish in a section of an existing menu. To change or delete existing menus, dishes, prices, labels or modifiers, use the Restaurants reference recipes instead.
 
 ### [Restaurants Menus and Sections Reference](references/restaurants/restaurants-menus-and-sections-reference.md)
 Changes, deletes, duplicates and looks up existing Wix Restaurants menus and sections, and manages the business locations (addresses) menus belong to. Use to rename, hide or reorder a menu or section, move dishes between sections, remove a menu or section, or add, change or find a location. To create a new menu from scratch, use Wix Restaurants Setup.
