@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Stores Site Recipes
+
+  docs:
+    - file: ../../../skills/wix-site/references/stores/shop-and-buy-a-product.md
+      title: Shop and Buy a Product
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/e-commerce
+      tags: [visitors]

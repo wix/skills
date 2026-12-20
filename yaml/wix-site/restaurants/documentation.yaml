@@ -1,0 +1,13 @@
+apiDoc:
+  title: Wix Restaurants Site Recipes
+
+  docs:
+    - file: ../../../skills/wix-site/references/restaurants/read-the-menu-and-order-food.md
+      title: Read the Menu and Order Food
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/restaurants
+      tags: [visitors]
+
+    - file: ../../../skills/wix-site/references/restaurants/reserve-a-table-or-book-an-experience.md
+      title: Reserve a Table or Book an Experience
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/restaurants
+      tags: [visitors]

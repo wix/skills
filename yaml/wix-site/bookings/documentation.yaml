@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Bookings Site Recipes
+
+  docs:
+    - file: ../../../skills/wix-site/references/bookings/book-an-appointment.md
+      title: Book an Appointment
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/bookings
+      tags: [visitors]
