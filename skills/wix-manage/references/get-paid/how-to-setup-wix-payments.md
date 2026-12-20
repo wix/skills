@@ -6,15 +6,22 @@ description: Configures Wix Payments as the payment provider. Covers eligibility
 
 This recipe covers the setup flow needed before creating payment links or collecting payments.
 
-## Step 1: Collect required user inputs
+## Step 1: Gather the required inputs, then confirm them
 
-Before connecting Wix Payments, collect and confirm:
+Connecting Wix Payments needs:
 
-1. Terms acceptance: https://support.wix.com/en/article/wix-payments-terms-of-service
-2. First name
-3. Last name
-4. Product/service description (minimum meaningful business description)
-5. The site's country — if not already known, get it from `properties.locale.country` via `GET https://www.wixapis.com/site-properties/v4/properties`
+1. First name and last name of the account holder: the person the Wix Payments account and the Terms of Service acceptance are recorded under
+2. Product/service description: a short, meaningful description of what the business sells
+3. The site's country
+4. Terms acceptance: https://support.wix.com/en/article/wix-payments-terms-of-service
+
+Don't ask the user for a detail you already know: fill in every value you have, and ask only for what you could not find. Read `GET https://www.wixapis.com/site-properties/v4/properties` once; its `properties` give the country and the business details below.
+
+- **Country:** `properties.locale.country` (a two-letter code, the format Step 2 and the connect call use).
+- **Product/service description:** draft one short sentence from `properties.description`, `properties.businessName` and `properties.categories.primary`, and from any products or services of the site this conversation has already shown. `siteDisplayName` is the site's name in the dashboard, not a description: don't use it as one. If none of these say what the business sells, ask.
+- **First and last name:** use a name your environment already gives you for the signed-in user (for example in your instructions, or in a user, session or dynamic context it adds to the conversation), or one the user gave in this conversation. This recipe has no Wix API that returns it. Don't derive a name from an email address, the business name or the site name. If you have no name, ask. If the signed-in user may not be the person the account should be under (for example, they are not the business owner), ask whose name to use.
+
+If the country is not on Step 2's list, skip the rest of this step and follow Step 2. Otherwise, in one message, list all four items with the values you found already filled in, and ask the user to reply confirming or correcting them and stating that they accept the Terms of Service. Don't call connect before that confirmation, with one exception: when the user's own message already gives the account holder's name, accepts the Terms of Service, and asks you to go ahead without asking again, that message is their confirmation. Then fill in the country and the product description from the sources above without asking, connect, and list every value you used in your answer. If no source gives a usable description, ask for it even then, before connecting; never invent one.
 
 ## Step 2: Check country support
 
@@ -60,7 +67,11 @@ If the account is already connected, the API returns `HTTP 500` with a body like
 }
 ```
 
-Match on the `message` text, not on the `code` alone — `INTERNAL_ERROR` is a generic code reused for unrelated failures too. On this match, skip reconnect and continue with onboarding checks.
+Match on the `message` text, not on the `code` alone — `INTERNAL_ERROR` is a generic code reused for unrelated failures too. This message means the site already has a payment account; it doesn't say which one, and no public Wix API this recipe can use lists a site's connected payment providers. The endpoint also returns it when that account is manual (offline) payments or another provider, so it doesn't prove Wix Payments is connected. On this match:
+
+- Don't say Wix Payments is connected, or already connected.
+- Tell the user the site already has a payment account, so Wix Payments couldn't be connected from here, and that they can check which providers are connected, and connect Wix Payments, in the dashboard under **Settings → Accept Payments**.
+- Don't retry the call.
 
 ### Unsupported country
 
@@ -74,7 +85,7 @@ Connecting Wix Payments and being able to accept real checkout payments are two 
 
 ## Important Notes
 
-1. Never invent or assume user identity/business details.
-2. Always obtain explicit user consent before calling connect — this creates a real Wix Payments account and records a legally-binding Terms of Service acceptance under the name provided.
-3. Use the exact accepted values provided by the user.
+1. Never invent identity or business details: each value either comes from a source named in Step 1 or from the user. The user confirms every value before connect, except in Step 1's exception, where their own message gives the name, the terms acceptance and the go-ahead.
+2. Always obtain explicit user consent before calling connect (in Step 1's exception, the user's message is that consent) — this creates a real Wix Payments account and records a legally-binding Terms of Service acceptance under the name provided.
+3. Use the exact values the user confirmed, with any corrections they made.
 4. Verify readiness by testing a real payment flow (for example, create payment link) after setup.
