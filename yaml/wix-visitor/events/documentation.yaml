@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Events Visitor Recipes
+
+  docs:
+    - file: ../../../skills/wix-visitor/references/events/Events.md
+      title: Attend an Event
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/events
+      tags: [visitors]
