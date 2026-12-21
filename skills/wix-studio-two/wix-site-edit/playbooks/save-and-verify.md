@@ -28,7 +28,7 @@ Run `yarn lint` and `yarn tsc` (typecheck) from the workspace root after each ch
 ## Import behavior
 
 `wix origami import-site --site <msid> -d <site>` saves the bundle without publishing. It writes only the pages, popups and globals changed since the last export or import, keeps the ids of the site's pages, and prints its plan (`Add`, `Update`, `Delete`) as it applies it.
-The import compares the site folder with its sync point, which each export and import records: `git rev-parse --verify refs/origami/synced/<msid>` succeeds. Without it, the import writes every page, deletes the site's other pages and gives non-Home pages new ids; export the site again first.
+The import compares the site folder with its sync point, which each export and import records: `git rev-parse --verify refs/origami/synced/<msid>` succeeds. Without it, the import writes every page, deletes the site's other pages and gives non-Home pages new ids; check it before every import and export the site again when it fails.
 A page or popup folder deleted locally deletes it on the site; a deleted global stays. Deleting an exported `src/global/pagesContext/index.ts` stops the import with `pages_context_deleted` before anything is written; to clear the popup on every page, keep it as `export default {} satisfies Pick<PageProps, 'autoOpenPopup'>` ([Popups](../references/popups.md#open-a-popup)). Before importing, run `git status` and restore any deleted page or popup folder the user did not ask to remove.
 A page the import adds gets a new id and may get new anchor ids: link to it by route ([links](../references/links-and-menu.md#links)), and to its Sections after the next export.
 When the import stops with `max is 10`, hold some changed or added page folders back with `git stash push -u -- <page folders>`, import, run `git stash pop`, and import again.
@@ -46,7 +46,7 @@ Apps, CMS and other site data are outside the verified replacement scope.
 
 Export the site again before you edit a page the import wrote: the import can give its components new ids, and the local folder keeps the ids you wrote.
 
-Export again into the same site folder with `-d <site> --yes`, not a new one: without `--yes` the CLI refuses a folder that isn't empty when it runs with `--json` or without a terminal. The export commits local changes first and keeps the git history and `node_modules`; run `yarn install` after it, since the export can change `package.json`. Each extra folder with installed packages takes about 1.5 GB, and a sandbox stops when its disk is full; delete a folder you exported only to inspect once you have read it.
+Export again in place: from `<site>`, run `wix origami export-site --yes` with neither `--site` nor `-d`. Without `--yes` the CLI refuses a folder that isn't empty when it runs with `--json` or without a terminal. The export commits local changes first and keeps the git history and `node_modules`; run `yarn install` after it, since the export can change `package.json`. Each extra folder with installed packages takes about 1.5 GB, and a sandbox stops when its disk is full; delete a folder you exported only to inspect once you have read it.
 
 Report what was imported and the destination page set.
 A successful import with an unavailable local render is saved but not visually verified.

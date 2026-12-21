@@ -31,7 +31,6 @@ its author added some. Leave the header, footer and Menu still.
 import type {IInteractionsServiceConfig} from '@wix/site-service-interactions'
 
 export const interactions: IInteractionsServiceConfig = {
-    version: 'v2',
     effects: {},
     interactions: [
         {
@@ -79,6 +78,7 @@ then one `export const interactions` whose value is a literal of objects, arrays
   `effects-<component>-<what>`. The import keeps it; the save can still rename it with a new component's id, so
   export again before the next edit.
 - Times are milliseconds. `fill: 'backwards'` keeps an entrance hidden until it plays.
+- The config has no `version`.
 
 ## Vocabulary
 

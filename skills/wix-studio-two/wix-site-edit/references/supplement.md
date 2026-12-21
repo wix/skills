@@ -43,7 +43,7 @@ The converter accepts each of these and the save rejects it.
 
 - Pass the bare attributes the component’s contract lists. Do not also put a key inside a `data` carrier (`jsxReservedKeyOverride`: “appears both as a direct attr and inside the data carrier”), and do not mix a `{ type: '<Type>.Data', id, data }` wrapper with bare attributes.
 - Keep a `data` prop the export wrote (for example the `Page` tag’s `data`) as it is; do not split it into bare attributes.
-- Do not pass `data-*` or `aria-*` attributes, or HTML attributes such as `title`, `hidden` or `tabindex`; an `on*` prop takes only a [`callback`](bindings.md) binding. The converter rejects them (`jsxUnknownAttribute`).
+- Do not pass `data-*` or `aria-*` attributes; an `on*` prop takes only a [`callback`](bindings.md) binding. The converter rejects them (`jsxUnknownAttribute`).
 - Put accessibility in the component’s `a11y` prop when its contract lists one (Button does).
 
 ## CSS files

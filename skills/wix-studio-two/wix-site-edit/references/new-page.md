@@ -13,7 +13,7 @@ A router page, `pages/<prefix>/[<slug>]/`, also holds `route.json`. Copy it from
    ```
 
    - `<slug>` is a lowercase URL segment. Only the home page uses a folder in parentheses, such as `(home)`.
-   - Make `pages/<parent>` a page, with its own `version` and files, before you add a sub-page `pages/<parent>/<slug>`: the import refuses pages in a folder that only groups them. A router page's prefix folder, `pages/<prefix>` above `pages/<prefix>/[<slug>]`, stays a plain folder. Avoid sub-pages of the home page: if you add one, `pages/(home)` needs its own `version` and files like any parent.
+   - Make `pages/<parent>` a page, with its own `version` and files, before you add a sub-page `pages/<parent>/<slug>`: the import refuses pages in a folder that only groups them. A router page's prefix folder, `pages/<prefix>` above `pages/<prefix>/[<slug>]`, stays a plain folder. An exported router page stays under its prefix: never rename or move its prefix folder (`blog-1` in `pages/blog-1/[builder-blog]`), since the site's router serves that prefix and the import refuses the page under another one. Its `[<slug>]` folder can be renamed. A new router page, copied with its `route.json`, may use a new prefix: the import adds a router there, unless a page already uses that prefix as its URL. Avoid sub-pages of the home page: if you add one, `pages/(home)` needs its own `version` and files like any parent.
    - Keep `version` as it is: it must match the source page's.
 
 2. Rename the generated files for the new page. `<Name>` is the slug with each run of non-alphanumeric characters removed and the next letter capitalized (`about-us` becomes `AboutUs`, `[slug]` becomes `Slug`). If the result is empty or starts with a digit, prefix it with `Page`; `index` becomes `PageIndex`.
@@ -32,4 +32,4 @@ A router page, `pages/<prefix>/[<slug>]/`, also holds `route.json`. Copy it from
 
 4. `style.css` does not import `theme.css`; the page's `_generated/` file already loads it.
 
-5. The dev server reads routes at startup, so restart it. Then finish the page with [components](components.md), [layout](layout.md), [style](style.md), and [theme](theme.md). `wix origami import-site` sends every page folder, including the new one.
+5. The dev server picks up the new page automatically. Wait for the preview to update. Then finish the page with [components](components.md), [layout](layout.md), [style](style.md), and [theme](theme.md). `wix origami import-site` sends every page folder, including the new one.

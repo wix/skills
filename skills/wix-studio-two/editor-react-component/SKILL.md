@@ -25,7 +25,7 @@ In those files, `<SKILL_ROOT>` is that `wix-app` directory (it contains `scripts
    yarn wix generate --params '{"extensionType":"EDITOR_REACT_COMPONENT","name":"my-component","description":"What it shows."}'
    ```
 
-   It writes `src/extensions/site/components/my-component/` (the component, its props, styles, preview, `my-component.extension.ts` with type `companionApp.MyComponent`, and `my-component.generated.ts`, which you do not edit) and registers it in `src/extensions.ts`. Replace the sample's props and markup with the component's own, and rename the sample's `title` prop, an HTML attribute name the import refuses ([component attributes](../wix-site-edit/references/supplement.md#component-attributes)).
+   It writes `src/extensions/site/components/my-component/` (the component, its props, styles, preview, `my-component.extension.ts` with type `companionApp.MyComponent`, and `my-component.generated.ts`, which you do not edit) and registers it in `src/extensions.ts`. Replace the sample's props and markup with the component's own.
 3. Declare every package it imports in the `dependencies` of `packages/site-code/package.json` and run `yarn install` from the workspace root.
 4. Import it from `@site/site-code/<Name>` in `packages/site-app/src/pages/<page>/structure.jsx`, the way the page imports existing site-code components, and place it inside a Section ([pinned elements](../wix-site-edit/references/layout.md#pinned) aside), with a `className` and only the props that differ from its defaults. Style its parts in `style.css` with [inner-part selectors](../wix-site-edit/references/style.md#selectors).
 
