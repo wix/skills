@@ -345,6 +345,7 @@ Create, inspect, update and archive Wix Donations campaigns, including suggested
 
 ## Get Paid
 
+
 ### [Create Payment Links](references/get-paid/create-payment-links.md)
 Creates payment links for collecting payments without a checkout flow. Covers store products (catalog items), custom line items, variants, due dates, and sending links via email.
 
