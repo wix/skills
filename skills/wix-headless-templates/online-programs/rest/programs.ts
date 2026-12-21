@@ -3,10 +3,10 @@
 // next to this one by deploy.mjs --stack static), so this file is only the transport. Every call here
 // is safe from a browser with a visitor token: a visitor reads programs, sections and step TITLES.
 // Porting: keep the paths, keep the bodies, port the core once.
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/query-programs.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/resolve-program-slug.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/sections/list-sections.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/steps/query-steps.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/query-programs.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/resolve-program-slug.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/sections/list-sections.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/query-steps.md
 import { wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
 import {

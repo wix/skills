@@ -46,7 +46,7 @@ missing.
 | Notifications | `business-management/notifications` | Notifications · Notification templates · Dashboard site feed · Owner app notification center · Mobile push |
 | Locations | `business-management/locations` | Locations · Default location · Business schedule · Special hours · Location types · Location archiving |
 | Branches | `business-management/branches` | Branches · Default branch · Branch tags · Branch types |
-| Online Programs | `business-management/online-programs` | Programs · Sections · Steps · Join applications · Instructors · Enrollment · Payment flows |
+| Online Programs | `business-solutions/online-programs` | Programs · Sections · Steps · Join applications · Instructors · Enrollment · Payment flows |
 | Calendar | `business-management/calendar` | Schedules · Events · Recurring events · Schedule time frames · Event views · Participation — **infrastructure** under Bookings, not a product a site owner picks |
 | Analytics | `business-management/analytics` | Analytics data · Semantic models · Sessions |
 | Site Search | `business-management/site-search` | Search · Search schemas |

@@ -3,7 +3,7 @@
 import { runReader } from "../../shared/seed/read-site.mjs";
 
 const ONLINE_PROGRAMS_APP_ID = "2936472a-a1ed-4ae5-9f71-614313a9f4e7";
-const D = "https://dev.wix.com/docs/api-reference/business-management/online-programs";
+const D = "https://dev.wix.com/docs/api-reference/business-solutions/online-programs";
 
 await runReader({
   vertical: "online-programs",

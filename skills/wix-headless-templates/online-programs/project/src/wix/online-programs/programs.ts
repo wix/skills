@@ -4,10 +4,10 @@
 // this file is the transport only. Copy as-is; extend by adding functions, not by editing these.
 // Every call here is safe for a visitor: programs, sections and step TITLES (a step body is a
 // participant read, see ./participation).
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/query-programs.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/resolve-program-slug.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/sections/list-sections.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/steps/query-steps.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/query-programs.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/resolve-program-slug.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/sections/list-sections.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/query-steps.md
 import { programs as programsModule, sections as sectionsModule, steps as stepsModule } from "@wix/online-programs";
 import { wixModule } from "../sdk";
 import { imgSrc } from "../media";
