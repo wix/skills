@@ -1,7 +1,7 @@
 # Function library
 
 A function library is a set of plain functions in the site's companion app. A prop calls one with `fn()` to turn a value, such as a context value or a Repeater entry's field, into the value the prop needs.
-Use one when a prop needs a value formatted, combined or converted, and no installed library does it: `site-component-catalog.json` lists the installed ones under `entries.functionLibraries` (for example `viewer_core_services.dataTypeConversions`, with `textToRichText` and `numberToText`), and their names and signatures are in `node_modules/@origami-wrappers/<module>/<library>/definition.ts` (`<library>` lowercased).
+Use one when a prop needs a value computed, formatted or converted, and no installed library does it: `site-component-catalog.json` lists the installed ones under `entries.functionLibraries` (for example `viewer_core_services.dataTypeConversions`, with `textToRichText` and `numberToText`), and their names and signatures are in `node_modules/@origami-wrappers/<module>/<library>/definition.ts` (`<library>` lowercased).
 
 ## Generate it
 

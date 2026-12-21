@@ -13,7 +13,7 @@ Grep `theme.css` for the tokens you need before choosing colors, type, radii, or
 
 ## Theme file contract
 
-`theme.css` holds only `:root` custom properties other than `--preset…`, such as the `--wst-*` palette, type, button, box and line tokens, and the Theme globals already in the export: `@custom-media`, `@mixin --{name}`, the `--spx()` preamble (`@layer spx-preamble`), and the SPX contexts: desktop's in the top-level `:root`, each other breakpoint's in its own `@media (--name)`.
+`theme.css` holds only `:root` custom properties other than `--preset…`, such as the `--wst-*` palette, type, button, box and line tokens, and the Theme globals already in the export: `@custom-media`, `@mixin --{name}`, the `--spx()` preamble (`@layer spx-preamble`), the layout preamble (`@layer layout-preamble`, which sets `--in-front-z-index`), and the SPX contexts: desktop's in the top-level `:root`, each other breakpoint's in its own `@media (--name)`.
 
 - Do not put component rules (`.class`) or layout properties (`grid-*`, `display`, padding, margin) in `theme.css`.
 - The save rejects either of those as masterPage style: `jsxOrphanedCssComponent` — *theme carries masterPage style: a theme carries only :root tokens and global styles.* (themeContract)

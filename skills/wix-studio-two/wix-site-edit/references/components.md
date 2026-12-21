@@ -37,7 +37,7 @@ When the export's files differ from this guide, follow the files.
 - Give every element, InternalContainer and Background included, a unique `className` of letters, digits, `_` and `-` that starts with a letter; CSS selects it as `.<className>` ([selectors](style.md#selectors)).
 - An element you add needs no `id`, except a new page's `Page` ([new page](new-page.md)), a Section with an anchor ([links](links-and-menu.md)) and an element `servicesConfigs/interactions.ts` names, whose `id` equals its `className` ([animations](animations.md)).
 - Keep every `id` the export wrote; when you rename a `className` or `id`, update the CSS rules and that file's `key` and `selector`.
-- Pass only the props `<Name>Props` lists, as literal values on the tag or as a [binding](bindings.md), and never pass `compId` or `role`; `className` is the element's own class, or an array that starts with it ([States](style.md#states)).
+- Pass only the props `<Name>Props` lists, as literal values on the tag or as a [binding](bindings.md), and never pass `compId`; `className` is the element's own class, or an array that starts with it ([States](style.md#states)).
 - Write no `type` attribute on any element; the import reads it as data and refuses the page ("`<app>.<Name>` data, should be one of […`.Data`], but got: Component").
 - Do not wrap instances in a local component.
 - Do not build ids or data with a function call, a template string or `.map()`.

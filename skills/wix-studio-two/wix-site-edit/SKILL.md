@@ -17,14 +17,14 @@ Choose the operation the user needs; the playbooks are optional sequences.
 | Need | Operation or reference |
 | --- | --- |
 | Choose or create a site and prepare its Dev Machine | Follow [Studio Two setup](../SKILL.md#1-choose-the-site) |
-| Export a site | `wix origami export-site --site <msid> -d <site>` into an empty folder the first time, then into the same folder with `--yes` ([Check the result](playbooks/save-and-verify.md#check-the-result)) |
+| Export a site | `wix origami export-site --site <msid> -d <site>` into an empty folder the first time, then again in place with `wix origami export-site --yes` from `<site>` ([Check the result](playbooks/save-and-verify.md#check-the-result)) |
 | See what the site can render | `component-catalog.md`: every component by kind, with its name and purpose ([Browse the catalog](references/components.md#browse-the-catalog)) |
 | Look up a component | its `<app>.<Name>` line in `component-catalog.md`, then `llm-context/<app>/<Name>.md` (props, CSS allowlist, presets, inner parts) ([Find the component](references/components.md#find-the-component)) |
 | Find font IDs | `wix origami search-font -f <words>` prints Wix font ids and their weights |
 | Validate local files | `yarn lint` and `yarn tsc` (typecheck) from the workspace root after each change; `import-site` stops if either fails; correct reported errors ([Validate local files](playbooks/save-and-verify.md#validate-local-files)) |
 | Render and inspect locally, optionally | [Local render](playbooks/save-and-verify.md#local-render) |
 | Generate images with AI (spends AI credits) | [Generated images](#generated-images) |
-| Upload images named by URL or local file | `wix origami upload-media --site <msid> -d <site>`; it rewrites each `uri` to a Wix media id in place, so run it before `yarn build` and import |
+| Upload images and videos named by URL or local file | `wix origami upload-media --site <msid> -d <site>`; it rewrites each image `uri` to a Wix media id in place and writes each video whole, so run it before `yarn build` and import. Write a new video as `{ uri: '<https url or /videos/a.mp4>', hasAudio: false, sources: [], adaptiveSources: [] }`. A `wix:video://v1/<id>` uri is still processing: run it again |
 | Import the full bundle | `wix origami import-site --site <msid> -d <site>`; read [import behavior and verification](playbooks/save-and-verify.md) first |
 
 Follow an export's CLI update diagnostic before retrying.
@@ -78,17 +78,17 @@ Read these files locally from the directory containing this guide.
 
 ## Site code
 
-When native components and their props can't do what the page needs, add code to the site's companion app, `packages/site-code/src/extensions/site/`; `wix origami import-site` uploads it with the pages. Check for `packages/site-code/package.json` before you edit anything. `wix origami create-site` can export before it is ready ("No companion app found; skipping site code"): wait a minute, export again into an empty folder, and copy as below. When an export still lacks it, ask the user to open the site once in the Wix Studio editor (Edit Site, from `https://manage.wix.com/dashboard/<msid>`), which creates the companion app. Wait for the user to say the editor has finished loading; do not open it yourself or poll with repeated exports. Then export the site into an empty folder with `wix origami export-site`, copy that export's `packages/site-code` and the `@site/site-code` dependency of its `packages/site-app/package.json` into this workspace, run `yarn install`, and continue here.
+When native components and their props can't do what the page needs, add code to the site's companion app, `packages/site-code/src/extensions/site/`, not an HTML embed; `wix origami import-site` uploads it with the pages. Check for `packages/site-code/package.json` before you edit anything. `wix origami create-site` can export before it is ready ("No companion app found; skipping site code"): wait a minute, export again into an empty folder, and copy as below. When an export still lacks it, ask the user to open the site once in the Wix Studio editor (Edit Site, from `https://manage.wix.com/dashboard/<msid>`), which creates the companion app. Wait for the user to say the editor has finished loading; do not open it yourself or poll with repeated exports. Then export the site into an empty folder with `wix origami export-site`, copy that export's `packages/site-code` and the `@site/site-code` dependency of its `packages/site-app/package.json` into this workspace, run `yarn install`, and continue here.
 
-- [Context provider](../editor-react-component/references/context-provider.md) (`contexts/`): data or state for the components inside its tag, including a value the browser computes, such as a live countdown or the current year; do not put one in an HTML embed.
-- [Function library](../editor-react-component/references/function-library.md) (`function-libraries/`): functions that turn a value into the one a prop needs.
+- [Context provider](../editor-react-component/references/context-provider.md) (`contexts/`): data or state for the components inside its tag, including a value the browser keeps changing, such as a live countdown.
+- [Function library](../editor-react-component/references/function-library.md) (`function-libraries/`): functions that compute a value, such as the current year, or turn a value into the one a prop needs.
 - [Custom component](../editor-react-component/SKILL.md) (`components/`): a component the catalog lacks.
 - [All of them together](references/site-code-example.md): one section that uses each, with a [Repeater](references/repeater.md).
 
 ## Decision order
 
-1. Wix apps: before planning or building, check whether the request needs visitors to buy, book, register, subscribe or submit something the owner manages in Wix, or a blog. When the catalog has no app for it, ask the user and wait for their yes, then run `wix origami install-app <app>` in the site root and build its pages only after it finishes. Never stand in for the app with buttons, links, forms or a different app; if `install-app` doesn't list it or the install fails, tell the user what the command printed.
-   For an app's data (products, services, events, posts), follow the [wix-manage](https://github.com/wix/skills/tree/main/skills/wix-manage) skill of wix/skills: read it locally if installed, otherwise from `https://raw.githubusercontent.com/wix/skills/main/skills/wix-manage/<path>`.
+1. Wix apps: before planning or building, check whether the request needs visitors to buy, book, register, subscribe or submit something the owner manages in Wix, or a blog. When the catalog has no app for it, ask the user and wait for their yes, then run `wix origami install-app <app>` in the site root and build its pages only after it finishes. Never stand in for the app with buttons, links, forms or a different app; if `install-app` doesn't list the app, tell the user it isn't on the list, and run `install-app <app ID>` only with an app ID the user gave; if the install fails, tell the user what the command printed.
+   For an app's data (products, services, events, posts), follow the [wix-manage](https://github.com/wix/skills/tree/main/skills/wix-manage) skill of wix/skills: read it locally if installed, otherwise from `https://raw.githubusercontent.com/wix/skills/main/skills/wix-manage/<path>`. Authorize those calls with the token that `wix token --site <site ID>` prints, taking the site ID from `VITE_WIX_METASITE_ID` in `packages/site-app/.env`.
 2. Theme: set or follow the brand in `theme.css` as [Theme](references/theme.md) says.
 3. Component: before writing the tree, list each piece of content with the catalog component whose purpose fits it, as [Browse the catalog](references/components.md#browse-the-catalog) says; compose from boxes, text and images where none fits; write each new instance as [Write the instance](references/components.md#write-the-instance) says.
 4. Imagery: before writing the tree of a page or section you build or redesign, decide whether and where the design calls for images and place an `Image` or an image background there; when it needs an image and none fits, get one with [Generated images](#generated-images).
@@ -111,5 +111,5 @@ On a whole-site redesign, also brand the header and footer and replace their sta
 - Preserve unrelated authored content and identities during local edits.
 - Complete the requested operation; editing local files or exporting alone does not require an import.
 - Report validation, local visual inspection and import results separately, with any tool diagnostic and what remains unverified.
-- Before that report, when a `wix origami` command failed more than once, blocked you or needed a costly workaround, or a skill's guidance was wrong or missing, send a friction report for each such problem as the [origami-feedback](../origami-feedback/SKILL.md) skill says.
+- Before that report, send each friction report the [origami-feedback](../origami-feedback/SKILL.md) skill calls for that you haven't sent yet: when a `wix origami` command failed more than once, blocked you or needed a costly workaround, a skill's guidance was wrong or missing, or Origami had no way to do something the task needed.
 - Stop once the requested operation and its report are done.

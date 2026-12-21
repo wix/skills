@@ -4,7 +4,7 @@ A popup is an item folder, `packages/site-app/src/popups/<name>/`, with the file
 
 ## Structure
 
-- A popup's root is `<PopupRoot>` from `@wix/origami-system-components/PopupRoot`, never `<Page>`. Context providers such as `<CmsProvider_…>` can wrap it: keep them above `<PopupRoot>`. When a popup's `structure.jsx` has `<Page>` where `<PopupRoot>` should be, or `yarn dev` reports `POPUP_NOT_GENERATED` or `yarn build` stops with it, export the site again into the same folder with `-d <site> --yes` before you edit it.
+- A popup's root is `<PopupRoot>` from `@wix/origami-system-components/PopupRoot`, never `<Page>`. Context providers such as `<CmsProvider_…>` can wrap it: keep them above `<PopupRoot>`. When a popup's `structure.jsx` has `<Page>` where `<PopupRoot>` should be, or an exported popup has no `_generated/index.jsx` (`yarn dev` warns that it left the popup out, `yarn build` stops with `POPUP_NOT_GENERATED`), export the site again in place (`wix origami export-site --yes` from `<site>`) before you edit it.
 - The `PopupContainer` (`wixSystemElements.PopupContainer`) inside it draws the overlay and the popup box, and closes the popup on its ✕ button and on an overlay click. Keep it, and put the popup's content in the container of its `children`. Do not add a `<dialog>`, a close handler or a scroll lock.
 - `data.title` of the `PopupRoot` is the popup's name for screen readers.
 - Never put `autoOpenPopup` on `<PopupRoot>`, or as a key inside the `data={…}` of `<PopupRoot>` or `<Page>`: the import refuses both.
@@ -29,7 +29,7 @@ A popup is an item folder, `packages/site-app/src/popups/<name>/`, with the file
   } satisfies Pick<PageProps, 'autoOpenPopup'>
   ```
 
-  For no popup on every page, write `export default {} satisfies Pick<PageProps, 'autoOpenPopup'>`. Keep the file data only: one object literal of literals, with no variables, calls, spreads, conditions, `as const` or imported values, and `}` and `satisfies` on one line. Never delete `src/global/pagesContext/` ([Import behavior](../playbooks/save-and-verify.md#import-behavior) says what the import does with a deleted one). When the site has no `src/global/pagesContext/` folder, export the site again into the same folder with `-d <site> --yes` before you add a popup on every page.
+  For no popup on every page, write `export default {} satisfies Pick<PageProps, 'autoOpenPopup'>`. Keep the file data only: one object literal of literals, with no variables, calls, spreads, conditions, `as const` or imported values, and `}` and `satisfies` on one line. Never delete `src/global/pagesContext/` ([Import behavior](../playbooks/save-and-verify.md#import-behavior) says what the import does with a deleted one). When the site has no `src/global/pagesContext/` folder, export the site again in place (`wix origami export-site --yes` from `<site>`) before you add a popup on every page.
 - An auto-opened popup opens on every breakpoint, once per visit: a later page that would open it again doesn't, and a reload counts as a new visit. The visit is kept in the browser's session storage, so when the browser blocks session storage, every page that auto-opens the popup opens it again.
 
 ### Every page, all but some, or one
@@ -49,7 +49,7 @@ To go from per-page to every page, remove `autoOpenPopup` from every page and se
 Copy an existing popup folder, `_generated/` and `servicesConfigs/` included, to `src/popups/<name>/` and rename its generated files, as in steps 1 and 2 of [New page](new-page.md), with these differences. The dev server picks up the new popup by itself: do not restart it.
 
 - `<name>` is groups of lowercase letters and digits joined by single hyphens (`summer-sale-2026`, not `-sale` or `sale--2026`). The generated component name follows the same rule as for a page, with the prefix `Popup` instead of `Page` for a name that is empty or starts with a digit.
-- Start from an existing popup in `src/popups/`, not from a page. When the export has none, ask the user to add a popup in the Wix editor, then export the site again into the same folder with `-d <site> --yes`.
+- Start from an existing popup in `src/popups/`, not from a page. When the export has none, ask the user to add a popup in the Wix editor, then export the site again in place (`wix origami export-site --yes` from `<site>`).
 - In `structure.jsx`, give the `PopupRoot` a new `id`, with a `className` equal to it, and set `data.id` to it and `data.title`. In `layout.css`, keep the source popup's root rules and change only their selector to the new `.id`. Then replace the content of the `PopupContainer`.
 - In `unmapped.json`, empty the top-level `components` object (`"components": {}`) and keep `export`, as for a page: the source popup's ids are gone once you replace its content, and the import rejects entries with no matching element.
 
