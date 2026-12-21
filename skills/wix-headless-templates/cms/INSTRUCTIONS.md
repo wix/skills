@@ -38,7 +38,7 @@ Astro stack additionally gets:
 
 | file | what it is |
 |---|---|
-| `layouts/SiteLayout.astro` | site chrome — **yours to brand** (keep the `seo-tags` slot + global.css import). If another vertical is also deployed, its layout won — add your content nav links there |
+| `layouts/SiteLayout.astro` | site chrome — **yours to brand** (keep the `seo-tags` slot + global.css import). `title`/`description` are optional: an item page whose `<SEO.Tags>` resolved passes neither (one source of head tags). If another vertical is also deployed, its layout won — add your content nav links there |
 
 There are **no shipped pages** — you author them (below).
 
@@ -51,8 +51,9 @@ pages bind to (collection ids and field keys verbatim).
    and rhythm, with skeletons while loading and an honest empty state — on `useCollection`
    (or SSR via `queryItems` alone when the page needs no interactivity).
 2. **An item page per collection with a `slug` field** — your detail layout on the DTO
-   (SSR fetch via `getItemBy`), with a real 404 on miss, and the `wixMetadata` export
-   that names its collection (skeleton below).
+   (SSR fetch via `getItemBy`), with a real 404 on miss and owner-editable SEO: the
+   `wixMetadata` export that names its collection, `loadSEOTagsServiceConfig` and `<SEO.Tags>`
+   (skeleton below).
 3. **The home page** — hero, featured items (fetch in frontmatter → your components), brand
    story.
 
@@ -166,17 +167,22 @@ try {
 
 ```astro
 ---
-// src/pages/recipes/[slug].astro — YOU create it. Keep the wixMetadata export on EVERY item
-// route: it tells Wix which collection the route serves, which is what Wix's sitemap and the
-// owner's SEO settings for that collection key on. `collectionId` is the plan's collection id
-// verbatim; `identifiers` maps the route param to the field key that holds the slug (the same
-// field you pass to getItemBy). Only for a collection visitors can read. The <title> and
-// description still come from the DTO via the layout props — don't copy another vertical's
-// <SEO.Tags> wiring, it does not resolve a CMS item yet.
+// src/pages/recipes/[slug].astro — YOU create it. This is a Wix ITEM PAGE: keep the three SEO
+// pieces on EVERY item route. The wixMetadata export tells Wix which collection the route
+// serves, which is what Wix's sitemap and the owner's SEO settings for that collection key on;
+// loadSEOTagsServiceConfig + <SEO.Tags> render the tags Wix resolves for the item (the owner's
+// SEO settings for the collection, the title, description and social tags). `collectionId` is
+// the plan's collection id verbatim, the same in wixMetadata and in itemData; `identifiers`
+// maps the route param to the field key that holds the slug, and `slugFieldKey` is that same
+// field key (the one you pass to getItemBy). Only for a collection visitors can read.
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import { getItemBy } from "../../wix/cms/items";
 import { formatDate } from "../../wix/cms/items-core";
 import { imgAttrs, imgRatio } from "../../wix/media";
+import { SEO } from "@wix/seo/components";
+import { loadSEOTagsServiceConfig } from "@wix/seo/services";
+import { seoTags } from "@wix/seo";
+
 export const wixMetadata = {
   appDefId: "e593b0bd-b783-45b8-97c2-873d42aacaf4", // Wix Data (CMS) — the same on every CMS item route
   pageIdentifier: "wix.data.sub_pages.item",
@@ -184,16 +190,45 @@ export const wixMetadata = {
   identifiers: { slug: "slug" }, // [slug] route param → the collection's slug field key
 };
 
+const slug = Astro.params.slug;
+if (!slug) {
+  return new Response(null, { status: 400 });
+}
+
+// Behind Wix's proxy the request URL is internal — the real public page URL arrives on
+// x-wix-forwarded-url; the SEO service needs the public one.
+const forwardedUrl = Astro.request.headers.get("x-wix-forwarded-url");
+const pageUrl =
+  forwardedUrl && URL.canParse(forwardedUrl) && /^https?:$/.test(new URL(forwardedUrl).protocol)
+    ? forwardedUrl
+    : Astro.url.href;
+
 let item = null;
+let seoTagsServiceConfig = null;
 try {
-  item = await getItemBy("recipes", "slug", Astro.params.slug!, { include: ["categories"] });
+  [item, seoTagsServiceConfig] = await Promise.all([
+    getItemBy("recipes", "slug", slug, { include: ["categories"] }),
+    loadSEOTagsServiceConfig({
+      pageUrl,
+      itemType: seoTags.ItemType.WIX_DATA_PAGE_ITEM,
+      itemData: { slug, collectionId: "recipes", slugFieldKey: "slug" },
+    }).catch(() => null),
+  ]);
 } catch {
   // Guarded: an unhandled SSR throw truncates the response mid-stream.
 }
 // A missing slug is a real 404 — never a fallback to another item.
 if (!item) return new Response(null, { status: 404 });
+
+// One source of head tags: the SEO service when it returned tags; otherwise the item's own
+// fields. Check the tags, not the config: a config with an empty `tags` list renders nothing,
+// and the page would have no <title>.
+const hasSeoTags = (seoTagsServiceConfig?.tags?.length ?? 0) > 0;
+const head = hasSeoTags ? {} : { title: String(item.title), description: String(item.summary ?? "") };
 ---
-<SiteLayout title={String(item.title)} description={String(item.summary ?? "")}>
+<SiteLayout {...head}>
+  {hasSeoTags && <SEO.Tags seoTagsServiceConfig={seoTagsServiceConfig} slot="seo-tags" />}
+
   <!-- your detail layout: title; the image at its own aspect —
        <img {...imgAttrs(item.photo, "(min-width: 1024px) 60vw, 100vw", imgRatio(item.photo) ?? 1)} alt={String(item.title)} />
        (a placeholder when imgAttrs returns {}); formatDate(item.publishDate); the RICH_TEXT body
@@ -377,6 +412,11 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   (`lib`, `static`, a port): style with whatever your stack does well, on one token set of your
   own; the rule that survives is the token set, not Tailwind.
 - Live data or an honest empty state — never mock items or invent fields not in the plan.
+- Keep an item page's SEO pieces (`wixMetadata`, `loadSEOTagsServiceConfig`, `<SEO.Tags>`) as the
+  skeleton has them, with the route's own collection id and slug field key in all three; an item
+  page whose `<SEO.Tags>` resolved passes no title/description to the layout. The item type
+  needs `@wix/seo` at `^1.0.137` or later: deploy adds it, and never raises a range that is
+  already in `package.json` (another solution deployed first), so raise it there and install.
 
 ## Point the user to their dashboard
 

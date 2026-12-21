@@ -69,7 +69,7 @@ if (!program || program.access === "SECRET") {
 }
 ---
 
-<SiteLayout {...(seoTagsServiceConfig ? {} : { title: program.title, description: program.description || undefined })}>
+<SiteLayout {...(seoTagsServiceConfig?.tags?.length ? {} : { title: program.title, description: program.description || undefined })}>
   <SEO.Tags seoTagsServiceConfig={seoTagsServiceConfig} slot="seo-tags" />
 
   <div class="mx-auto max-w-3xl">

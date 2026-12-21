@@ -63,7 +63,7 @@ if (event.recurringCategoryId) {
 }
 ---
 
-<SiteLayout {...(seoTagsServiceConfig ? {} : { title: event.title })}>
+<SiteLayout {...(seoTagsServiceConfig?.tags?.length ? {} : { title: event.title })}>
   <SEO.Tags seoTagsServiceConfig={seoTagsServiceConfig} slot="seo-tags" />
 
   <div class="grid gap-10 md:grid-cols-2">

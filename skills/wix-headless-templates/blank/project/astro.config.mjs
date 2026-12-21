@@ -8,7 +8,9 @@ import wixHostingAdapter from "@wix/astro-wix-hosting-adapter";
 
 // https://astro.build/config
 export default defineConfig({
-  integrations: [wix(), wixPages(), react()],
+  // Item pages (dynamic routes that export `wixMetadata` with an `appDefId`) render their own
+  // <SEO.Tags>, so Wix does not inject the static-page SEO tags on them a second time.
+  integrations: [wix({ htmlEmbeds: { skipStaticSeoTagsOnItemPages: true } }), wixPages(), react()],
   security: { checkOrigin: false },
   adapter: wixHostingAdapter(),
 
