@@ -241,6 +241,25 @@ and [Importing Files](https://dev.wix.com/docs/api-reference/assets/media/media-
 }
 ```
 
+**Form submission collections** (verified live): a collection whose id starts with `WixForms/` holds one form's submissions, and the Wix Forms app serves its queries. Filter and sort it by `createdDate` and `updatedDate`, without the underscore. `_createdDate` and `_updatedDate` work on every other collection but fail here with `400 WDE0080`, in a filter and in a sort alike. The items still carry `_id`. When you query several collections with one sort, give the `WixForms/` ones `createdDate`:
+
+```json
+{
+  "dataCollectionId": "WixForms/<formId>",
+  "query": {
+    "filter": {
+      "createdDate": { "$gt": { "$date": "2024-01-15T00:00:00.000Z" } }
+    },
+    "sort": [
+      { "fieldName": "createdDate", "order": "DESC" }
+    ],
+    "paging": { "limit": 50 }
+  }
+}
+```
+
+To read a form's submissions with their form and status, [Read Forms and Submissions](../forms/read-forms-and-submissions.md) has the direct call.
+
 ## Get Single Item
 
 **Endpoint**: `GET https://www.wixapis.com/wix-data/v2/items/{itemId}?dataCollectionId={collectionId}`
@@ -784,7 +803,7 @@ confirmation before performing the install.
 | `DUPLICATE_KEY` | Duplicate unique field | Use unique values |
 | `PERMISSION_DENIED` | Insufficient access | Check API permissions |
 | `WDE0007` | Bulk update: wrong ID field name | Use `id` not `_id` at element level |
-| `WDE0080` | Validation failed (multiple causes) | Bulk update: don't include `_id` in `data`; Bulk patch: use `patches` array not `dataItems` |
+| `WDE0080` | Validation failed (multiple causes) | Bulk update: don't include `_id` in `data`; Bulk patch: use `patches` array not `dataItems`; a `WixForms/` collection: filter and sort by `createdDate` / `updatedDate`, not `_createdDate` / `_updatedDate` |
 | `WDE0303` | Multi-reference field value is not an array of item IDs (a single ID string, or `APPEND_TO_ARRAY`); reported per item inside a 200 bulk response | Send `"value": ["id1", "id2"]` with `SET_FIELD`, or use the reference endpoints |
 | `WDE0110` | Wix CMS (Wix Data) application is not installed | Install application with appDefId: `e593b0bd-b783-45b8-97c2-873d42aacaf4` |
 
