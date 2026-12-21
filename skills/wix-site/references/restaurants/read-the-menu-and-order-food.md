@@ -18,7 +18,7 @@ Table reservations and experiences are a different app — see the "Reserve a Ta
 | Input | How to get it |
 |---|---|
 | Visitor token | STEP 1 |
-| Menu `id`, its ordered `sectionIds`; section `id`s with ordered `itemIds`; item `id`, `name`, `description`, `priceInfo.price` | STEP 2 (three list calls, assembled client-side) |
+| Menu `id`, its ordered `sectionIds`; section `id`s with ordered `itemIds`; item `id`, `name`, `description`, `priceInfo.price`; for a sized dish the `variantId` of the size the visitor chose | STEP 2 (three list calls, assembled client-side) |
 | `operationId` of the ENABLED ordering operation | STEP 3 |
 | Fulfillment methods (name, type, `fee`, `minOrderPrice`) | STEP 3 |
 | Cart line `id`s (quantity changes) | STEP 4 response |
@@ -31,7 +31,7 @@ Table reservations and experiences are a different app — see the "Reserve a Ta
 - **"Add X to my order"** → STEP 2 (ids) + STEP 3 (`operationId`) → STEP 4 → STEP 5 (totals).
 - **"Can I get it delivered for N?"** → compare N with the DELIVERY method's `minOrderPrice` from STEP 3.
 - **"For pickup at 12:30" / "deliver to …"** → STEP 6.
-- **"Check out"** → STEP 6 (if not done yet), then STEP 7. The hosted checkout has no pickup/delivery or time picker for restaurant orders: set them on the cart first.
+- **"Check out"** → STEP 6, then STEP 7. The hosted checkout has no pickup/delivery or time picker for restaurant orders: set them on the cart first. Never send a checkout link for a cart with no delivery method (STEP 7).
 
 ---
 
@@ -69,7 +69,7 @@ curl 'https://www.wixapis.com/restaurants/menus/v1/items?onlyVisible=true'    -H
 
 **Assemble bottom-up and keep the id order**: `menu.sectionIds → section`, `section.itemIds → item`. The flat `sections`/`items` arrays are in creation order, not display order. Skip ids that don't resolve (deleted). Quote `priceInfo.formattedPrice` (REST includes it). `labels` (vegan, spicy…) are usually empty — infer dietary answers from `description` and say so.
 
-**A dish has `priceInfo` or `priceVariants`, never both.** Sized or multi-option dishes carry their prices in `priceVariants.variants[].priceInfo.formattedPrice`; read both fields and never say "price not listed" for them. To name the options, `GET https://www.wixapis.com/restaurants/item-variants/v1/variants` (visitor-readable) and match `variants[].id` to `variantId` ("Chocolate mousse — Single serve €4.00 · Double serve €7.00"); without that call, quote the range ("€4.00–€7.00").
+**A dish has `priceInfo` or `priceVariants`, never both.** Sized or multi-option dishes carry their prices in `priceVariants.variants[].priceInfo.formattedPrice`; read both fields and never say "price not listed" for them. To name the options, `GET https://www.wixapis.com/restaurants/item-variants/v1/variants` (visitor-readable) and match `variants[].id` to `variantId` ("Chocolate mousse — Single serve €4.00 · Double serve €7.00"). Names repeat across dishes (several "Large"), so always take the `variantId` from the dish's own `priceVariants`; without that call, quote the range ("€4.00–€7.00"). To add a sized dish to the cart, the visitor picks the size and STEP 4 sends its `variantId`.
 
 **Answer with matching dishes only.** When the visitor asks for a category ("desserts", "drinks"), list the dishes in that section and any that clearly belong; leave out borderline matches instead of listing them with a caveat.
 
@@ -102,6 +102,8 @@ curl 'https://www.wixapis.com/fulfillment-methods/v1/fulfillment-methods' -H 'Au
 
 `POST https://www.wixapis.com/ecom/v2/carts/current/add-line-items` with the **Restaurants Orders app id** and `operationId`, `menuId` and `menuSectionId` in `options`. Send the section as `menuSectionId`: the checkout validates the dish against that key, and a cart whose lines carry only `sectionId` is refused at checkout with "<dish> is no longer available". `sectionId` may ride along.
 
+**A sized dish** (one with `priceVariants`, STEP 2) also needs the chosen size in `options.priceVariant`: `"priceVariant": { "id": "<variantId>" }`. Without it the cart answers 400 "The requested catalog items were not found in the Catalog". The line then carries the size's price, and its name in `attributes.descriptionLines[].plainText.original` ("Small"); the ids sent are under `source.catalogReference`. Ask which size when the visitor didn't say; never pick one for them.
+
 ```bash
 curl -X POST 'https://www.wixapis.com/ecom/v2/carts/current/add-line-items' \
 -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
@@ -109,7 +111,9 @@ curl -X POST 'https://www.wixapis.com/ecom/v2/carts/current/add-line-items' \
   { "quantity": 2, "catalogReference": { "catalogItemId": "<ITEM_ID>", "appId": "9a5d83fd-8570-482e-81ab-cfa88942ee60",
       "options": { "operationId": "<OPERATION_ID>", "menuId": "<MENU_ID>", "menuSectionId": "<SECTION_ID>", "sectionId": "<SECTION_ID>" } } },
   { "quantity": 1, "catalogReference": { "catalogItemId": "<ITEM_ID_2>", "appId": "9a5d83fd-8570-482e-81ab-cfa88942ee60",
-      "options": { "operationId": "<OPERATION_ID>", "menuId": "<MENU_ID>", "menuSectionId": "<SECTION_ID_2>", "sectionId": "<SECTION_ID_2>" } } }
+      "options": { "operationId": "<OPERATION_ID>", "menuId": "<MENU_ID>", "menuSectionId": "<SECTION_ID_2>", "sectionId": "<SECTION_ID_2>" } } },
+  { "quantity": 1, "catalogReference": { "catalogItemId": "<SIZED_ITEM_ID>", "appId": "9a5d83fd-8570-482e-81ab-cfa88942ee60",
+      "options": { "operationId": "<OPERATION_ID>", "menuId": "<MENU_ID>", "menuSectionId": "<SECTION_ID>", "priceVariant": { "id": "<VARIANT_ID>" } } } }
 ] }'
 ```
 
@@ -122,7 +126,7 @@ curl -X POST 'https://www.wixapis.com/ecom/v2/carts/current/add-line-items' \
 ```bash
 curl -X POST 'https://www.wixapis.com/ecom/v2/carts/current/estimate' -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' -d '{}'
 ```
-→ `summary.priceSummary.subtotal` / `total` (`amount` in the cart currency). Change a quantity with `POST /ecom/v2/carts/current/update-line-items` `{ "lineItems": [{ "lineItemId": "<LINE_ID>", "quantity": { "newQuantity": 3 } }] }`; remove with `POST /ecom/v2/carts/current/remove-line-items` `{ "lineItemIds": ["<LINE_ID>"] }`.
+→ `summary.priceSummary.subtotal` / `total` (`amount` in the cart currency). `summary.violations` lists `MISSING_DELIVERY_METHOD` until STEP 6 sets one. Once a pickup or delivery is set, the estimate can still list `DELIVERY_METHOD_NO_LONGER_AVAILABLE` and "There was an issue updating your fulfillment details…" (`CUSTOM_VALIDATION`): ignore those two on the estimate, and don't repeat that text to the visitor. The checkout created from that cart shows the chosen method and no violation (checked 2026-12-14); `cart.deliveryInfo.method.code` is what tells you the method is set. Change a quantity with `POST /ecom/v2/carts/current/update-line-items` `{ "lineItems": [{ "lineItemId": "<LINE_ID>", "quantity": { "newQuantity": 3 } }] }`; remove with `POST /ecom/v2/carts/current/remove-line-items` `{ "lineItemIds": ["<LINE_ID>"] }`.
 
 ---
 
@@ -143,9 +147,9 @@ curl 'https://www.wixapis.com/restaurants-operations/v1/operations/<OPERATION_ID
     "timeSlot": { "startTime": "<ISO_TIME>", "endTime": "<ISO_TIME>", "orderSchedulingType": "PREORDER" } }, … ] }
 ```
 
-Both calls return only slots that can be ordered (the type field is spelled `fulfilmentType`). A slot's code is `<TYPE>|<startTime ms>|<endTime ms>`, built from the slot the visitor picked; an `orderSchedulingType: "ASAP"` entry is `<TYPE>|ASAP`. A slot that has passed is no longer accepted.
+Slot times are UTC; turn the visitor's time into UTC with the site's `timeZone` from `GetBusinessDetails`. Both calls return only slots that can be ordered (the type field is spelled `fulfilmentType`). A slot's code is `<TYPE>|<startTime ms>|<endTime ms>`, built from the slot the visitor picked; an `orderSchedulingType: "ASAP"` entry is `<TYPE>|ASAP`. A slot that has passed is no longer accepted.
 
-**Address.** The cart needs an address before any delivery method is accepted, pickup included (428 `DELIVERY_METHOD_MISSING_ADDRESS`). For pickup, the restaurant's country is enough — take it from the pickup method's `pickupOptions.address` (STEP 3). For delivery, the visitor's street, city and postal code, with the street in `addressLine` (`addressLine1` is dropped) and `subdivision` as `"US-CA"` where the country has them:
+**Address.** The cart needs an address before any delivery method is accepted, pickup included (428 `DELIVERY_METHOD_MISSING_ADDRESS`). For pickup, send the pickup method's whole `pickupOptions.address` (STEP 3): `addressLine`, `city`, `postalCode`, `country`, and `subdivision` written as `"<country>-<code>"` (`"NY"` there is `"US-NY"` here). With the country alone the cart fills in a postal code and state of its own, from wherever the call came from, and tax is worked out on that address. For delivery, the visitor's street, city and postal code, with the street in `addressLine` (`addressLine1` is dropped) and `subdivision` as `"US-CA"` where the country has them:
 
 ```bash
 curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/current' -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
@@ -165,7 +169,7 @@ curl -X POST 'https://www.wixapis.com/ecom/v2/carts/current/set-delivery-method'
 
 ## STEP 7: Checkout
 
-Ask for the cart's checkout URL and give it to the visitor exactly as returned:
+First make sure the cart has a pickup or delivery: `cart.deliveryInfo.method.code` from the STEP 6 answer (or `GET https://www.wixapis.com/ecom/v2/carts/current`) is set. If it isn't, do STEP 6 first, asking the visitor for pickup or delivery and the time if they haven't said; a link sent without it opens a checkout that can't be completed. Then ask for the cart's checkout URL and give it to the visitor exactly as returned:
 
 ```bash
 curl -X POST 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>/get-checkout-url' -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' -d '{}'
@@ -183,7 +187,7 @@ Completing a **paid** order needs a payment provider on the site; on a site with
 
 ### 1. Cart rejects the dish / item never resolves
 
-`options` is missing `operationId`, `menuId` or `menuSectionId`, or you used the **Stores** app id. Restaurants dishes use `9a5d83fd-8570-482e-81ab-cfa88942ee60`. There is no `variantId` here.
+`options` is missing `operationId`, `menuId` or `menuSectionId`, or you used the **Stores** app id. Restaurants dishes use `9a5d83fd-8570-482e-81ab-cfa88942ee60`. A sized dish also needs `options.priceVariant.id` (STEP 4); without it the cart answers "The requested catalog items were not found in the Catalog".
 
 ### 2. Sections or dishes in the wrong order
 
@@ -205,9 +209,9 @@ Treat a missing fee as 0; only DELIVERY carries a fee and a minimum.
 
 Items have no dietary labels on most sites; say "based on the description" when inferring vegetarian/vegan.
 
-### 7. `ExecuteWixAPI` masks failures as "Visitor token rejected (HTTP 403)"
+### 7. Reading the failure
 
-Re-run the single failing call through `CallWixSiteAPI` to see the real 4xx body before reacting; never mint a new token mid-cart.
+`ExecuteWixAPI` reports the API's real status and body (for example `Wix API error (400)` with the message). Fix what it names; don't mint a new token mid-cart, since the cart is bound to the token.
 
 ---
 
