@@ -163,7 +163,7 @@ export function buildStep(sectionId, s, videoId, quizId) {
  * Seed quiz → the Create Quiz body. Each question: `options` + an `answer` string is single choice,
  * `options` + an `answer` array is multiple choice, no `options` + an `answer` is short text, neither
  * is long text (not graded). Throws on what Create Quiz rejects as INVALID_QUIZ, so the cause is clear.
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quizzes/create-quiz.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quizzes/create-quiz.md
  */
 export function buildQuiz(title, quiz) {
   const questions = quiz?.questions ?? [];
@@ -216,7 +216,7 @@ export async function createQuiz(ctx, title, quiz) {
 }
 
 // The site's programs by title, every status (an owner token sees drafts too).
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/query-programs.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/query-programs.md
 export async function existingProgramsByTitle(ctx) {
   const byTitle = new Map();
   let offset = 0;
@@ -246,11 +246,11 @@ async function videoFor(ctx, step) {
 
 /**
  * Create one program as a DRAFT: program → sections in order → steps in order (publishing is separate).
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/create-program.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/sections/create-section.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/steps/create-step.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quizzes/sample-flows.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/publish-program.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/create-program.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/sections/create-section.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/create-step.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quizzes/sample-flows.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/publish-program.md
  */
 export async function createProgram(ctx, p, image) {
   const r = await req(ctx, `${OP}/programs`, { body: { program: buildProgram(p, image) } });
@@ -424,9 +424,9 @@ export function previewDestination(sections, n) {
  * later (until then Enable answers 428 FREEMIUM_REQUIRES_PAID_ACCESS), and Wix creates the paywall
  * divider a moment after Enable: both retry. The divider moves only when `n` is not the default of 1. Resolves to the
  * number of free steps it set (1 when `n` would leave no paid step).
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/enable-program-freemium.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/paywall-dividers/get-paywall-divider-by-program-id.md
- * docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/paywall-dividers/move-paywall-divider.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/enable-program-freemium.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/paywall-dividers/get-paywall-divider-by-program-id.md
+ * docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/paywall-dividers/move-paywall-divider.md
  */
 export async function enableFreePreview(ctx, created, n) {
   for (let i = 0; ; i++) {

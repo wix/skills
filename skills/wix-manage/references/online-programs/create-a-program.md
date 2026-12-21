@@ -26,18 +26,18 @@ Every call below is a site call: make it with site scope and the site ID in the 
 | `GET https://www.wixapis.com/online-programs/v3/sections?programId={programId}` | read the outline back |
 | `GET https://www.wixapis.com/online-programs/participants/v3/stats/premium` | check whether members can join (the site's Premium plan) |
 
-Docs: [Programs introduction](https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/introduction),
-[Create Program](https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/create-program),
-[Publish Program](https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/publish-program),
-[Enable Program Freemium](https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/enable-program-freemium),
-[Create Section](https://dev.wix.com/docs/api-reference/business-management/online-programs/sections/create-section),
-[List Sections](https://dev.wix.com/docs/api-reference/business-management/online-programs/sections/list-sections),
-[Create Step](https://dev.wix.com/docs/api-reference/business-management/online-programs/steps/create-step),
-[Bulk Create Steps](https://dev.wix.com/docs/api-reference/business-management/online-programs/steps/bulk-create-steps),
-[Create Quiz](https://dev.wix.com/docs/api-reference/business-management/online-programs/quizzes/create-quiz),
-[Get Premium Stats](https://dev.wix.com/docs/api-reference/business-management/online-programs/participants/get-premium-stats),
+Docs: [Programs introduction](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/introduction),
+[Create Program](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/create-program),
+[Publish Program](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/publish-program),
+[Enable Program Freemium](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/enable-program-freemium),
+[Create Section](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/sections/create-section),
+[List Sections](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/sections/list-sections),
+[Create Step](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/create-step),
+[Bulk Create Steps](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/bulk-create-steps),
+[Create Quiz](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quizzes/create-quiz),
+[Get Premium Stats](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/participants/get-premium-stats),
 [Query Pool Definitions](https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/pool-definitions/query-pool-definitions),
-[Payment flows](https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/payment-flows),
+[Payment flows](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/join-applications/payment-flows),
 [Monetizing your program](https://support.wix.com/en/article/wix-online-programs-monetizing-your-program),
 [List Installed Apps](../app-installation/list-installed-apps.md).
 

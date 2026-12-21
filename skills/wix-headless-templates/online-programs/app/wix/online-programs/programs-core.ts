@@ -4,7 +4,7 @@
 // start label, the one-time price, the image and the outline lives HERE, once. A raw entity may come
 // from the SDK (`_id`, image as a `wix:image://` string) or from REST (`id`, image as { id, url });
 // the mappers accept both. Imports are type-only so a strip to JS emits no imports.
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/programs/introduction.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/programs/introduction.md
 import type { OutlineSection, OutlineStep, ProgramAccess, ProgramDetail, ProgramSummary, StepType } from "./types";
 
 /** A raw Online Programs V3 entity as either transport returns it. */

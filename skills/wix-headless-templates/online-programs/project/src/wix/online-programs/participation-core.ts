@@ -12,8 +12,8 @@
 // - `resolveStepsInOrder` (self-paced): only the first open, not completed step is available; the
 //   later ones are locked until it is completed.
 // - `hideFutureSteps`: the steps a rule above holds back are hidden, not only locked.
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/introduction.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/participants/introduction.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/join-applications/introduction.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/participants/introduction.md
 import { richContentToHtml, richContentToText } from "../rich-content";
 import { rawId, type ImgSrc, type Raw } from "./programs-core";
 import type {

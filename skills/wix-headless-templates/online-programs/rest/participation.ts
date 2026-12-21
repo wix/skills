@@ -4,14 +4,14 @@
 // holds — a member's after the members vertical's rest/auth.ts login (`loggedInHint()` true) — and
 // a visitor's join is refused (403). The stores check the session first and never call for a visitor.
 // The trailing `client` parameter of each function exists for the SDK twin's signature; REST ignores it.
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/introduction.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/join-applications/payment-flows.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/resolved-steps/upsert-resolved-step.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/participants/get-participant.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/join-applications/introduction.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/join-applications/payment-flows.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/resolved-steps/upsert-resolved-step.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/participants/get-participant.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/headless/redirects/create-redirect-session.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/preview-members/create-preview-member.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quiz-submissions/create-quiz-submission.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/preview-members/create-preview-member.md
 import { wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
 import {

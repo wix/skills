@@ -4,7 +4,7 @@
 // answer key. Wix's own program page reads them the same way. Create Quiz Submission grades the
 // answers; Upsert Resolved Step with the submission id completes the step.
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
-// docs: https://dev.wix.com/docs/api-reference/business-management/online-programs/quiz-submissions/create-quiz-submission.md
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quiz-submissions/create-quiz-submission.md
 import { rawId, type Raw } from "./programs-core";
 import type { Quiz, QuizAnswers, QuizQuestion, QuizQuestionKind, QuizResult } from "./types";
 

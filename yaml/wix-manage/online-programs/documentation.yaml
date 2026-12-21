@@ -4,9 +4,9 @@ apiDoc:
   docs:
     - file: ../../../skills/wix-manage/references/online-programs/create-a-program.md
       title: Create an Online Program
-      docsEntry: https://dev.wix.com/docs/api-reference/business-management/online-programs
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/online-programs
       tags: [online-programs]
     - file: ../../../skills/wix-manage/references/online-programs/manage-program-categories.md
       title: Manage Online Program Categories
-      docsEntry: https://dev.wix.com/docs/api-reference/business-management/online-programs
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/online-programs
       tags: [online-programs]
