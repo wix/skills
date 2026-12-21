@@ -31,7 +31,9 @@ node <SKILL_ROOT>/install/setup.mjs --vertical <vertical> --site <siteId> --app 
 
 Keep `revision.id`: it is the release's `expectedHeadRevisionId`. The download has no `.env.local`;
 setup writes it, installs when `node_modules` is missing, and scaffolds, deploys and seeds nothing.
-Then edit, `npx astro build`, and upload as SKILL.md step 5 says, with that revision. A 404
+Then edit, `npx astro build`, and upload as SKILL.md step 5 says, with that revision. A project
+with CMS item routes gets their SEO pieces checked in the same edit (`guides/seo.md`, "CMS item
+pages on managed Astro"). A 404
 (`NOT_FOUND`, `GIT_BRANCH_NOT_FOUND`) means the site has no project yet: a dropped site has none, its
 pages live only in the drop. On the plugin route that is the create flow against this site: `get-or-create` above gives the
 `appId`, then in an empty folder `node <SKILL_ROOT>/install/setup.mjs --vertical <vertical> --site

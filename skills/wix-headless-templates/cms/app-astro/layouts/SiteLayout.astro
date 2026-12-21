@@ -6,8 +6,11 @@
 // SiteLayout won; merge nav links there instead.)
 import "../styles/global.css";
 
-// A page at a fixed address (home, a list) passes no title/description: Wix adds the ones the
-// owner sets in the dashboard (guides/seo.md). A page of one item passes the item's.
+// One source of head tags per page: an item page that renders <SEO.Tags> (when the SEO service
+// resolved) passes NO title/description here — the service owns them, including the owner's
+// dashboard overrides. A page at a fixed address (home, a list) passes none either: Wix adds the
+// ones the owner sets in the dashboard (guides/seo.md). An item page whose SEO service returned
+// no tags passes the item's own.
 interface Props {
   title?: string;
   description?: string;

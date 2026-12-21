@@ -59,7 +59,7 @@ try {
 
 // One source of head tags: the SEO service when it resolved; else the category's own SEO title
 // (the dashboard's title tag) → its label, and its description.
-const head = seoTagsServiceConfig ? {} : { title: category.title || category.label, description: category.description || undefined };
+const head = seoTagsServiceConfig?.tags?.length ? {} : { title: category.title || category.label, description: category.description || undefined };
 ---
 
 <SiteLayout {...head}>

@@ -68,7 +68,7 @@ try {
 const postCategories = inIdOrder(post.categoryIds, allCategories);
 // One source of head tags: the SEO service when it resolved (it carries the owner's overrides);
 // otherwise the DTO's own seoTitle/seoDescription (override → title; override → excerpt → body).
-const head = seoTagsServiceConfig ? {} : { title: post.seoTitle, description: post.seoDescription };
+const head = seoTagsServiceConfig?.tags?.length ? {} : { title: post.seoTitle, description: post.seoDescription };
 ---
 
 <SiteLayout {...head}>

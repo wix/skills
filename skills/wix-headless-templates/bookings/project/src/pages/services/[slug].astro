@@ -49,7 +49,7 @@ try {
 }
 ---
 
-<SiteLayout {...(seoTagsServiceConfig ? {} : { title: service.name })}>
+<SiteLayout {...(seoTagsServiceConfig?.tags?.length ? {} : { title: service.name })}>
   <SEO.Tags seoTagsServiceConfig={seoTagsServiceConfig} slot="seo-tags" />
 
   <div class="grid gap-10 md:grid-cols-2">

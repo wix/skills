@@ -144,6 +144,9 @@ const VERTICAL_DEPS = {
     core: {
       "@wix/data": "^1.0.512",
     },
+    astro: {
+      "@wix/seo": "^1.0.137", // the first range whose SEO service resolves a CMS item (WIX_DATA_PAGE_ITEM)
+    },
   },
   forms: {
     core: {
@@ -226,8 +229,10 @@ const ROUTE_RULES_FILE = "route-rules.json";
 const CACHE_ADAPTER = "@wix/astro-wix-hosting-adapter";
 const CACHE_ADAPTER_RANGE = "^3.0.2";
 // A cached route must render with the shared anonymous identity, which @wix/astro has from 3.1.0 on.
+// The floor is 3.2.0, the first release with `htmlEmbeds.skipStaticSeoTagsOnItemPages`, which the
+// scaffold's astro.config.mjs sets and an item page that renders <SEO.Tags> needs.
 const IDENTITY_PACKAGE = "@wix/astro";
-const IDENTITY_RANGE = "^3.1.0";
+const IDENTITY_RANGE = "^3.2.0";
 
 const COPY = { recursive: true, force: false, errorOnExist: false };
 
@@ -523,6 +528,25 @@ if (siteSearch) {
   if (stack === "astro") cpSync(join(REF, SITE_SEARCH, "app-astro"), SRC, COPY);
 }
 
+// Verticals share packages at different floors (CMS needs a newer @wix/seo than Blog). Whatever
+// order the verticals come in, the highest floor wins. A range that is not a plain version range
+// (a tag, a URL) replaces the one before it, as Object.assign did.
+const versionFloor = (range) => /^[\^~]?(\d+)\.(\d+)\.(\d+)/.exec(range)?.slice(1).map(Number);
+const isLowerFloor = (range, than) => {
+  const floor = versionFloor(range);
+  const thanFloor = versionFloor(than);
+  if (!floor || !thanFloor) return false;
+  const differs = floor.findIndex((part, index) => part !== thanFloor[index]);
+  return differs !== -1 && floor[differs] < thanFloor[differs];
+};
+function mergeDepFloors(target, ...sources) {
+  for (const source of sources) {
+    for (const [name, range] of Object.entries(source ?? {})) {
+      if (!(name in target) || !isLowerFloor(range, target[name])) target[name] = range;
+    }
+  }
+}
+
 const unknown = requested.filter((v) => !VERTICALS.includes(v));
 // lib: only @wix/sdk from the shared deps — the Tailwind pair serves the components, which don't ship there.
 const wantedDeps = stack === "lib" ? { "@wix/sdk": SHARED_DEPS["@wix/sdk"] } : { ...SHARED_DEPS };
@@ -536,7 +560,7 @@ for (const vertical of requested.filter((v) => VERTICALS.includes(v))) {
     cpSync(join(REF, vertical, "app-astro"), SRC, COPY);
   }
   const deps = VERTICAL_DEPS[vertical] ?? {};
-  Object.assign(
+  mergeDepFloors(
     wantedDeps,
     deps.core,
     stack === "astro" || stack === "react" || stack === "lib" ? deps.ui : undefined,

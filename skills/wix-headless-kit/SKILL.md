@@ -371,6 +371,8 @@ only after an explicit yes, never automatically. Step 5 ends with the same self-
    **Every page carries its SEO tags**: a title and a description of its own, one `h1`, `alt`
    text, the Open Graph tags; the shipped item pages keep their SEO pieces. On managed Astro
    the main pages take their title, description and social tags from Wix, set after the release.
+   A change to a project that has CMS item routes also brings each of them in line: the
+   `wixMetadata` export and `<SEO.Tags>`.
    The list for each stack is `<SKILL_ROOT>/guides/seo.md`.
    If the brief needs a core operation that shipped code does not cover, read
    `templates/shared/CUSTOM_OPERATIONS.md` before writing it. Use one documented path and

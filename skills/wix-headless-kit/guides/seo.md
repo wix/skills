@@ -31,13 +31,47 @@ nothing set shows the name of the page and the name of the site.
 
 - **Managed Astro.** The shipped item pages render the owner's SEO settings on the server. Keep
   their SEO pieces as the vertical's `INSTRUCTIONS.md` says. A page you create for one item passes
-  the `title` and `description` of the item to the site layout.
+  the `title` and `description` of the item to the site layout. A page of one CMS item is the
+  exception: "CMS item pages on managed Astro" below.
 - **A static or reference-mode site.** One file serves every item, so the tags come from the item
   when it loads. Set the title, the description and the Open Graph tags from the fields the
   vertical's `static.md` names. Add a `<link rel="canonical">` with the address of the page, and
   the item's structured data (`application/ld+json`: `Product`, `BlogPosting`, `Event`) from the
   same fields. A crawler that does not run JavaScript does not see these tags; the Astro build
   renders them on the server. Say so when you close.
+
+## CMS item pages on managed Astro
+
+A CMS item route is a dynamic route that renders one item of a Wix Data collection
+(`src/pages/recipes/[slug].astro`). Its pages are written for the site, not shipped, so a site can
+hold routes that carry none of the SEO pieces. Whenever you edit a site that has such routes, bring
+each one in line with the item page skeleton in `templates/cms/INSTRUCTIONS.md`. The route exports
+the collection it serves, with its own `collectionId` and the route param mapped to the field key
+that holds the slug:
+
+```ts
+export const wixMetadata = {
+  appDefId: "e593b0bd-b783-45b8-97c2-873d42aacaf4", // Wix Data (CMS), the same on every CMS item route
+  pageIdentifier: "wix.data.sub_pages.item",
+  collectionId: "recipes",
+  identifiers: { slug: "slug" },
+};
+```
+
+And it renders `<SEO.Tags>` in the layout's `seo-tags` slot from `loadSEOTagsServiceConfig` with
+item type `WIX_DATA_PAGE_ITEM`, passing the item's own title and description to the layout only
+when the service returns no tags. The export is how Wix knows which collection the route serves:
+Wix's sitemap and the owner's SEO settings for the collection key on it.
+
+The imports come from `@wix/seo` at `^1.0.137` or later. A project that lists an earlier range, or
+none, gets that range in `package.json` and an install before the build.
+
+Wix also injects the site's static-page SEO tags into every page, so an item page that renders
+`<SEO.Tags>` would carry two sets. `astro.config.mjs` turns that off for item pages with
+`wix({ htmlEmbeds: { skipStaticSeoTagsOnItemPages: true } })`, which needs `@wix/astro` at `^3.2.0`
+or later. A new project has it. On a site whose config calls `wix()` without it, add it once every
+dynamic route that exports `wixMetadata` with an `appDefId` renders its own `<SEO.Tags>`, not
+before: a route without them would be left with no SEO tags at all.
 
 ## What Wix serves
 
