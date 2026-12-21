@@ -6,6 +6,8 @@ description: Configures Wix Payments as the payment provider. Covers eligibility
 
 This recipe covers the setup flow needed before creating payment links or collecting payments.
 
+If your recipe list also has the recipe named "Connect a Payment Provider or Payment Method", it connects Wix Payments on any site, and this recipe is for a user who gives, or asks to set up, the account holder's name and a business description.
+
 ## Step 1: Gather the required inputs, then confirm them
 
 Connecting Wix Payments needs:
@@ -70,7 +72,8 @@ If the account is already connected, the API returns `HTTP 500` with a body like
 Match on the `message` text, not on the `code` alone — `INTERNAL_ERROR` is a generic code reused for unrelated failures too. This message means the site already has a payment account; it doesn't say which one, and no public Wix API this recipe can use lists a site's connected payment providers. The endpoint also returns it when that account is manual (offline) payments or another provider, so it doesn't prove Wix Payments is connected. On this match:
 
 - Don't say Wix Payments is connected, or already connected.
-- Tell the user the site already has a payment account, so Wix Payments couldn't be connected from here, and that they can check which providers are connected, and connect Wix Payments, in the dashboard under **Settings → Accept Payments**.
+- If your recipe list has the recipe named "Connect a Payment Provider or Payment Method", open it and connect Wix Payments with it instead: it connects Wix Payments on a site that already has a payment account. Its consent sentence (prohibited products, Terms of Service and service fees) is wider than Step 1's terms acceptance: unless the user's own message already confirmed all three and said go ahead, ask for it in that recipe's words before its connect call.
+- Otherwise, tell the user the site already has a payment account, so Wix Payments couldn't be connected from here, and that they can check which providers are connected, and connect Wix Payments, in the dashboard under **Settings → Accept Payments**.
 - Don't retry the call.
 
 ### Unsupported country
