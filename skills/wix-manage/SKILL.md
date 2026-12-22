@@ -358,9 +358,6 @@ Creates payment links for unpaid bookings using Payment Links API. Links booking
 ### [Get Paid Dashboard Navigation](references/get-paid/get-paid-dashboard-navigation.md)
 "Builds direct links to Wix payments and invoicing dashboard pages on manage.wix.com — payment links, invoices (list, create, settings), recurring invoices, and the accept-payments settings page. Pairs each main get-paid entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
-### [Understand Why a Payment Was Declined](references/get-paid/understand-why-a-payment-was-declined.md)
-Reference for reading a site's declined customer payments and their decline reasons through the public Cashier Transactions List and Reason Codes. Covers finding the declined payment by date, amount, customer name or email, order number or payment ID, naming the payment provider, telling Wix Payments from other providers, mapping the decline reason code to plain language with the next step for the merchant or customer, and the provider dashboard link. Read-only: a declined payment can't be retried, refunded or changed from here, and the recipe says what the merchant or customer can do instead.
-
 ---
 
 ## Google Ads
@@ -415,13 +412,6 @@ Read a Wix site's Google reviews and rating, write replies for the owner to appr
 
 ---
 
-## Groups
-
-### [Create a Group](references/groups/create-a-group.md)
-Creates a Wix Groups group on a site step by step, suggesting a name and a description, letting the user choose the privacy (public, private or hidden), setting a site member as the group's creator and admin, and generating an AI cover image for it (1 AI credit). Use when the user wants to create a group, start a community group, or set up a new group on their site.
-
----
-
 ## Marketing
 
 ### [Create and Publish a Social Media Post](references/marketing/create-and-publish-social-post.md)
@@ -451,20 +441,10 @@ Generates an image from a text prompt with the Wix AI APIs (Runware). Returns a 
 
 ---
 
-## Multilingual
-
-### [Translate a Whole Site with Wix Multilingual](references/multilingual/translate-a-whole-site.md)
-"Machine-translates a whole Wix site, its untranslated or outdated content, or one section of it, into another language with Wix Multilingual, setting up the app and the language when they are missing; use when the user asks, in any language, to translate their site ("translate my site into Spanish", "I want my site in Arabic"). Not for single strings or pasted text, editing individual translations, or only adding a language to the site."
-
----
-
 ## Online Programs
 
 ### [Create an Online Program](references/online-programs/create-a-program.md)
-Creates a Wix Online Program (a course, challenge or coaching program) as a draft, adds its sections and its article, video and quiz steps, and publishes it; sets its pace (self-paced or scheduled), who can join, its page slug, a one-time price and a free preview, and connects a pricing plan to it. Use when the user wants to build a new program, course or challenge with its lessons, or to sell one through a pricing plan.
-
-### [Manage Online Program Categories](references/online-programs/manage-program-categories.md)
-Lists, creates and renames the categories of a Wix site's Online Programs, shows which programs a category holds, and adds a program to a category, removes it, or moves it from one category to another. Use when the user wants to see, create or rename a program category, or change which categories a program is in.
+Creates a Wix Online Program (a course, challenge or coaching program) as a draft, adds its sections and its article, video and quiz steps, and publishes it; sets its pace (self-paced or scheduled), who can join, its page slug, a one-time price and a free preview, connects a pricing plan to it, and puts it in a category, creating the category when the site doesn't have it. Use when the user wants to build a new program, course or challenge with its lessons, or to sell one through a pricing plan.
 
 ---
 
@@ -581,14 +561,8 @@ Collects a client's project content with Studio workspace Content Collector inta
 ### [Collect Client Feedback on a Site](references/studio-workspace/collect-client-feedback.md)
 Runs a client review round on a Wix site with Studio workspace Feedback — opens a feedback session and gets the link reviewers comment through, finds a site's existing review links, reads the comments reviewers pinned to the site and who left them, triages them as new, open or resolved, and replies to them. Use when an agency or partner wants a client to review a site, wants to know what the client said, or is working through the client's comments.
 
-### [Manage a Wix Partner Profile](references/studio-workspace/manage-a-wix-partner-profile.md)
-For a user who asks to see, create, update or delete their Wix Partner profile, asks for their partner profile link or page, asks whether their profile changes passed verification, or asks about another partner's public profile, in any language: works with the agency or freelancer profile shown in the Partner Directory, the Wix Marketplace and the Templates Marketplace through the Partner Profile API, and reads any partner's published profile by ID or slug.
-
 ### [Hand Over a Site to a Client](references/studio-workspace/hand-over-site-to-client.md)
 Hands a finished client site over to the client. A handover is one of three models, not only a transfer: transfer ownership, transfer and stay on as Co-Owner, or keep ownership and give the client dashboard access; the partner picks one. Use when an agency or partner is done building a client's site and wants to hand it over, hand it off, deliver it or wrap it up, asks how handover works or which option to pick, or wants to give a client access to a site the partner keeps owning.
-
-### [Manage Custom Site Templates](references/studio-workspace/manage-custom-site-templates.md)
-For a user who wants to create a new site from one of their own templates, save one of their sites as a reusable template, or see, rename, publish, delete, share or sell the custom templates they made, in any language ("create a site from my template", "save this site as a template", "where is the template I saved?", "how do I sell my template?"): works with a Wix Studio partner's own custom templates through the Templates API, lists them with how many client sites came from each, and explains how to edit, preview, duplicate or download one. Not for a plain "templates" or "show me templates" request, or for choosing a template from Wix's gallery.
 
 ### [Track Partner Earnings](references/studio-workspace/track-partner-earnings.md)
 Reports a Wix Studio partner's own revenue-share earnings, in USD, through the read-only Earnings APIs — what they earned in a month or period, how it splits across premium plans, client payment volume (GPV), marketplace template sales, app market and Symphony, what Wix has invoiced and paid, and whether Wix's latest payment to them went through. Use when an agency or partner asks how much they earned or made in revenue share, wants the figures their Wix Studio earnings dashboard shows, asks whether Wix has paid them or why a payment failed, or which client sites or plans their revenue share came from. Not for Partner Program level or points, or for a site's own sales and payouts.
