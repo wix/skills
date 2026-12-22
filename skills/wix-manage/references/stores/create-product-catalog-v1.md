@@ -1,8 +1,27 @@
 ---
 name: "Create Product (Catalog V1)"
-description: Create products using the Catalog V1 Products API. Use this recipe when the site's catalog version is CATALOG_V1. Covers simple product creation, product with options, and key V1 request structure differences from V3.
+description: Creates and replaces products on Catalog V1 sites. Covers simple products, options, verification of saved values, and protection of originals during partial replacements.
 ---
 # RECIPE: Business Recipe - Create Product (Catalog V1)
+
+The app label V1 alone does not confirm this catalog. Before product lookup, schema discovery or writes, check the target site’s `catalogVersion`. Run [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) as a standalone `GET https://www.wixapis.com/stores/v3/provision/version` if you have not checked it yet.
+
+- `V1_CATALOG`: continue below.
+- `V3_CATALOG`: stop here and read [Create Product (Catalog V3)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/create-product-catalog-v3) before preparing requests. Its batch image upload and bulk creation flow applies even when the app reports V1.
+
+## Replace existing products
+
+Apply the [replacement decision table](create-product-catalog-v3.md#replace-existing-products) to the entire merchant request, including deferred listings. Never split a batch into independent create-and-delete pairs.
+
+### A file or another prerequisite is missing
+
+Only create explicitly approved additions. Skip original lookups. After verifying the POST response, **return the result to the merchant immediately**. For example:
+
+> I created the physical listing and verified its price. The download still needs its file. I kept both original listings live until the whole replacement is ready.
+
+### Complete set only
+
+Resolve original IDs with [Query Products V1](query-products-catalog-v1.md). Create and verify the replacements in a separate execution. Before deletion, match a distinct saved ID, name, type and price to **each** requested replacement. If any match is missing, stop. Otherwise, with merchant approval, call [Delete Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v1/catalog/delete-product) via `DELETE https://www.wixapis.com/stores/v1/products/{id}` for each original and report each result.
 
 ## STEP 1: Create a Simple Product
 
@@ -113,8 +132,7 @@ This is different from V3 which uses an array structure.
 
 ## Important Notes
 
-- **Never use `/stores/v3/` endpoints on a CATALOG_V1 site** — they return `428 Precondition Required`.
-- Check the site's catalog version in dynamic context before choosing endpoints.
+- For `V1_CATALOG`, use `/stores/v1/` product write endpoints. Do not send Catalog V3 product requests to V1 stores. If a product request returns HTTP 428, verify the catalog version before retrying.
 - `productType` only supports `"physical"` via the API.
 - To add media to a product, use the separate **Add Product Media** endpoint after creation.
 - To query products on a V1 site, see [Query Products (Catalog V1)](query-products-catalog-v1.md).
