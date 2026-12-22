@@ -1,6 +1,6 @@
 ---
 name: "Create an Online Program"
-description: Creates a Wix Online Program (a course, challenge or coaching program) as a draft, adds its sections and its article, video and quiz steps, and publishes it; sets its pace (self-paced or scheduled), who can join, its page slug, a one-time price and a free preview, and connects a pricing plan to it. Use when the user wants to build a new program, course or challenge with its lessons, or to sell one through a pricing plan.
+description: Creates a Wix Online Program (a course, challenge or coaching program) as a draft, adds its sections and its article, video and quiz steps, and publishes it; sets its pace (self-paced or scheduled), who can join, its page slug, a one-time price and a free preview, connects a pricing plan to it, and puts it in a category, creating the category when the site doesn't have it. Use when the user wants to build a new program, course or challenge with its lessons, or to sell one through a pricing plan.
 ---
 # Create an Online Program
 
@@ -19,6 +19,9 @@ Every call below is a site call: make it with site scope and the site ID in the 
 | `POST https://www.wixapis.com/online-programs/v3/sections` | create a section |
 | `POST https://www.wixapis.com/online-programs/v3/steps` | create an article, video or quiz step |
 | `POST https://www.wixapis.com/online-programs/v3/bulk/steps/create` | create several steps in one call |
+| `GET https://www.wixapis.com/online-programs/v3/categories` | list the categories |
+| `POST https://www.wixapis.com/online-programs/v3/categories` | create a category |
+| `POST https://www.wixapis.com/online-programs/v3/categories/bulk-assign-to-program` | put the program in a category |
 | `POST https://www.wixapis.com/online-programs/v1/quizzes` | create a quiz (note `v1`) before its quiz step |
 | `POST https://www.wixapis.com/benefit-programs/v1/pool-definitions/query`, `.../pool-definitions`, `.../bulk/items/create` | connect a pricing plan to the program |
 | `POST https://www.wixapis.com/online-programs/v3/programs/{programId}/enable-freemium` | turn on the free preview |
@@ -35,6 +38,9 @@ Docs: [Programs introduction](https://dev.wix.com/docs/api-reference/business-so
 [Create Step](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/create-step),
 [Bulk Create Steps](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/steps/bulk-create-steps),
 [Create Quiz](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/quizzes/create-quiz),
+[List Categories](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/list-categories),
+[Create Category](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/create-category),
+[Bulk Assign Categories to Program](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/bulk-assign-categories-to-program),
 [Get Premium Stats](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/participants/get-premium-stats),
 [Query Pool Definitions](https://dev.wix.com/docs/api-reference/business-solutions/benefit-programs/pool-definitions/query-pool-definitions),
 [Payment flows](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/join-applications/payment-flows),
@@ -64,7 +70,10 @@ body.
 
 ## Confirming changes
 Before the first create call, show the plan in one message: the program title, self-paced or
-scheduled, who can join (public, approval or invite only), and each section with its steps. Ask
+scheduled, who can join (public, approval or invite only), each section with its steps, and its
+category if the user named one (note in the plan when it is a new category that will be created,
+not an existing one). To know which, list the categories before you show the plan (step 4's read
+call; a read is allowed before the user confirms). Ask
 "Create this program?" and end your turn: the code you run this turn must not contain a create
 call. Make the calls only in a later turn, after the user says yes. Treat the request as already
 confirmed only when it carries explicit consent on top of the instruction ("yes", "go ahead", "no
@@ -172,7 +181,38 @@ POST https://www.wixapis.com/online-programs/v3/steps
 anything else").
 
 ## 4. Optional: a category
-To put the program in a category, follow [Manage Online Program Categories](manage-program-categories.md).
+To put the program in a category, match the name the user gave to a `label` (ignore case) in the
+categories list. If you listed them while building the plan, use that result; otherwise list them:
+
+```
+GET https://www.wixapis.com/online-programs/v3/categories
+```
+
+The response has `categories[]`, each with `id` and `label`. A category the site doesn't have yet
+is created first. If it was part of the plan the user already confirmed, create it without asking
+again; if the user asks for the category after the program was built and confirmed in an earlier
+turn, ask "Create the category Mobility?" and end your turn before creating it.
+A site can have at most 100 categories. If a create call fails, tell the user the program was
+created without the category (Rules).
+
+```
+POST https://www.wixapis.com/online-programs/v3/categories
+
+{ "category": { "label": "Fitness" } }
+```
+
+Then assign it to the program, in one call; read the category's `id` from the list or the create
+response:
+
+```
+POST https://www.wixapis.com/online-programs/v3/categories/bulk-assign-to-program
+
+{ "programId": "<PROGRAM_ID>", "categoriesToAssign": ["<CATEGORY_ID>"], "categoriesToUnassign": [], "returnEntity": true }
+```
+
+Docs: [List Categories](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/list-categories),
+[Create Category](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/create-category),
+[Bulk Assign Categories to Program](https://dev.wix.com/docs/api-reference/business-solutions/online-programs/categories/bulk-assign-categories-to-program).
 
 ## 5. Optional: a free preview
 A free preview lets signed-in members try the first steps before they pay. It needs a self-paced
