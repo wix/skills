@@ -34,7 +34,7 @@ Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only 
 
 ## Decision tree — pick the shortest path
 
-- **"What do you sell?" / "Do you have X?"** → STEP 1 + STEP 2. Match client-side, case-insensitively, over `name`, `plainDescription`, option names. Offer to add to cart.
+- **"What do you sell?" / "Do you have X?"** → STEP 1 + STEP 2. Read the names, descriptions (`plainDescription` on V3, `description` on V1) and option names yourself and decide which match. Offer to add to cart.
 - **Requirements like "SPF 50 or higher", "under €20", "size 42"** → read each candidate's `name` and description yourself and decide; do not extract the value with a regex. Names put numbers on either side ("Sunscreen 50 SPF", "SPF 30 Day Cream"), and a pattern that misses one makes you answer "none found" for a product the store sells.
 - **"Show me only the <category>"** → STEP 1 + STEP 3 (find the category) + STEP 2b (search by category).
 - **"What sizes/colours/scents?" / "Is <colour> in stock?"** → STEP 2 for the product, then STEP 4 (variants carry per-choice stock).
@@ -44,7 +44,7 @@ Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only 
 - **"I'm ready to pay" / "buy it for me"** → STEP 7 (buyer and address) → STEP 8 (delivery) → STEP 9 (calculate) → STEP 9a (confirmed free order only) or STEP 10 (checkout URL). Send the URL the API returns; never build one yourself, and do not create a redirect session (Common errors #7).
 - **"Do you ship or can I pick up?" / "How much is shipping?"** → STEP 8a: ask only where they want it delivered, set the country (and city if they give it), then list the methods. Don't ask for a name, email or phone for this question.
 
-All calls below run with the **visitor token** through `CallWixSiteAPI` / `ExecuteWixAPI`. Prefer `CallWixSiteAPI` for any write whose failure you need to explain — `ExecuteWixAPI` currently hides the real HTTP error (see Common errors #1).
+All calls below run with the **visitor token** through `CallWixSiteAPI` / `ExecuteWixAPI`. Both return the API's real status and message on a failure (verified 2026-12-22: a rejected query came back as `400` with the field message, and a refused read as `403` with its error code, through each tool).
 
 The `curl` examples show the HTTP call only. Through the MCP, pass the token as the tool's `visitorToken` argument, exactly as `GenerateVisitorToken` returned it. Never put it in code or in an `Authorization` header: inside `ExecuteWixAPI` use `wix.request({ method, url, body })`, which attaches it.
 
@@ -64,12 +64,24 @@ Call `GenerateVisitorToken` once and reuse the `access_token` for every step. Th
 curl -X POST 'https://www.wixapis.com/stores/v3/products/query' \
 -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
 -d '{
-  "query": { "filter": { "visible": true }, "paging": { "limit": 50 } },
+  "query": { "filter": { "visible": true }, "cursorPaging": { "limit": 100 } },
   "fields": ["CURRENCY", "PLAIN_DESCRIPTION"]
 }'
 ```
 
-Filterable fields on this endpoint: `id`, `slug`, `visible`, `handle`, `options.id`, created/updated dates. **`name` is not filterable** — fetch up to 50–100 and match client-side. For one product by URL slug: `"filter": { "slug": "breathing-cards" }`.
+Filterable fields on this endpoint: `id`, `slug`, `visible`, `handle`, `options.id`, created/updated dates. **`name` is not filterable** — fetch up to 100 and match client-side. For one product by URL slug: `"filter": { "slug": "breathing-cards" }`.
+
+**Page size and next page.** The page size goes in `cursorPaging.limit`, at most 100 (`101` → `400 limit got 101, expected 100 or less`). A `paging` key is ignored and returns the default page. When `pagingMetadata.hasNext` is `true`, ask for the next page with the cursor **alone**:
+
+```jsonc
+{ "query": { "cursorPaging": { "limit": 100, "cursor": "<pagingMetadata.cursors.next>" } }, "fields": ["CURRENCY", "PLAIN_DESCRIPTION"] }
+```
+
+The cursor already holds the filter and sort. Sending `filter` or `sort` beside it → `400 Invalid cursor. Sort or filter can not be specified together with cursor` (`INVALID_CURSOR`).
+
+**`fields`** adds data the default answer leaves out. The useful values: `CURRENCY` (formatted prices), `PLAIN_DESCRIPTION`, `URL` (the product page as `url.url`; a headless site without product pages returns none), `MEDIA_ITEMS_INFO` (every image, not only the main one), `DIRECT_CATEGORIES_INFO`, `VARIANT_OPTION_CHOICE_NAMES`. There is no `MEDIA`, `PRICE` or `INVENTORY` value: a word not in the API's list → `400 fields [at index N] enum must be in [...]`, and the message lists the valid ones. The main image, prices and stock come without asking.
+
+**Filter keys are dotted strings**, one key per field path: `{ "directCategoriesInfo.categories": … }`, `{ "productData.productId": … }`. Writing the path as nested objects (`{ "productData": { "productId": … } }`) → `400 Field 'productData' is not declared as filterable`.
 
 ### What you need from the response (verified 2026-09-16)
 
@@ -80,14 +92,15 @@ Filterable fields on this endpoint: `id`, `slug`, `visible`, `handle`, `options.
     "name": "Focus Candle",
     "slug": "focus-candle",
     "visible": true,
-    "plainDescription": "A slow-burning soy candle…",  // only with PLAIN_DESCRIPTION
+    "plainDescription": "<p>A slow-burning soy candle…</p>",  // only with PLAIN_DESCRIPTION; holds simple HTML: strip the tags before quoting it
     "currency": "ILS",                                 // only with CURRENCY
     "actualPriceRange":    { "minValue": { "amount": "65.00", "formattedAmount": "₪65.00" }, "maxValue": { … } },
     "compareAtPriceRange": { "minValue": { "amount": "140.00", "formattedAmount": "₪140.00" } },  // present → "on sale"
     "inventory": { "availabilityStatus": "IN_STOCK" },  // IN_STOCK | OUT_OF_STOCK | PARTIALLY_OUT_OF_STOCK
     "options": [{ "id": "…", "name": "Scent", "optionRenderType": "TEXT_CHOICES",
                   "choicesSettings": { "choices": [{ "name": "Cedar & Sage" }, { "name": "Fig" }, { "name": "Sea Salt" }] } }],
-    "media": { "main": { "image": "wix:image://v1/…" } }   // may be absent
+    "media": { "main": { "altText": "Focus Candle",
+                         "image": { "url": "https://static.wixstatic.com/media/…~mv2.png", "width": 800, "height": 800 } } }   // may be absent
   }],
   "pagingMetadata": { "count": 8 }
 }
@@ -97,6 +110,7 @@ Filterable fields on this endpoint: `id`, `slug`, `visible`, `handle`, `options.
 - "On sale" = `compareAtPriceRange.minValue.amount` > `actualPriceRange.minValue.amount`.
 - `inventory.availabilityStatus === "OUT_OF_STOCK"` → say "sold out"; still list it.
 - `options[]` tells you what the visitor must choose before STEP 5.
+- Picture to show: `media.main.image.url`, a public `https://` address. No `fields` value is needed for it.
 
 ### STEP 2b: Products in a category
 
@@ -113,6 +127,13 @@ curl -X POST 'https://www.wixapis.com/stores/v3/products/search' \
 
 Body is wrapped in `search` (a top-level `filter` is ignored). Operator is `$matchItems` with the key `id`; `$hasSome` is rejected. Response is `{ "products": [ … same shape as STEP 2 … ] }`.
 
+The filter key is the one quoted string `"directCategoriesInfo.categories"`, dot included. In `ExecuteWixAPI` code write it the same way:
+
+```js
+const filter = { "directCategoriesInfo.categories": { $matchItems: [{ id: categoryId }] } };
+// not { directCategoriesInfo: { categories: … } } → 400 Field 'directCategoriesInfo' is not declared as filterable
+```
+
 ### STEP 2-V1: Products on a Catalog V1 store
 
 `POST https://www.wixapis.com/stores-reader/v1/products/query`
@@ -124,7 +145,9 @@ curl -X POST 'https://www.wixapis.com/stores-reader/v1/products/query' \
 ```
 
 - `filter` is a **JSON string**, not an object. Unlike V3, `name` is filterable: `$contains` and `$startsWith` both work and ignore case. Drop the filter to list the whole catalog (`totalResults` gives the count).
-- Search for the product noun the visitor used ("sunscreen"), not for the requirement ("SPF 50"); then check the requirement against the returned names.
+- A name filter finds only names with that word: `$contains "sunscreen"` misses "Face Moisturiser 15 SPF". When the visitor asks by a property ("anything with SPF", "something vegan") or a name search comes back empty, list the whole catalog without a filter and read the names and descriptions yourself. Never say the store has none from a filtered search alone.
+- Page size: `paging.limit`, at most 100. Next page: the same body with `paging.offset` raised by the limit, until `totalResults` is reached.
+- The description is `description`, in simple HTML: strip the tags before quoting it.
 - Add `"includeVariants": true` to get `variants[]`. When a variant has `stock.trackQuantity: true`, don't add more than `stock.quantity`: tell the visitor how many are left.
 
 ```jsonc
@@ -170,7 +193,7 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories/query' \
 ```
 
 - `treeReference` is **top-level** and mandatory. An empty `filter` is rejected (`INVALID_FILTER`), hence the `$exists` condition.
-- Response: `{ "categories": [{ "id": "8f01c2bf-…", "name": "Wear", "slug": "wear", "visible": true }] }`. Match the visitor's word to `name` client-side ("clothes" → Wear).
+- Response: `{ "categories": [{ "id": "8f01c2bf-…", "name": "Wear", "slug": "wear", "visible": true }] }`. Read the names yourself and pick the one the visitor means ("clothes" → Wear).
 
 ---
 
@@ -181,7 +204,7 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories/query' \
 ```bash
 curl -X POST 'https://www.wixapis.com/stores/v3/products/query-variants' \
 -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
--d '{ "query": { "filter": { "productData.productId": "<PRODUCT_GUID>" }, "paging": { "limit": 50 } } }'
+-d '{ "query": { "filter": { "productData.productId": "<PRODUCT_GUID>" }, "cursorPaging": { "limit": 100 } }, "fields": ["CURRENCY"] }'
 ```
 
 ```jsonc
@@ -189,13 +212,13 @@ curl -X POST 'https://www.wixapis.com/stores/v3/products/query-variants' \
   "variants": [{
     "variantId": "…",                                       // ← options.variantId in STEP 5 (NOT "id")
     "optionChoices": [{ "optionChoiceNames": { "optionName": "Scent", "choiceName": "Fig" } }],
-    "price": { "actualPrice": { "amount": "65.00", "formattedAmount": "₪65.00" } },
+    "price": { "actualPrice": { "amount": "65.00", "formattedAmount": "₪65.00" } },   // formattedAmount only with "fields": ["CURRENCY"]
     "inventoryStatus": { "inStock": true }                  // ← per-choice stock
   }]
 }
 ```
 
-Match the visitor's words to `optionChoices[].optionChoiceNames.choiceName` (case-insensitive, accept synonyms like "grey" for "Charcoal" only if you say so). A product without options has exactly one variant — use it. If the requested choice has `inStock: false`, offer the choices that are in stock.
+Match the visitor's words to `optionChoices[].optionChoiceNames.choiceName` (case-insensitive, accept synonyms like "grey" for "Charcoal" only if you say so). A product without options has exactly one variant — use it. If the requested choice has `inStock: false`, offer the choices that are in stock. When every returned variant has `inventoryStatus.inStock: false`, the product is sold out: say so, do not add it, and offer similar products that are in stock.
 
 ---
 
@@ -232,6 +255,7 @@ curl -X POST 'https://www.wixapis.com/ecom/v1/carts/current/add-to-cart' \
 
 - **Asking for more than is left is not an error.** The cart lowers the line to the stock left and returns no violation (verified: V3, 31 asked with 30 left → a line of 30, and `calculate` returned `violations: []` and priced 30; V1, 60 asked with 50 left → a line of 50). After STEP 5, and again after STEP 9, compare each line's quantity in the cart response (`lineItems[].quantity`; Cart V2 responses carry it in `quantityInfo`) with what you asked for. If it is lower, stop and ask the visitor to accept the new quantity before proceeding.
 - **A line can be dropped.** If `lineItems` is missing a product you added (for example a product with options sent without its `variantId` or `options`), add it again with the right options before going on (Common errors #8).
+- **A sold-out item is accepted.** Its line comes back `"availability": { "status": "NOT_AVAILABLE", "quantityAvailable": 0 }` with no error (verified 2026-12-14): that line cannot be bought. Remove it (STEP 6) and tell the visitor.
 
 Same call works for Restaurants dishes with the Orders app id — a visitor can hold shop and café items in **one** cart (verified: Flat White + planner, ₪105).
 
@@ -414,9 +438,9 @@ Do **not** create a redirect session (`POST /_api/redirects-api/v1/redirect-sess
 
 ## Common errors and how to avoid them
 
-### 1. `ExecuteWixAPI` says "Visitor token rejected (HTTP 403)" for every failure
+### 1. A failed call and the visitor token
 
-The sandbox reports **any** non-2xx (`400 ticketReservation must not be empty`, `403 No payment method configured`, `404`) as a token problem. Do **not** mint a new token (you would lose the cart). Re-issue the single failing request through `CallWixSiteAPI` to read the real status and message.
+A `400`, `404` or `428` is about the request, not the token: read the message and fix the request. A `403` with an error code in its body is the API refusing that call for a visitor, also not the token: don't retry it. Do **not** mint a new token for it: a new token means a new, empty cart.
 
 ### 2. `POST /stores/v3/variants/query` → `404`
 
@@ -452,11 +476,23 @@ A cart or a checkout is not an order. An order exists only after `place-order` r
 
 ### 10. `428` from `/stores/v3/*`
 
-The store is on Catalog V1. Switch to STEP 2-V1; do not retry V3 endpoints or fall back to guessing.
+The store is on Catalog V1. Switch to STEP 2-V1; do not retry V3 endpoints or fall back to guessing. Calling `GetBusinessDetails` before STEP 2 avoids it.
 
 ### 11. `428 MISSING_DELIVERY_ADDRESS` / an empty delivery list
 
 `428 MISSING_DELIVERY_ADDRESS` from `available-delivery-methods` means the cart has no address yet: set one first (STEP 7, or only the country for STEP 8a), with the street in `addressLine`. An empty `availableDeliveryMethods` list with an address set is different: the store doesn't deliver there. Say so and give the business contact details; don't loop back to STEP 7.
+
+### 12. `400 Field 'productData' is not declared as filterable` (or `'directCategoriesInfo'`)
+
+The filter key was written as nested objects. Write the whole path as one dotted key: `"productData.productId"`, `"directCategoriesInfo.categories"`.
+
+### 13. `400 Invalid cursor. Sort or filter can not be specified together with cursor`
+
+For the next page, send `cursorPaging` with the cursor and nothing else in `query`.
+
+### 14. `400 fields [at index N] enum must be in [...]`
+
+A `fields` value that doesn't exist, such as `MEDIA`. Leave `fields` to the values STEP 2 lists; the main image comes without asking.
 
 ---
 
