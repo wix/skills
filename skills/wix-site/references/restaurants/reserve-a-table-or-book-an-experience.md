@@ -17,18 +17,29 @@ description: End-to-end visitor flow for Wix Table Reservations — answer "how 
 |---|---|
 | Visitor token | STEP 1 |
 | Business timezone | `GetBusinessDetails` → `timeZone` |
+| Business phone | `GetBusinessDetails` → `phone` |
 | `reservationLocationId`, `partySize.min/max`, `businessSchedule.periods`, `approval.mode` | STEP 2 |
 | Requested date + time converted to UTC in the business zone; party size within bounds | Visitor + date rules |
 | Guest `firstName` and `phone` (required), optional last name/email | Ask the visitor — do not fabricate |
 | Experience `id`, per-guest price, weekly schedule (experiences) | STEP 5 |
 
+`GetBusinessDetails` is one of the site MCP's tools and takes no arguments. Its answer holds a `Site details` object (verified 2026-12-22):
+
+```jsonc
+{ "timeZone": "America/New_York", "phone": "+1 212-555-0100", "siteDisplayName": "…" }   // "phone" is absent when the owner set none
+```
+
+When there is no `phone`, say you have no phone number for the restaurant; don't make one up.
+
 ## Decision tree
 
 - **"How many / open on Sunday?"** → STEP 1 + STEP 2 (one read answers both).
-- **"Table for N on <date> at <time>"** → STEP 2 → STEP 3 (slots) → STEP 4 (hold → reserve, or single-shot create).
+- **"Table for N on <date> at <time>"** → STEP 2 → STEP 3 (slots) → STEP 4a (hold as soon as the visitor picks a time) → ask for the guest details → STEP 4b (reserve).
+- **Party larger than `partySize.max`** → don't look for slots (every one reads `UNAVAILABLE`). When one piece of code reads the location and then the slots, have it compare the party with `partySize.max` first and return without the slot request. Say the most the site books online is `max` guests and give the business phone from `GetBusinessDetails` for larger groups. Offer to look for a smaller party if the visitor wants.
+- **Visitor won't give a phone number** → an online reservation needs one (`reservee.phone` is required). Say so once. If they still decline, give the business phone from `GetBusinessDetails` so they can book by phone. Don't invent a number, and don't send a page address: the site has no reservation page you can link to.
 - **"Tell me about <experience>"** → STEP 5; compute the next occurrence from the weekly schedule.
 - **"Book seats at <experience>"** → STEP 5 → STEP 4b (create reservation with `experienceId`).
-- On **`428 MUST_BE_PREMIUM`** at any write: stop, explain online reservations aren't enabled on this site, give phone/email from `GetBusinessDetails`.
+- On **`428 MUST_BE_PREMIUM`** at any write: stop, explain online reservations aren't enabled on this site, and write the business phone number from `GetBusinessDetails` in the same answer (call it if you haven't yet), so the visitor can book by phone. Reads give no sign of this gate, so STEP 4a holds before any details are asked for.
 
 ---
 
@@ -37,7 +48,8 @@ description: End-to-end visitor flow for Wix Table Reservations — answer "how 
 - Resolve "tomorrow / Friday / 7:30 pm" in the **business timezone**, then convert to UTC for `date`/`startDate` (`2026-09-17T19:30:00+03:00` → `2026-09-17T16:30:00Z`). Sending the local clock time with a `Z` suffix asks for the wrong hour (a 19:30 request became 22:30 local and returned `NON_WORKING_HOURS`).
 - Slot granularity is `timeSlotInterval` (15 min here); ask for `slotsBefore`/`slotsAfter` to offer neighbours.
 - Only `status: "AVAILABLE"` slots are bookable; `NON_WORKING_HOURS` and `UNAVAILABLE` are not.
-- A held reservation expires in **10 minutes**; collect the guest details before holding.
+- To find the visitor's time among the slots, compare instants, not text: `new Date(slot.startDate).getTime() === new Date(wanted).getTime()`. The same instant can be written `…T00:00:00Z` or `…T00:00:00.000Z`, and a text comparison then misses a slot that is there.
+- A held reservation expires in **10 minutes**. Hold right after the visitor picks a time, then ask for the guest details and reserve within those 10 minutes. If the hold expired, hold the same time again.
 
 ---
 
@@ -79,14 +91,14 @@ curl -X POST 'https://www.wixapis.com/table-reservations/reservations/v1/time-sl
 -d '{ "reservationLocationId": "<LOCATION_ID>", "date": "2026-09-17T16:30:00Z", "partySize": 4, "slotsBefore": 3, "slotsAfter": 3 }'
 ```
 
-→ `{ "timeSlots": [{ "startDate": "2026-09-17T16:30:00Z", "duration": 90, "status": "AVAILABLE", "manualApproval": false }, …] }`. Offer the AVAILABLE ones in local time. `check-time-slot` (same base, `/check-time-slot`) additionally **requires `duration`** — prefer `time-slots`.
+→ `{ "timeSlots": [{ "startDate": "2026-09-17T16:30:00Z", "duration": 90, "status": "AVAILABLE", "manualApproval": false }, …] }`. Offer the AVAILABLE ones in local time. Do not use `check-time-slot`: it answers a visitor `403` (verified 2026-12-14).
 
 ---
 
 ## STEP 4: Hold, then confirm
 
 ```bash
-# 4a hold (10-minute lock)
+# 4a hold (10-minute lock) — needs no guest details: send it as soon as the visitor picks a time
 curl -X POST 'https://www.wixapis.com/table-reservations/reservations/v1/reservations/hold' \
 -H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
 -d '{ "reservationDetails": { "reservationLocationId": "<LOCATION_ID>", "startDate": "2026-09-17T16:30:00Z", "partySize": 4 } }'
@@ -106,7 +118,7 @@ Single-shot alternative (also used for experiences): `POST https://www.wixapis.c
                    "reservee": { "firstName": "Maya", "lastName": "Adler", "phone": "+972520000000", "email": "maya@example.com" } } }
 ```
 
-On this (free-plan) site both `hold` and `reservations` return **`428 { "message": "site must be premium", "details": { "applicationError": { "code": "MUST_BE_PREMIUM" } } }`**. That is the expected gate — reading slots works, writing does not.
+On a site without a premium plan, `hold` and `reservations` return **`428 { "message": "site must be premium", "details": { "applicationError": { "code": "MUST_BE_PREMIUM" } } }`**. Reading the location and the slots works there, and nothing you can read tells the two kinds of site apart. That is why STEP 4a comes right after the visitor picks a time: on such a site you learn it before asking for their name and phone.
 
 ---
 
@@ -138,23 +150,23 @@ There is **no experience-scoped availability endpoint**: compute the next occurr
 
 ### 1. `428 MUST_BE_PREMIUM` ("site must be premium") on hold / reserve / create
 
-Online reservations need a premium plan even though the location reads `onlineReservationsEnabled: true`. Don't retry; give the visitor the phone and email.
+Online reservations need a premium plan even though the location reads `onlineReservationsEnabled: true`. Don't retry or look for another time. The answer that reports it must carry the business phone number `GetBusinessDetails` returns, written out; "contact the restaurant" without the number leaves the visitor with nothing to do.
 
 ### 2. Every slot is `NON_WORKING_HOURS`
 
 You sent local time with a `Z`. Convert to UTC from the business timezone first.
 
-### 3. `400 duration must not be empty` from `check-time-slot`
+### 3. `403` from `check-time-slot`
 
-Use `time-slots` (no duration needed) or pass `duration` in minutes.
+A visitor cannot call it. Use `time-slots` (STEP 3).
 
 ### 4. `404` on `/table-reservations/v1/reservations/held` or `/table-reservations/v1/reservations`
 
-The base is `/table-reservations/reservations/v1/…`; hold is `/reservations/hold`, confirm is `/reservations/{id}/reserve`, create is `/reservations`.
+Write the whole path, `v1` included: hold is `/table-reservations/reservations/v1/reservations/hold`, confirm is `/table-reservations/reservations/v1/reservations/{id}/reserve`, create is `/table-reservations/reservations/v1/reservations`. `/table-reservations/reservations/hold` answers `404`.
 
 ### 5. Reservee rejected
 
-`firstName` and `phone` are required for every online reservation; use a real E.164 number from the visitor.
+`firstName` and `phone` are required for every online reservation. Use the visitor's own number in E.164 form: remove spaces and dashes (`+353 86 555 0100` → `+353865550100`). With no phone, see the decision tree.
 
 ### 6. Expecting an experience "time slots" call
 
