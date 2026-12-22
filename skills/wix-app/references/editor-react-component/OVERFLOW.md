@@ -71,7 +71,7 @@ tracks can exceed the container even when the grid itself is correctly sized.
   the layout when columns would become too narrow to use.
 - Prefer fewer columns or wrapping to squeezing text and controls. A card with a
   title, text and a button needs about 240px: below a 480px component, such
-  cards take one column, and a button label stays on one line. An intrinsic
+  cards take one column, and a default button label fits on one line. An intrinsic
   collection can use the following pattern; the minimum never exceeds its
   container's content width:
 
@@ -88,12 +88,21 @@ tracks can exceed the container even when the grid itself is correctly sized.
   `minmax(280px, 1fr)` alone still overflows a slot narrower than 280px.
   This grid is suitable for a wrapping collection, not a substitute for a
   carousel's item/navigation contract.
-- For user-authored prose, use `overflow-wrap: anywhere` so a long word or URL
-  cannot widen the layout. It also lets a flex or grid item shrink to one
+- Any text prop can get long: button labels, badges, prices and menu items, not
+  only prose. Set `overflow-wrap: anywhere` on the root, which its text
+  inherits, so a long word or URL cannot widen the layout. Do not put
+  `white-space: nowrap` on prop text unless the same rule truncates it with
+  `overflow: hidden` and `text-overflow: ellipsis`; make room for the default
+  label instead. `anywhere` also lets a flex or grid item shrink to one
   letter: when the component narrows, stack side content (prices, controls)
   under the text or reduce insets before ordinary words fragment, and reflow
   instead of shrinking text below body size. Use truncation only when the
   product intends it and essential content remains available.
+- Let longer text push what follows it, never paint over it. Text beside other
+  text or a control stays in normal flow, flex or grid, and its box grows: use
+  `min-height` or `minmax(56px, auto)` rows for keys, tiles and buttons, not a
+  fixed `height`. Absolute positioning or a negative margin sized for the
+  default copy puts a second line on top of the neighbor.
 - Constrain images/media to the space available; preserve aspect ratio or use
   an intentional fitted media frame. Check fixed-size media plus adjacent text,
   padding, borders, and gaps together.
@@ -133,6 +142,8 @@ When a runnable browser preview is available, exercise the actual component:
    rounding), and inspect descendant bounds. For bounded height, also compare
    `scrollHeight` and `clientHeight`. An intentional scroll region/track may
    exceed its client size, but its content must remain reachable and contained.
+   With every text prop set to a long value, also check that no two texts
+   intersect: that is a failure even when nothing leaves the component.
    Check the component itself: a page ancestor may clip overflow while the
    document has no horizontal scrollbar. Conversely, shadows/overlays do not
    automatically mean the content layout is broken.
