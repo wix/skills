@@ -273,8 +273,7 @@ Update a PROPOSED recommendation. Only `title`, `reasoning`, `urgency`, `advice`
       "params": { "discount": 20 },
       "successCriteria": "20% discount applied"
     }
-  },
-  "fieldMask": { "paths": ["advice"] }
+  }
 }
 ```
 
@@ -410,7 +409,7 @@ Step 3: Present recommendations to merchant (include id + revision)
 Step 4: On each merchant action:
   - APPROVE: Approve → MarkExecuting → apply the change → MarkDone or MarkFailed
   - REJECT:  Reject (with reason, permanent flag)
-  - MODIFY:  Update (field mask) → stays PROPOSED → re-present
+  - MODIFY:  Update (send only the changed fields) → stays PROPOSED → re-present
 ```
 
 **Rules**:
