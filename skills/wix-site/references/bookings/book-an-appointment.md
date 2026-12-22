@@ -35,7 +35,7 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 - **"Book me X [with <staff>] <day> [at <time>]"** → STEP 1 → STEP 2 → STEP 3 (with `resourceIds` if staff named) → STEP 5 (collect details) → STEP 4 (re-validate) → STEP 6 → STEP 7.
 - **Availability question about a `CLASS` service** ("when is the next yoga class?", "any spots on Friday?") → STEP 1 → STEP 2 → STEP 3-CLASS. Answer from the sessions and stop; do not create a booking.
 - **"Book me into <class> <day> [at <time>]"** → STEP 1 → STEP 2 → STEP 3-CLASS → STEP 5 → STEP 6 (class body) → STEP 7.
-- **The visitor wants to fill in their details on the site, not in chat** → STEP 1 → STEP 2 → STEP 3 (STEP 3-CLASS for a class) → "If the visitor prefers to enter their details on the site" (end of STEP 5), which either ends with the site's booking page or continues to STEP 4 → STEP 6 → STEP 7. Get Form Summary is not needed on this path.
+- **The visitor wants to fill in their details on the site, not in chat** → STEP 1 → STEP 2 → STEP 3 (STEP 3-CLASS for a class) → "If the visitor prefers to enter their details on the site" (end of STEP 5) → STEP 4 → STEP 6 → STEP 7. Get Form Summary is not needed on this path.
 
 **Run STEP 5 to STEP 7 only when the visitor asked to book.** STEP 6 creates a booking and STEP 7 can confirm it and take the slot, so never run them for an availability question.
 
@@ -124,7 +124,7 @@ If `pagingMetadata.total` > 100, repeat with `paging.offset`.
     },
     "category": { "name": "Our Services" },
     "urls": {
-      "calendarPage": { "url": "https://www.example.com/booking-calendar/haircut" }   // ← the service's booking page on the site. A bare path with no https:// means the site has no such page (STEP 5)
+      "calendarPage": { "url": "https://www.example.com/booking-calendar/haircut" }   // ← do not send: on a headless site it answers 404, full https:// link or not (STEP 5)
     }
   }],
   "pagingMetadata": { "count": 3, "total": 3 }
@@ -310,10 +310,9 @@ curl -X GET 'https://www.wixapis.com/form-schema-service/v4/forms/00000000-0000-
 
 ### If the visitor prefers to enter their details on the site
 
-Do not press for the details in chat. The visitor can enter them on the site; where depends on the service's `urls.calendarPage.url` from STEP 2:
+Do not press for the details in chat. The visitor enters them on the checkout page. Re-validate the slot (STEP 4; a class skips it), create the booking without `formSubmission` (STEP 6, everything else the same) and go to STEP 7, always ending with the checkout URL (7d) even when nothing is due now: the visitor enters their name, email and phone on the checkout page, and the confirmed booking carries them (verified 2026-12-11 on a headless site with the default booking form). If Create Booking refuses the request because form fields are missing, ask for them in chat.
 
-- **A full `https://…` address** → send it, with the date and time you found free. The visitor picks the time and fills in the form on that page. Do not create a booking as well.
-- **A bare path such as `/booking-calendar/haircut`** → the site has no booking page (a headless site), and the path answers 404 on the site's address. Do not send it, or `urls.servicePage.url`. Re-validate the slot (STEP 4; a class skips it), create the booking without `formSubmission` (STEP 6, everything else the same) and go to STEP 7, always ending with the checkout URL (7d) even when nothing is due now: the visitor enters their name, email and phone on the checkout page, and the confirmed booking carries them (verified 2026-12-11 on a headless site with the default booking form). If Create Booking refuses the request because form fields are missing, ask for them in chat.
+Do not send the service's `urls.calendarPage.url` or `urls.servicePage.url` instead. A headless site has no booking pages, and its links answer 404 whether they come as a bare path (`/booking-calendar/haircut`) or a full `https://…` address; nothing in the answer tells the two kinds of site apart. The checkout page works on both (Common pitfalls 12).
 
 Do **not** create a redirect session to get a booking form (Common pitfalls 10).
 
@@ -620,7 +619,7 @@ Create Booking was sent with no `slot.resource`. **Resolution:** send a staff me
 
 ### 12. Sending a booking page that does not exist
 
-`urls.calendarPage.url` and `urls.servicePage.url` are bare paths (`/booking-calendar/…`, `/service-page/…`) on a site with no Wix Bookings pages, and both answer 404 there. **Resolution:** send them only when they are full `https://…` addresses; otherwise book through STEP 6 and STEP 7.
+`urls.calendarPage.url` and `urls.servicePage.url` answer 404 on a headless site, which has no Wix Bookings pages: as bare paths (`/booking-calendar/…`, `/service-page/…`) on some sites, as full `https://…` addresses on others (seen 2026-12-14). **Resolution:** don't send them; book through STEP 6 and STEP 7, where the visitor finishes on the checkout page.
 
 ---
 
