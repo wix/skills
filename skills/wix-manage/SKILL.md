@@ -86,7 +86,7 @@ Report how fast a Wix site is for its real visitors — the Core Web Vitals (LCP
 ## Blog
 
 ### [How to Create Blog Posts](references/blog/how-to-create-blog-posts.md)
-Creates and publishes blog posts using Blog Posts API. Covers resolving the required author memberId (including creating an author member when the site has none), Ricos rich content format, image upload via Media Manager, category/tag assignment, and bulk post creation.
+Writes new blog posts for a Wix site and saves them as drafts or publishes them, using the Blog Posts API. Covers planning a post from the user's request and the site's business, language and location, writing it as Ricos rich content, adding images through Media Manager, resolving the required author memberId (including creating an author member when the site has none), category and tag assignment, and bulk post creation.
 
 ### [Find and Update Blog Posts](references/blog/find-and-update-blog-posts.md)
 "Finds a site's live blog posts and changes existing posts and drafts through the Wix Blog REST APIs. Covers looking up published posts by title, publish date, category or tag (including the newest and the first post ever), editing an existing post (adding or changing a sentence, paragraph or link in its text, its cover image, excerpt, categories and tags), publishing a draft, moving a live post back to drafts, and deleting or restoring posts. Use whenever the user names a post that already exists on the blog: to find it, change its content, publish, unpublish or delete it; writing a new post is How to Create Blog Posts."
