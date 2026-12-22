@@ -29,7 +29,7 @@ description: End-to-end visitor flow for Wix Events — answer "what's on / whic
 - **"Only the <category> events"** → STEP 2 with `fields: ["CATEGORIES"]`, filter client-side on `categories.categories[].name`.
 - **"Tell me about X / how much are tickets?"** → STEP 2 + STEP 3 (ticketed only).
 - **"I'll come" / "I can't come" (free event)** → STEP 2 → STEP 4. `status: "YES"`; `"NO"` only when `registration.rsvp.responseType === "YES_AND_NO"`.
-- **"Cancel my registration" / "I said yes but can't come now"** → STEP 6: a visitor cannot cancel or change an RSVP through the API.
+- **"Cancel my registration" / "I said yes but can't come now"** → STEP 6: answer without an RSVP call. A visitor cannot look up, cancel or change an RSVP through the API.
 - **"Get me N tickets"** → STEP 2 → STEP 3 → STEP 5: quote the ticket types and prices, and send the visitor to the event's page to buy. Do not reserve tickets for them (STEP 5 says why). No `eventPageUrl` → the site has no event page (STEP 5).
 - **"Add to calendar"** → STEP 2: `calendarUrls.google` / `calendarUrls.ics`.
 
@@ -148,7 +148,11 @@ If `eventPageUrl` is missing, check that STEP 2 asked for `"URLS"` in `fields`. 
 
 ## STEP 6: Cancel or change an RSVP
 
-A visitor cannot. Delete RSVP and Update RSVP need an owner permission and answer the visitor token `403 WIX_EVENTS.MANAGE_RSVP permission required`. A new RSVP with `"status": "NO"` does not cancel an earlier `YES`: both stay on the guest list (verified 2026-12-14).
+A visitor cannot, and there is nothing to look up first. Make no RSVP call for this request and do not search the API reference for another way: there is none for a visitor.
+
+- Query RSVPs and Search RSVPs answer the visitor token `403 WIX_EVENTS.READ_RSVP permission required` (verified 2026-12-22), so the visitor's registration cannot be found.
+- Delete RSVP and Update RSVP answer `403 WIX_EVENTS.MANAGE_RSVP permission required`.
+- A new RSVP with `"status": "NO"` does not cancel an earlier `YES`: both stay on the guest list (verified 2026-12-14).
 
 Tell the visitor you could not cancel it from the chat, and that the organiser can remove them: give the business's contact details from `GetBusinessDetails`. Do not create a `NO` RSVP to stand in for a cancellation.
 
@@ -164,9 +168,9 @@ When it holds no contact field, say you have no contact details for the organise
 
 ## Common errors and how to avoid them
 
-### 1. `403 WIX_EVENTS.MANAGE_RSVP permission required`
+### 1. `403 WIX_EVENTS.MANAGE_RSVP permission required` or `403 WIX_EVENTS.READ_RSVP permission required`
 
-You tried to delete or update an RSVP. A visitor cannot: see STEP 6. (Both `ExecuteWixAPI` and `CallWixSiteAPI` return the API's real status and message; verified 2026-12-22: the same status and error body came back through each.)
+You tried to delete, update, query or search an RSVP. A visitor cannot: see STEP 6. (Both `ExecuteWixAPI` and `CallWixSiteAPI` return the API's real status and message; verified 2026-12-22: the same status and error body came back through each.)
 
 ### 2. `400 rsvp.firstName must not be empty`
 
