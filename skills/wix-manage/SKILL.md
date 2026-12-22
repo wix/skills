@@ -577,6 +577,12 @@ Reads a Wix partner's standing in the Wix Partners Program — their level (Pion
 
 ## Stores
 
+- **Choose the product API from the target site's catalog version.** Use Catalog V3 when the target site's context confirms V3. If context says V1, omits the version, or gives conflicting information, call [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) for that site first. Send only `GET https://www.wixapis.com/stores/v3/provision/version` and wait for the response before searching for product methods, documentation or schemas. Use Catalog V1 only when `catalogVersion` is `V1_CATALOG`.
+- **Find, price-check, or list products on a Catalog V1 site** → Open [Query Products (Catalog V1)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/query-products-catalog-v1) before looking up product endpoints.
+- **Replace existing products** → Before searching for API methods, open [Create Product (Catalog V3)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/create-product-catalog-v3) for Catalog V3 or an unknown version, or [Create Product (Catalog V1)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/create-product-catalog-v1) for confirmed Catalog V1. If one replacement is blocked, create only the ready listings the merchant approved and end the turn with all originals intact. Delete originals only after every requested replacement is verified and the merchant has approved deletion.
+- **Create a named product with no approved selling price** → Read [Create Product (Catalog V3)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/create-product-catalog-v3) and ask for the price before looking up site context or API methods when the store uses Catalog V3 or its version is unknown.
+- **Update a product or preview a bulk rename on a V3 or unconfirmed catalog** → Open [Update Product with Options (Catalog V3)](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/update-product-with-options-catalog-v3) before product lookup or method discovery. The recipe covers shipping weight and unit conversion. For a partial text edit, retrieve and patch the existing Rich Content document with the current revision.
+
 ### [Change Store Currency](references/stores/change-store-currency.md)
 Changes the store's payment currency through Site Properties and explains delayed currency updates in catalog responses.
 
@@ -584,10 +590,10 @@ Changes the store's payment currency through Site Properties and explains delaye
 Helps a Wix store sell on TikTok after it adds its products to a TikTok for Business catalog through the TikTok Catalog sales channel: a short note on why TikTok suits the business, then a plan the owner picks from, covering product readiness for TikTok's catalog, the TikTok Pixel, a TikTok discount code, TikTok posts and an ad with TikTok Ads. Use when the owner says their store is connected to TikTok, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
 
 ### [Create Product (Catalog V1)](references/stores/create-product-catalog-v1.md)
-Create products using the Catalog V1 Products API. Use this recipe when the site's catalog version is CATALOG_V1. Covers simple product creation, product with options, and key V1 request structure differences from V3.
+Creates and replaces products on Catalog V1 sites. Covers simple products, options, verification of saved values, and protection of originals during partial replacements.
 
 ### [Create Product (Catalog V3)](references/stores/create-product-catalog-v3.md)
-Read this recipe first for any Catalog V3 product creation, replacement, or readiness question, including what is still needed before adding a product. A catalog write requires a product name and a merchant-approved selling price. With no product identified, offer image upload or text description. With no approved price, return an unsaved draft and ask what price to use. Covers single and bulk creation, inventory, digital downloads, images, options, variants, and SKUs.
+Creates or replaces Wix Stores products on Catalog V3 and checks readiness when the version is uncertain. Covers price approval, single and bulk creation, inventory, downloads, images, options, variants, SKUs, verification and safe replacement.
 
 ### [Find Products (Query and Search, Catalog V3)](references/stores/find-products-query-and-search-catalog-v3.md)
 Find, search, query, and list products from a Wix Store using Catalog V3 Search Products, Query Products, Get Product, and Query Inventory Items: by name, SKU, option choice, stock status, or price, with sorting and paging; reading one product's variants and details; and listing products with their variant count and stock.
@@ -596,7 +602,7 @@ Find, search, query, and list products from a Wix Store using Catalog V3 Search 
 Helps a Wix store sell on Google after it connects through the Google & YouTube or Google Catalog sales channel: a short note on why Google suits the business, then a plan the owner picks from, covering product readiness for Google's rules, cart reminders, YouTube Shorts and a Shopping campaign with Google Ads with Wix. Use when the owner says their store is connected to Google or YouTube, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
 
 ### [Query Products (Catalog V1)](references/stores/query-products-catalog-v1.md)
-Query and list products from a Wix Store using the Catalog V1 Query Products endpoint. Use this recipe when the site's catalog version is CATALOG_V1. Covers basic queries, filtering, sorting, and paging.
+Finds products and checks prices on Catalog V1 sites. Covers catalog version lookup, filtering, sorting, and pagination.
 
 ### [Pinterest Catalogs Sales Plan](references/stores/pinterest-catalogs-sales-plan.md)
 Helps a Wix store sell on Pinterest after it uploads its product catalog to a Pinterest business account through the Pinterest Catalogs sales channel: a short note on why Pinterest suits the business, then a plan the owner picks from, covering product readiness for Pinterest's catalog rules and a month of scheduled Pins that link to the products. Use when the owner says their store is connected to Pinterest, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.
@@ -608,7 +614,7 @@ Organizes a Wix Store's products into categories with the Catalog V3 Categories 
 Changes the stock and pre-order settings of existing Catalog V3 product variants through their inventory items. Covers finding a variant's inventory item by product name or SKU, setting a quantity, adding or removing units, marking a variant in or out of stock, starting or stopping quantity tracking, and enabling or disabling pre-orders with a message and a limit.
 
 ### [Update Product with Options (Catalog V3)](references/stores/update-product-with-options.md)
-Start here for existing Catalog V3 product updates, including digital products that fail at add-to-cart with ITEM_NOT_FOUND_IN_CATALOG. Includes name lookup, Get Product, and PATCH in one flow, plus importing a supplied PDF and attaching it to the existing variant. Covers options, variant prices and SKUs, variant shipping weight in the site's weight unit, product visibility (hide/unhide through `visible`, never delete), description edits that preserve Rich Content, and revision-based updates. Read another recipe only for a field or operation this flow does not cover.
+Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, variant options, prices, SKUs, shipping weight, visibility, and attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG.
 
 ### [Meta Catalog Sales Plan](references/stores/meta-catalog-sales-plan.md)
 Helps a Wix store sell on Instagram and Facebook after it connects to Meta through the Meta Catalog sales channel: a short note on why those channels suit the business, then a plan the owner picks from, covering product readiness for Meta's catalog, social posts, a discount email, cart reminders and a sales ad. Use when the owner says their store is connected to Instagram or Facebook, or asks what to do next to sell there. Its product check needs Catalog V3. Doesn't connect the channel or check whether it's connected.

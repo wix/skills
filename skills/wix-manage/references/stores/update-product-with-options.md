@@ -1,6 +1,6 @@
 ---
 name: "Update Product with Options (Catalog V3)"
-description: "Start here for existing Catalog V3 product updates, including digital products that fail at add-to-cart with ITEM_NOT_FOUND_IN_CATALOG. Includes name lookup, Get Product, and PATCH in one flow, plus importing a supplied PDF and attaching it to the existing variant. Covers options, variant prices and SKUs, variant shipping weight in the site's weight unit, product visibility (hide/unhide through `visible`, never delete), description edits that preserve Rich Content, and revision-based updates. Read another recipe only for a field or operation this flow does not cover."
+description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, variant options, prices, SKUs, shipping weight, visibility, and attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG.
 ---
 **RECIPE**: Business Recipe - Updating a Wix Store Product (Catalog V3)
 
@@ -8,12 +8,18 @@ Use this recipe to update an existing Catalog V3 product: storefront visibility,
 
 ## Before Any Product Update
 
+If the target site already reports V3, go straight to the product lookup. For a V1 app label, missing or conflicting context, resolve the version **before searching for V1 methods**. A V1 HTML update can discard V3 links and formatting. Use [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) once. Send `GET https://www.wixapis.com/stores/v3/provision/version` without a body and read `catalogVersion` from the response. For `V3_CATALOG`, use the V3 flow below even if the site context said V1. For confirmed `V1_CATALOG`, stop this API flow, explain that the store uses Catalog V1, and share the store’s Products list link from [Stores Dashboard Navigation](stores-dashboard-navigation.md#catalog-pages-wix-stores).
+
+For edits that preserve any part of an existing description, use the [Edit the Existing Description](#edit-the-existing-description) request table directly. It includes the lookup, revision read, PATCH, and response fields for adding or removing text.
+
 Use the examples below directly. They include the request and response fields needed for the documented operations. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
+
+For a bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products).
 
 Every Catalog V3 product update is revision-based:
 
 - If the user gives a product name instead of a product ID, use [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) and choose the exact product name match.
-- Use [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) to retrieve the current product, its `product.revision`, and its existing variants. Search Products and Query Products responses do not include `variantsInfo.variants`, so a variant or price update assembled from a search result sends an empty variants array and is rejected. Re-read the product before every variant-level update.
+- For a single-product update or a variant-level update, use [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) to retrieve the current product, its `product.revision`, and its existing variants. Search Products and Query Products responses do not include `variantsInfo.variants`, so a variant or price update assembled from a search result sends an empty variants array and is rejected. Re-read the product before every variant-level update.
 - Include `product.id` and the current `product.revision` in every [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) PATCH body.
 - Update Product is a partial update: only `product`, `product.id`, and `product.revision` are required, and top-level fields you omit (for example `name`, `ribbon`, `brand`) are left unchanged. The full-array overwrite rule applies only to the repeated fields `options`, `modifiers`, and `variantsInfo.variants`.
 - Get Product returns a default set of fields. When an update keeps or carries over existing projected data, request that data in `fields` before building the PATCH. For any edit that keeps part of the existing product description, request `DESCRIPTION`; a read without it has no Rich Content document to preserve.
@@ -52,6 +58,45 @@ curl -X GET "https://www.wixapis.com/stores/v3/products/{productId}?fields=DESCR
 
 `product.description` is returned only when `DESCRIPTION` is requested. Request every other projected field that you need to carry over with its documented `fields` value as well.
 
+### Updating multiple products
+
+For a bulk change that must include every match, use [Query Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/query-products), especially after an import. Send `POST https://www.wixapis.com/stores/v3/products/query` with `{"fields":[],"query":{"cursorPaging":{"limit":100}}}`. Keep `fields: []` for the default projection and [read every page](find-products-query-and-search-catalog-v3.md#step-5-handling-pagination) before writing. Retain the matching products' `id`, `revision`, and current values.
+
+For an exact prefix rename, match each `products[].name` with case-sensitive `startsWith(prefix)` and remove only that prefix. Check that all proposed names are non-empty. If the merchant explicitly approved applying the change to all products matching the stated rule, resolve all matches and proceed. Otherwise report the count and requested before-and-after names, ask for approval, and end the turn. If the approved match set changes, ask again.
+
+When the merchant has approved the scope, send `POST https://www.wixapis.com/stores/v3/bulk/products/update`. Include each product's current revision. If the lookup omits it, [get the product by ID](#get-the-current-revision) and verify it still matches the approved scope before writing.
+
+```json
+{
+  "products": [{ "product": { "id": "<productId>", "revision": "4", "name": "Tee" } }],
+  "returnEntity": true
+}
+```
+
+[Bulk Update Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/bulk-update-products) accepts up to 100 products, 100 options, 100 modifiers, 100 info sections, and 1,000 variants per request. For edits that send nested arrays, split between products so each product's arrays stay complete. If a revision conflict rejects an item, read its current state, check that it still belongs to the approved scope, and recompute the change before retrying.
+
+Match each result to the planned update by `results[].itemMetadata.id` or `results[].item.id`. Check `itemMetadata.success` and the saved fields in `item`. For the example above, a successful result looks like this:
+
+```json
+{
+  "results": [{
+    "itemMetadata": { "id": "<productId>", "success": true },
+    "item": { "id": "<productId>", "revision": "5", "name": "Tee" }
+  }]
+}
+```
+
+For each planned change, count it as verified only after comparing the returned ID and saved name with the requested values:
+
+```js
+const saved = result?.item;
+const verified = result?.itemMetadata?.success === true &&
+  saved?.id === expected.id &&
+  saved.name === expected.name;
+```
+
+Use Get Product by ID if a successful or missing result leaves the saved fields unclear. Keep requested and saved values separate during verification. Report the matched and verified counts, per-item failures, and IDs that still need verification. If a batch request fails with an unknown outcome, keep earlier outcomes and check the affected products before retrying.
+
 ## Common Update Patterns
 
 ### Hide or Show a Product
@@ -84,7 +129,9 @@ Visibility behaviour to report back accurately:
 
 ### Prepare a Price or SKU Update
 
-For an existing variant's SKU, execute this worked example with the requested product name, option choices, and SKU. It supplies the complete [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products), [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product), and [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) requests in one API execution. If a product ID was supplied, use it for Get Product and skip Search Products. For a single variant without options, use an empty `requestedChoices` object. Look up additional schemas only when the update needs a field outside this flow or a documented call fails.
+For a price or SKU change, run this complete flow with the requested product, option choices, and new value. To set a price, set `change` to `{ amount: "25" }` with the requested amount. The flow supplies the complete [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products), [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product), and [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) requests in one API execution. If a product ID was supplied, use it for Get Product and skip Search Products. For a single variant without options, use an empty `requestedChoices` object. Look up additional schemas only when the update needs a field outside this flow or a documented call fails.
+
+Query Products is a fallback after Search returns no exact match across its pages. If Search finds a match, use its ID for Get Product. If Search finds multiple exact matches, ask for the ID.
 
 Use the current revision and both complete arrays in every variant PATCH. Include `options: []` for a product without options. Get Product projects choice names for matching, plus permitted cost and choice media to carry forward. The patch body keeps writable variant fields and drops calculated and read-only data.
 
@@ -92,11 +139,11 @@ Use the current revision and both complete arrays in every variant PATCH. Includ
 async function () {
   const productName = "Classic Tee";
   const requestedChoices = { Size: "Large" };
-  const sku = "TEE-L-001";
+  const change = { sku: "TEE-L-001" };
 
   const catalogUrl = "https://www.wixapis.com/stores/v3/products";
-  const productIds = new Set();
-  for (const method of ["search", "query"]) {
+  async function findExactProductIds(method) {
+    const ids = new Set();
     const cursorPaging = { limit: 100 };
     let request = method === "search" ? { filter: { name: productName }, cursorPaging } : { cursorPaging };
     while (true) {
@@ -106,23 +153,29 @@ async function () {
         body: { [method]: request }
       });
       for (const product of data.products ?? []) {
-        if (product.name.toLowerCase() === productName.toLowerCase()) productIds.add(product.id);
+        if (product.name.toLowerCase() === productName.toLowerCase()) ids.add(product.id);
       }
       if (!data.pagingMetadata?.hasNext) break;
       const next = data.pagingMetadata.cursors?.next;
       if (!next || next === request.cursorPaging.cursor) throw new Error("Incomplete product lookup");
       request = { cursorPaging: { limit: 100, cursor: next } };
     }
-    if (productIds.size) break;
+    return ids;
   }
+  const searchIds = await findExactProductIds("search");
+  const productIds = searchIds.size ? searchIds : await findExactProductIds("query");
   // Ask for the exact name or ID from this result without repeating the catalog scan.
   if (!productIds.size) return { updated: false, productName, reason: "No exact match in the catalog" };
   if (productIds.size > 1) return { updated: false, productName, matchingIds: [...productIds] };
   const [productId] = productIds;
   const productUrl = `${catalogUrl}/${productId}`;
+  const getFields = [
+    "VARIANT_OPTION_CHOICE_NAMES", "MERCHANT_DATA",
+    "PRODUCT_CHOICES_MEDIA_REFERENCES", "PRODUCT_CHOICES_DISPLAY_IMAGE"
+  ];
   const { data: getResponse } = await wix.request({
     method: "GET",
-    url: `${productUrl}?fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE`
+    url: productUrl + "?" + getFields.map(field => "fields=" + field).join("&")
   });
   const product = getResponse.product;
 
@@ -160,9 +213,15 @@ async function () {
   const matches = variants.filter(variant => Object.entries(requestedChoices).every(([optionName, choiceName]) =>
     variant.choices.some(({ optionChoiceNames: choice }) =>
       choice.optionName === optionName && choice.choiceName === choiceName)));
-  if (matches.length !== 1) throw new Error("Clarify which variant should receive the SKU change");
-  const variantId = matches[0].id;
-  matches[0].sku = sku;
+  if (matches.length !== 1) throw new Error("Clarify which variant should receive the change");
+  const targetVariant = matches[0];
+  const variantId = targetVariant.id;
+  const changesPrice = change.amount !== undefined;
+  if (changesPrice) {
+    targetVariant.price.actualPrice.amount = change.amount;
+  } else {
+    targetVariant.sku = change.sku;
+  }
 
   const { data: saved } = await wix.request({
     method: "PATCH",
@@ -170,17 +229,16 @@ async function () {
     body: { product: variantPatchProduct }
   });
   const savedVariant = saved.product.variantsInfo.variants.find(variant => variant.id === variantId);
-  if (savedVariant?.sku !== sku) throw new Error("The PATCH response did not verify the saved SKU");
+  if (changesPrice) {
+    const amount = savedVariant?.price?.actualPrice?.amount;
+    if (!amount || Number(amount) !== Number(change.amount)) {
+      throw new Error("The PATCH response did not verify the saved price");
+    }
+    return { productId: saved.product.id, variantId, amount };
+  }
+  if (savedVariant?.sku !== change.sku) throw new Error("The PATCH response did not verify the saved SKU");
   return { productId: saved.product.id, variantId, sku: savedVariant.sku };
 }
-```
-
-For a price change, reuse the lookup, Get Product projection, and writable patch builder above. Apply the price to the requested variant and verify its saved amount by ID in the PATCH response. For a simple product:
-
-```javascript
-if (variants.length !== 1) throw new Error("Clarify which variants should receive the price change");
-variants[0].price.actualPrice.amount = "25"; // requested price
-const pricePatchBody = { product: variantPatchProduct };
 ```
 
 ### Attach a Digital File
@@ -318,7 +376,8 @@ Read [Author Ricos Rich Content](../rich-content/author-ricos-rich-content.md) w
 
 | Call | Request | Response fields used next |
 |---|---|---|
-| Search Products, when given a name | Use [Find the product by name](#find-the-product-by-name), including the direct catalog fallback when needed. | `products[]` contains `id` and `name`; select the product using the name-matching guidance above. |
+| Search Products, when given a name | `POST https://www.wixapis.com/stores/v3/products/search` with `{"search":{"filter":{"name":"{productName}"},"cursorPaging":{"limit":100}}}`. | Read `products[].id` and `products[].name`. Resolve the exact name using [the lookup and paging rules](#find-the-product-by-name). |
+| Query Products, if Search returns no exact match | `POST https://www.wixapis.com/stores/v3/products/query` with `{"query":{"cursorPaging":{"limit":100}}}`. | Follow `pagingMetadata.cursors.next` while `pagingMetadata.hasNext` is true. Resolve a unique `products[].id` by matching `products[].name`. |
 | Get Product | `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=DESCRIPTION` | `product.id`, `product.revision`, and the full `product.description`. |
 | Update Product | `PATCH https://www.wixapis.com/stores/v3/products/{productId}` with `{ product: { id, revision, description }, fields: ["DESCRIPTION"] }`, using the read ID/revision and complete edited document. | `product.description` verifies the edit; `product.revision` is the new revision. |
 
@@ -622,13 +681,15 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 
 Shipping weight belongs to the variant: `variantsInfo.variants[].physicalProperties.weight`, a number in the site's weight unit. The unit is a site-wide, read-only setting at `product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit` (`KG` or `LB`). Get Product returns it only when `fields` includes `WEIGHT_MEASUREMENT_UNIT_INFO`; the default read omits it.
 
-1. Use the name lookup above, then Get Product with the preparation read plus the unit: `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=WEIGHT_MEASUREMENT_UNIT_INFO&fields=VARIANT_OPTION_CHOICE_NAMES&fields=MERCHANT_DATA&fields=PRODUCT_CHOICES_MEDIA_REFERENCES&fields=PRODUCT_CHOICES_DISPLAY_IMAGE`.
+1. Run the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) in one execution. For a product name, start with `POST https://www.wixapis.com/stores/v3/products/search`. Add `"WEIGHT_MEASUREMENT_UNIT_INFO"` to its `getFields` array and use the weight update below. Use the example’s request bodies directly.
 2. Convert the requested value to the returned unit in code, in either direction (1 kg = 2.20462262 lb). A value given without a unit is already in the site's unit.
 3. Use the writable patch builder in **Prepare a Price or SKU Update**, select the target variants, and compare their saved weights to the requested weight. If they already match, report the saved value and unit. Otherwise, set `physicalProperties.weight` only on the targets. A named choice (`Size = Large`) selects exactly one variant, as in the SKU example; if it matches none or several, ask the user. Set every variant only when the product has one variant or the user asked for all of them; otherwise ask which variant they mean. The other variants stay in the body unchanged.
 4. Send the PATCH with top-level `fields: ["WEIGHT_MEASUREMENT_UNIT_INFO"]`, in the same execution as the lookup and read. Do not send `product.physicalProperties`: product-level `physicalProperties` is accepted on create (see [Create Product (Catalog V3)](create-product-catalog-v3.md)) but not on update, where the unit cannot be changed and a PATCH that carries it is rejected with `400 productType cannot be provided with any these fields: physical_properties`.
-5. Confirm from the PATCH response: `product.variantsInfo.variants[].physicalProperties.weight` on the retained variant IDs, and the unit at `product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit`. Report both value and unit to the user, for example "0.5 kg (stored as 1.1023 lb, the store's unit)".
+5. Confirm the saved weight and unit on the retained variants and check that product visibility matches the initial read. Report the weight and its stored unit, for example "0.5 kg (stored as 1.1023 lb, the store's unit)".
 
-In the [price/SKU example](#prepare-a-price-or-sku-update), use the Get Product URL from step 1 and replace everything from `const matches` through the final return with this snippet. Set `allVariants` to `true` only when the user requests every variant. For a weight supplied without a unit, set `requested.unit` to the returned `unit`.
+If a correctly formed PATCH for a previously read product returns HTTP 404 or 500, read the same product ID once to check whether the weight saved. Retry once only when the same product can be read and its weight still needs updating. Use its latest revision and retain product and variant visibility.
+
+In the [price/SKU example](#prepare-a-price-or-sku-update), replace everything from `const matches` through the final return with this snippet. Set `allVariants` to `true` only when the user requests every variant. For a weight supplied without a unit, set `requested.unit` to the returned `unit`.
 
 ```javascript
 const unit = product.physicalProperties?.weightMeasurementUnitInfo?.weightMeasurementUnit;
@@ -649,21 +710,29 @@ if (!choice && !allVariants && variants.length !== 1) throw new Error("Clarify w
 const alreadySet = targets.every(variant => variant.physicalProperties?.weight === weight);
 if (alreadySet) return { weight, unit, updated: false };
 for (const variant of targets) variant.physicalProperties = { ...variant.physicalProperties, weight };
+if (typeof product.visible === "boolean") variantPatchProduct.visible = product.visible;
 const { data: saved } = await wix.request({
   method: "PATCH",
   url: productUrl,
   body: { product: variantPatchProduct, fields: ["WEIGHT_MEASUREMENT_UNIT_INFO"] }
 });
-const savedUnit = saved.product.physicalProperties.weightMeasurementUnitInfo.weightMeasurementUnit;
-const savedVariants = saved.product.variantsInfo.variants;
-if (savedUnit !== unit || !targets.every(target => savedVariants.some(variant =>
-  variant.id === target.id && variant.physicalProperties?.weight === weight))) {
-  throw new Error("The PATCH response did not verify the requested weight and unit");
+const verified = item =>
+  item?.physicalProperties?.weightMeasurementUnitInfo?.weightMeasurementUnit === unit &&
+  item.visible === product.visible &&
+  targets.every(target => item.variantsInfo?.variants?.some(variant =>
+    variant.id === target.id && variant.visible === target.visible &&
+    variant.physicalProperties?.weight === weight));
+if (!verified(saved.product)) {
+  // Confirm incomplete or inconsistent PATCH data without writing twice.
+  const { data } = await wix.request({
+    method: "GET", url: productUrl + "?" + getFields.map(field => "fields=" + field).join("&")
+  });
+  if (!verified(data.product)) throw new Error("Could not verify weight, unit, and visibility");
 }
-return { weight, unit: savedUnit, updated: true };
+return { weight, unit, updated: true };
 ```
 
-For a simple product (one variant, no options) on a `KG` site whose variant has no SKU, barcode, cost or other state yet, the request is:
+For a visible product with one visible variant, no options, and no other variant fields to preserve, this example updates the weight on a `KG` site:
 
 ```bash
 curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
@@ -673,10 +742,12 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
     "product": {
       "id": "{productId}",
       "revision": "{currentRevision}",
+      "visible": true,
       "options": [],
       "variantsInfo": {
         "variants": [{
           "id": "{existingVariantId}",
+          "visible": true,
           "choices": [],
           "price": { "actualPrice": { "amount": "{existingPrice}" } },
           "physicalProperties": { "weight": 0.5 }
