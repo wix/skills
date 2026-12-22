@@ -38,6 +38,10 @@ Reference: [Keyword Metrics API](https://dev.wix.com/docs/api-reference/business
    limit per user, whatever the number of keywords in it, so put up to 10
    keywords in every call. Never send one call per keyword. For more than 10
    keywords, send them in groups of 10.
+   Before batching, drop duplicate keywords, comparing them without case and
+   extra spaces (`Vegan Bakery` and `vegan  bakery` are the same keyword), so a
+   repeat does not use up one of the 10 slots. Show each keyword once in the
+   answer.
 
 ## Look up the metrics
 
