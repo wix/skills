@@ -21,7 +21,7 @@ Below are the recommended steps to successfully configure default business hours
 Wix Bookings default business hours define the base availability for your booking system and appear in the Bookings dashboard under "Set default hours". These hours:
 
 - **Control base availability**: Set when your business is generally available for bookings
-- **Apply to new staff**: Default working hours that new staff members inherit
+- **Apply to staff**: Every staff member with `usesDefaultWorkingHours: true` follows them
 - **Display in dashboard**: Show as time slots in the "Set default hours" interface
 
 ### 🚨 CRITICAL: Default Hours Upon Installation
@@ -213,7 +213,7 @@ Query the business schedule events again to confirm:
 * **Future dates required**: Recurring events must start today or in the future
 * **Revision management**: Always use current revision numbers when updating events
 * **MASTER vs INSTANCE**: Based on observed behavior, MASTER events appear to control recurring patterns while INSTANCE events are auto-generated, but always verify current event state
-* **Default Hours Impact**: Remember that these hours will be inherited by any new staff members created after this configuration
+* **Default Hours Impact**: Changing these hours changes the hours of every staff member with `usesDefaultWorkingHours: true`, existing and new
 
 ### Troubleshooting Common Issues
 

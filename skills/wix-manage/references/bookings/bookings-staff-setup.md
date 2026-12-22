@@ -22,18 +22,12 @@ Below are the recommended steps to successfully set up Wix Bookings staff member
 
 A Wix Bookings staff member setup involves multiple interconnected steps that must be executed in the correct sequence. This recipe covers the complete workflow from foundation setup to custom working hours configuration.
 
-### 🚨 CRITICAL: Staff Inheritance Timing
+### 🚨 CRITICAL: Default Hours Are Linked, Not Copied
 
-**STAFF INHERIT BUSINESS HOURS AT CREATION TIME**: When you create a new staff member, they immediately inherit whatever business hours exist at that moment. This inheritance is NOT dynamic - it's a one-time copy during creation.
+A new staff member follows the business's default hours. While `resource.usesDefaultWorkingHours` is `true`, their working-hours schedule **is** the business schedule (`resource.workingHoursSchedules[0].shared` is `true`), so:
 
-**Order of Operations Matters**:
-1. **Option A (Recommended)**: Fix business hours FIRST, then create staff (staff inherit correct hours)
-2. **Option B**: Create staff first, then detach them from default hours and configure custom schedules
-
-**Understanding the Impact**:
-- If you create staff when business hours are 9 AM - 5 PM, staff inherit 9 AM - 5 PM
-- If you later change business hours to 8 AM - 6 PM, existing staff STILL have 9 AM - 5 PM
-- New staff created after the change would inherit 8 AM - 6 PM
+- Changing the business hours changes the hours of every staff member who follows them.
+- Assigning a staff member their own schedule removes **all** of those hours at once. Nothing is copied. To keep them, copy them yourself: see [Add or Change Hours for an Existing Staff Member](#add-or-change-hours-for-an-existing-staff-member).
 
 Staff schedule configuration includes:
 - **Default behavior**: Staff inherit business hours and are available at all business locations
@@ -46,7 +40,6 @@ Staff schedule configuration includes:
 * **Working Hours Schedule**: Defines when a staff member is available to provide services. Can be either business default hours or custom hours.
 * **Event Schedule**: The actual calendar events that define specific working time blocks (WORKING_HOURS events).
 * **Resource ID**: Each staff member has a `resourceId` that links them to their schedules and availability.
-* **Inheritance Timestamp**: The exact moment when a staff member is created determines which business hours they inherit.
 
 ### Critical Workflow Requirements
 
@@ -56,13 +49,6 @@ The complete custom working hours setup requires understanding three distinct ID
 - **Events Schedule ID**: Used for creating working hours events (`scheduleId`)
 
 The most common mistake is confusing which ID to use in which API call, leading to "Resource not found" or "Invalid scheduleId" errors.
-
-### 🚨 INHERITANCE WARNINGS
-
-* **One-Time Inheritance**: Business hours are copied (not linked) to staff at creation time
-* **Creation Order Impact**: The state of business hours when you create staff determines their initial schedule
-* **Retroactive Changes**: Changing business hours does NOT affect existing staff schedules
-* **Multiple Staff Issue**: If you create multiple staff at different times, they may inherit different business hours
 
 ### IMPORTANT NOTES
 
@@ -85,11 +71,11 @@ Before proceeding, decide your approach based on business hour requirements:
 #### Strategy A: Fix Business Hours First (Recommended)
 **When to use**: All staff will have the same working hours or similar schedules
 1. Configure correct business hours (see business hours recipe)
-2. Create staff members (they inherit correct hours automatically)
+2. Create staff members (they follow the business hours automatically)
 3. Only customize specific staff if needed
 
 **Advantages**:
-- Staff inherit correct hours immediately
+- Staff follow the business hours, including later changes to them
 - Minimal post-creation configuration
 - Consistent scheduling across staff
 
@@ -118,7 +104,7 @@ Before creating staff members, ensure the foundation is properly configured:
 
 ### 2. Verify Current Business Hours (CRITICAL)
 
-Before creating any staff, query the current business hours (`POST https://www.wixapis.com/calendar/v3/events/query`) to understand what staff will inherit:
+Before creating any staff, query the current business hours (`POST https://www.wixapis.com/calendar/v3/events/query`) to see which hours new staff will follow:
 
 ```json
 {
@@ -132,18 +118,18 @@ Before creating any staff, query the current business hours (`POST https://www.w
 }
 ```
 
-**Document the current hours** - this is what your staff will inherit!
+**Document the current hours** - new staff will follow them.
 
 ### 3A. Strategy A: Configure Business Hours First
 
 If following Strategy A, ensure business hours are set correctly BEFORE creating staff:
 1. Update or replace existing business hours (follow business hours recipe)
 2. Verify the final business hours configuration
-3. Proceed to create staff (they'll inherit these correct hours)
+3. Proceed to create staff (they'll follow these hours)
 
 ### 3B. Strategy B: Create Staff with Current Hours
 
-If following Strategy B, accept that staff will inherit current (possibly incorrect) hours and plan to configure them individually later.
+If following Strategy B, staff follow the business hours until you give each one their own schedule in Step 5.
 
 ### 4. Create Staff Members
 
@@ -153,7 +139,7 @@ Create staff members using the Staff API (`POST https://www.wixapis.com/bookings
 - Phone (optional)
 - Description/Professional bio (optional)
 
-**⚠️ INHERITANCE MOMENT**: The moment this API call completes, the staff member inherits the current business hours. There's no "undo" for this inheritance.
+From this moment the staff member follows the business hours, until you assign their own schedule in Step 5.
 
 **Save Critical IDs**:
 - `staffMember.id` (in the create response) for updates and schedule assignment
@@ -162,7 +148,7 @@ Create staff members using the Staff API (`POST https://www.wixapis.com/bookings
 
 ### 5. Set Up Custom Working Hours (Two-Step Process)
 
-**Only needed if**: You want staff to have different hours than what they inherited, OR you followed Strategy B.
+**Only needed if**: You want staff to have different hours than the business hours, OR you followed Strategy B. For a staff member who already works, use [Add or Change Hours for an Existing Staff Member](#add-or-change-hours-for-an-existing-staff-member) instead.
 
 **Step 5A: Assign Custom Working Hours Schedule**
 
@@ -204,6 +190,35 @@ Use the Events API (`POST https://www.wixapis.com/calendar/v3/bulk/events/create
 - `recurrenceRule.frequency` must be `WEEKLY` (the only supported value); `interval` is 1–4.
 - `recurrenceRule.days` takes exactly one **full uppercase** day name from `MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY` — abbreviations like `MON` fail validation. One day per event, so create a separate event for each working day.
 - `start`/`end` must be today or in the future for recurring events.
+- For hours on **one date**, leave out `recurrenceRule`. The event above repeats every week.
+
+### Add or Change Hours for an Existing Staff Member
+
+1. Find the staff member: `POST https://www.wixapis.com/bookings/v1/staff-members/query`
+
+   ```json
+   { "query": { "filter": { "name": { "$eq": "Dana Levi" } } }, "fields": ["RESOURCE_DETAILS"] }
+   ```
+
+   If none or several match, ask the user which one they mean. Keep `id`, `resource.usesDefaultWorkingHours`, `resource.workingHoursSchedules[0].id` and `resource.eventsSchedule.id`.
+2. Decide what the user asked for. To **add** hours, keep every current hour. To **replace** hours ("only Mondays and Wednesdays", "move Monday to 10-4"), keep only the hours the request doesn't replace.
+3. Query the current hours: `POST https://www.wixapis.com/calendar/v3/events/query`
+
+   ```json
+   {
+     "fromLocalDate": "<TODAY>T00:00:00",
+     "recurrenceType": ["MASTER", "NONE", "EXCEPTION"],
+     "query": {
+       "filter": { "scheduleId": "<WORKING_HOURS_SCHEDULE_ID>", "type": "WORKING_HOURS" }
+     }
+   }
+   ```
+
+   `scheduleId` is `resource.workingHoursSchedules[0].id`. `MASTER` events repeat every week, `NONE` events are on one date, and `EXCEPTION` events are single dates that differ from the weekly hours. From each event read `id`, `start.localDate`, `end.localDate`, `recurrenceRule` and `location`.
+4. Tell the user which hours stay, which are added and which are removed. If `usesDefaultWorkingHours` is `true`, also say that the staff member will stop following the business hours, and that `EXCEPTION` dates won't carry over if there are any. Wait for a yes, unless they already gave it.
+5. If `usesDefaultWorkingHours` is `false`, they already have their own schedule. Create the new events on `resource.eventsSchedule.id` (Step 5B), and cancel the ones they replace with `POST https://www.wixapis.com/calendar/v3/bulk/events/cancel` and `{ "eventIds": ["<EVENT_ID>"] }`. Don't call `assign-working-hours-schedule`.
+6. If it is `true`, create the hours to keep and the new hours on `resource.eventsSchedule.id` in one bulk create (Step 5B). A copy keeps the times, `recurrenceRule` and `location`, and a weekly copy starts on the first matching date from today. Check that `bulkActionMetadata.totalFailures` is 0, and only then call `assign-working-hours-schedule` with `resource.eventsSchedule.id` (Step 5A).
+7. Run the query from step 3 with `resource.eventsSchedule.id` and check that it has every hour the user approved.
 
 ### 6. Verify Setup
 
@@ -219,7 +234,7 @@ Query the staff member to confirm:
 * **Complete Two-Step Process**: Both schedule assignment AND event creation are mandatory for custom working hours
 * **Revision Management**: Always fetch current revision numbers before updating events
 * **Date Format Strict**: Use precise ISO 8601 format without timezone indicators
-* **Inheritance is Permanent**: Once inherited, business hours changes don't affect existing staff
+* **Business Hours Are Shared**: Changing them changes the hours of every staff member with `usesDefaultWorkingHours: true`
 
 ### Troubleshooting Common Issues
 
@@ -228,14 +243,6 @@ Execute systematic diagnosis: check app installation, site properties, calendar 
 
 **Staff Member Still Shows Default Hours**:
 Completed assignment but missing event creation. Create `WORKING_HOURS` events using the Bulk Create Events API.
-
-**Staff Inherited Wrong Hours**:
-- **Root Cause**: Business hours were incorrect when staff was created
-- **Solution**: Either update business hours first (affects future staff) or configure each existing staff member individually
-
-**Multiple Staff Have Different Inherited Hours**:
-- **Root Cause**: Business hours changed between staff creation times
-- **Solution**: Standardize by configuring custom hours for all staff, or recreate staff after fixing business hours
 
 **"Invalid scheduleId" or "Resource not found" Errors**:
 Using wrong ID type in API calls. Verify you're using the events schedule ID for `scheduleId` and the staff member ID for updates.
@@ -256,18 +263,16 @@ Verify the event was created on the staff member's own events schedule (`resourc
 
 If working with existing staff members, first retrieve their details using `queryStaffMembers` with `RESOURCE_DETAILS` fieldmask to get the necessary IDs for schedule configuration. This allows you to configure custom working hours for staff members that were created previously.
 
-**Check Their Current Inheritance**:
+**Check Whether They Follow the Business Hours**:
 - Look at `usesDefaultWorkingHours` field
-- If `true`: They're still using business hours they inherited at creation
+- If `true`: They follow the business hours. Assigning their own schedule removes those hours, so copy them first
 - If `false`: They have custom hours (may have been configured previously)
 
 ### Common Gotchas
 
-1. **Wrong Order**: Creating staff before fixing business hours leads to incorrect inheritance
-2. **Inheritance Assumption**: Thinking business hour changes affect existing staff
-3. **Incomplete Custom Setup**: Only doing schedule assignment without creating events
-4. **Mixed Timing**: Creating staff at different times when business hours are changing
-5. **ID Confusion**: Using wrong ID types in API calls
+1. **Lost Default Hours**: Assigning a staff member's own schedule without copying the business hours they followed
+2. **Incomplete Custom Setup**: Only doing schedule assignment without creating events
+3. **ID Confusion**: Using wrong ID types in API calls
 
 ## API Documentation References
 
