@@ -16,7 +16,7 @@ description: Configures delivery profiles and regions — creating profiles, add
 
 ### Domestic Region
 
-Set `countryCode` to match `site_context.country`.
+Set `countryCode` to `siteData.country` (the site's country, loaded by [eCommerce: Load Context](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/e-commerce-load-context)).
 
 ### International Region
 

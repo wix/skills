@@ -238,30 +238,13 @@ Based on the merchant's request AND the site data, determine which domains to an
 
 **Permission**: `ecom:discounts_recommendations:v1:recommendation:build_recommendation`
 
-Call both APIs concurrently:
+Get both datasets. When Call 1 is needed, make both calls concurrently.
 
 ### Call 1: GetCatalogAnalytics
 
-**Endpoint:** `POST https://manage.wix.com/recommendations/v1/recommendations/get-catalog-analytics-tool`
+**If `siteData.catalogAnalytics` is already loaded, use it and skip this call.** It holds the values every goal needs.
 
-```
-{
-  "aggregates": <see table below>,
-  "minMarginPct": 0.15
-}
-```
-
-Valid `aggregates` values: `op` ∈ `count|sum|avg|min|max|stddev|quantiles` · `field` ∈ `quantity|price|cost|profit|profitMargin|ordersCount` · `q` required only for `quantiles` (array of 0.0–1.0, max 20)
-
-**Aggregates by goal:**
-
-| Goal | `aggregates` array |
-|---|---|
-| UPSELL_BOOST | `[{"op":"count","field":"price"}, {"op":"quantiles","field":"price","q":[0.5,0.75,0.9]}, {"op":"avg","field":"profitMargin"}]` |
-| BUNDLE_AND_SAVE | `[{"op":"min","field":"price"}, {"op":"max","field":"price"}, {"op":"avg","field":"profitMargin"}, {"op":"count","field":"price"}]` |
-| STOCK_MOVER | `[{"op":"sum","field":"quantity"}, {"op":"sum","field":"ordersCount"}, {"op":"avg","field":"profitMargin"}]` |
-| SEASONAL | `[{"op":"sum","field":"ordersCount"}, {"op":"quantiles","field":"price","q":[0.5,0.9]}, {"op":"avg","field":"profitMargin"}]` |
-| SHIPPING | `[{"op":"count","field":"price"}, {"op":"quantiles","field":"price","q":[0.5,0.75]}, {"op":"avg","field":"profitMargin"}]` |
+Otherwise, make the `GetCatalogAnalytics` call exactly as shown in Step 2b of [eCommerce: Load Context](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/e-commerce-load-context), and save the results as that step says. The same call serves every goal, so don't change its `aggregates` list.
 
 **Response shape:**
 ```json
@@ -271,9 +254,11 @@ Valid `aggregates` values: `op` ∈ `count|sum|avg|min|max|stddev|quantiles` · 
       "categoryName": "Electronics",
       "fields": {
         "count()": 45,
-        "quantiles([0.5,0.75,0.9],price)": [
+        "quantiles([0.25,0.5,0.75,0.9],price)": [
+          { "quantile": 0.25, "value": 49.99 },
           { "quantile": 0.5, "value": 89.99 },
-          { "quantile": 0.75, "value": 149.99 }
+          { "quantile": 0.75, "value": 149.99 },
+          { "quantile": 0.9, "value": 229.99 }
         ],
         "avg(profitMargin)": 0.42
       }
@@ -282,6 +267,7 @@ Valid `aggregates` values: `op` ∈ `count|sum|avg|min|max|stddev|quantiles` · 
   ]
 }
 ```
+The example shows some of the entries in `fields`. Take each price quantile by its `quantile`.
 **Important**: Use "All Products" only for overall catalog stats. Exclude it from category-level analysis.
 
 ### Call 2: GetProductCatalogData

@@ -8,7 +8,7 @@ description: Configures shipping option rates — rate types (flat, tiered, free
 
 **MANDATORY before any threshold calculation that references AOV.** Raw AOV can be misleading due to data issues or bulk purchases.
 
-1. Extract `price_p25` and `price_p50` from `catalog_stats` (use the "All Products" category group).
+1. Read `price_p25`, `price_p50`, `price_p75`, `price_p90`, `price_min`, `price_max`, `price_avg` and `price_stddev` from the "All Products" group of `siteData.catalogAnalytics` (loaded by [eCommerce: Load Context](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/e-commerce-load-context)). The threshold and tier sections below use them too. Calculate `price_spread_ratio = price_max / price_min`.
 
 2. Evaluate AOV against catalog price distribution:
 
@@ -49,7 +49,7 @@ Optimal range: `effective_aov x 1.0` to `effective_aov x 1.5`
 | `threshold > AOV x 2` | Too high -- customers rarely qualify |
 | `threshold < AOV x 0.8` | Too low -- potential margin erosion |
 
-Enhanced calibration using catalog stats:
+Enhanced calibration using the `siteData.catalogAnalytics` values from Step 1:
 - If `price_p75 > aov x 1.5` then use `price_p50 x 1.5`
 - If `price_p75 < aov` then use `aov x 1.2`
 - Default: `max(aov x 1.2, price_p75)`

@@ -24,11 +24,13 @@ Creates a discount that rewards customers for purchasing multiple items, encoura
 
 Catalog analytics and product data are already in conversation context — do NOT re-fetch:
 
-- `siteData.catalogAnalytics` — category groups with `min(price)`, `max(price)`, `avg(profitMargin)`, `count()`. Loaded by the eCommerce Load Context.
+- `siteData.catalogAnalytics`: category groups with `min(price)`, `max(price)`, `avg(price)`, price quantiles at 0.25, 0.5, 0.75 and 0.9, `avg(profitMargin)`, `count()`. Loaded by the eCommerce Load Context.
 - `siteData.productCatalogData` — per-product list sorted `price DESC, ordersCount DESC` for BUNDLE_AND_SAVE goal. Loaded by the run-a-sale orchestrator Step 5.
 
 Extract the following from context:
 - `min_price`, `max_price` — from the "All Products" group in `siteData.catalogAnalytics`
+- `price_avg`: the `avg(price)` value in the same group; this is the average price in the bundle size table below
+- `price_p25`, `price_p75`: the values at quantile 0.25 and 0.75 in the same group; the bundle size table compares `price_avg` with them
 - `avg_profit_margin` — sets the discount ceiling
 - `count` — catalog breadth; more products = more bundling options
 - Top products by price and order count — from `siteData.productCatalogData`
@@ -52,9 +54,9 @@ Determine the `minItemQuantity` based on catalog characteristics:
 
 | Catalog Profile | Recommended minItemQuantity | Rationale |
 |---|---|---|
-| High-price items (avg price > price_p75) | 2 | Customers are less likely to buy 3+ expensive items |
+| High-price items (`price_avg > price_p75`) | 2 | Customers are less likely to buy 3+ expensive items |
 | Medium-price items | 2-3 | Standard bundle size |
-| Low-price items (avg price < price_p25) | 3-4 | Lower price per item makes larger bundles feasible |
+| Low-price items (`price_avg < price_p25`) | 3-4 | Lower price per item makes larger bundles feasible |
 | Many items in category (count > 10) | 3 | More products to choose from |
 | Few items in category (count <= 5) | 2 | Limited selection constrains bundle size |
 
