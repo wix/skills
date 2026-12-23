@@ -102,7 +102,8 @@ On `createRentalFlowStore(rental)`. From the state, and the action each control 
   the pick.
 - `quote` is null until a start and a length are chosen and the server answers; then `total`,
   formatted. A "" total means the currency is unknown, so omit it.
-- `formFields`: the booking form as given, each with `target`, `label`, `type` ("STRING",
+- `formFields`: the booking form as given, `[]` until it loads after `start()`, so build the form
+  from it in every render. Each has `target`, `label`, `type` ("STRING",
   "EMAIL", "PHONE", "NUMBER", "URL"), `options` for a choice field, `required`. One control per
   field calling `setValue(field.target, value)`; `values` holds them by target. A "PHONE" field
   is the country-code picker and the number ("The phone field").

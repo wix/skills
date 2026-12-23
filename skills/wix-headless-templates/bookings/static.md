@@ -238,7 +238,8 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
 - A course: `service.type` is "COURSE", `days` stays `[]`; show `service.course` (the span and
   `ended`; `courseEnded` is the same by the visitor's clock), `offeredDays`, `course.spotsLeft` and `course.full`, the `sessions` with
   `loadMoreSessions()` while `hasMoreSessions`, the form and one button.
-- `formFields`: the booking form as given, each with `target`, `label`, `type` ("STRING",
+- `formFields`: the booking form as given, `[]` until it loads after `start()`, so build the form
+  from it in every render. Each has `target`, `label`, `type` ("STRING",
   "EMAIL", "PHONE", "NUMBER", "URL", "BOOLEAN", "ARRAY", "DATE", "ADDRESS"), `options` (each
   `{ label, value }`) for a choice field, `required`. One control per text field calling
   `setValue(field.target, value)`; `values` holds them by target. A "STRING" field with `options`
