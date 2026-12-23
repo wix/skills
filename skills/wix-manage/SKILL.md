@@ -72,6 +72,12 @@ Run a Wix accessibility scan for a full site, one page, or every page in any sup
 
 ## Analytics
 
+
+<details>
+<summary>Internal skills (loaded by Answer Questions About a Site's Numbers — do NOT use directly)</summary>
+
+</details>
+
 ### [Query Site Analytics](references/analytics/query-site-analytics.md)
 Retrieve a Wix site's analytics through the Semantic Model API. Covers listing semantic models, inspecting a model's schema (measures, dimensions, parameters), and querying model data with a required time interval, filters, sorting, paging, and human-readable formatting.
 
