@@ -9,6 +9,9 @@ import { stripTypeScriptTypes } from 'node:module';
 import { SourceTextModule, SyntheticModule } from 'node:vm';
 import test from 'node:test';
 
+// The flow store's member calls (booking.ts): a visitor with no plans, bookings or reschedule.
+const MEMBER_CALLS = { fetchMember: async () => null, fetchOwnedPlans: async () => [], fetchPlansToBuy: async () => [], fetchExistingBooking: async () => null, fetchRescheduledBooking: async () => null, rescheduleBooking: async () => {}, startPlanCheckout: async () => '' };
+
 // The file has no imports, so the stripped source is a module on its own.
 const load = async (path) => {
   const source = stripTypeScriptTypes(await readFile(new URL(path, import.meta.url), 'utf8'));
@@ -171,10 +174,10 @@ const quietly = async (fn) => {
 const SERVICE = { id: 'svc', type: 'APPOINTMENT', paymentOption: 'OFFLINE', paymentOptions: ['OFFLINE'], scheduleId: 'sch', deposit: null, cancellationFeeEnabled: false, maxParticipantsPerBooking: 3 };
 const SLOT = { startLocal: '2027-01-04T10:00:00', endLocal: '2027-01-04T10:45:00', scheduleId: 'slot-sch', eventId: null, location: null, staff: [] };
 const sdkMocks = (createBooking, placeOrder = async () => ({})) => ({
-  '@wix/bookings': stub({ availabilityTimeSlots: {}, eventTimeSlots: {}, bookings: { createBooking }, bookingsSettings: {}, services: {} }),
+  '@wix/bookings': stub({ availabilityTimeSlots: {}, eventTimeSlots: {}, bookings: { createBooking }, bookingsSettings: {}, services: {}, timeSlotsConfiguration: {} }),
   '@wix/auto_sdk_ecom_cart-v-2': stub({ createCart: async () => ({ _id: 'cart-1' }), calculateCart: async () => ({}), placeOrder }),
   '@wix/redirects': stub({ redirects: {} }),
-  '../sdk': stub({ wixModule: (m) => m, wixFetch: async () => ({ ok: true, json: async () => ({}) }) }),
+  '../sdk': stub({ wixAuth: () => null, wixModule: (m) => m, wixFetch: async () => ({ ok: true, json: async () => ({}) }) }),
 });
 
 for (const path of ['../app/wix/bookings/booking.ts', '../project/src/wix/bookings/booking.ts']) {
@@ -202,7 +205,7 @@ test('../rest/booking.ts: each step\'s refusal rejects with the visitor message'
       if (p === '/ecom/v2/carts') return { cart: { id: 'cart-1' } };
       return {};
     };
-    const api = await loadWith('../rest/booking.ts', { client: stub({ wixRequest }) });
+    const api = await loadWith('../rest/booking.ts', { client: stub({ loadTokens: () => ({ role: 'member' }), wixRequest }) });
     return (await quietly(() => api.bookService(SERVICE, SLOT, {}, { origin: 'https://site.example' }).then(() => null, (e) => e))).result;
   };
   const cap = await run('/bookings/v2/bookings', restError(appError('EXCEEDED_ALLOWED_MAX_NUMBER_OF_PARTICIPANTS')));
@@ -218,12 +221,12 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     const booking = stub({
       bookService: async () => { throw responseBody(appError('SITE_NOT_ACCEPTING_PAYMENTS')); },
       fetchAddOnGroups: async () => [], fetchBookingForm: async () => [{ target: 'email', label: 'Email', type: 'EMAIL', required: false }],
-      fetchBusinessCountry: async () => null,
+      fetchBusinessCountry: async () => null, fetchGenderSelection: async () => false, fetchStaffGenders: async () => ({}), fetchCurrentCart: async () => ({ cartId: null, count: 0, bookingIds: [], locationId: null, bookings: [] }), fetchCartTotals: async () => null, addBookingToCart: async () => ({ bookingIds: ['b'], cartId: 'c' }), checkoutCurrentCart: async () => ({ kind: 'redirect', url: 'https://checkout' }), previewParticipantsPrice: async () => null,
       fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null,
       fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchServicePricing: async () => ({ option: null, rule: null }),
       fetchSessions: async () => ({ sessions: [], nextCursor: null }),
       fetchSlots: async () => ({ slots: [{ key: 'k', ...SLOT, dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1 }], timeZone: 'UTC' }),
-      resolveDisplayTimeZone: () => undefined,
+      ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     });
     const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking });
     const store = createBookingFlowStore({ ...SERVICE, rateType: 'FIXED', price: '$40', priceFrom: false, planOnly: false, hasAddOns: false, staff: [], offeredDays: [], formId: null, course: null, bookingClosesAt: null });

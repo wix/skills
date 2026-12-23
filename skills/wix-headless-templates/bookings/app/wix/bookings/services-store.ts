@@ -4,13 +4,17 @@
 // change. Category and location filters are applied by Wix (a fresh first page per selection, as its
 // own service list does), pages are 20 long with `hasMore`/`loadMore()`, and the selection lives in
 // the URL (`?category=`, `?location=`) so a filtered list is a link. After every page ONE batched
-// calendar call fills `offeredDays` on the classes and courses of that page.
+// calendar call fills `offeredDays` on the classes and courses of that page. Opt in with
+// `nextAvailable: true` and each card that can show one gets its next bookable time (one call per
+// service, a few at a time) — at the filtered location while a business location is picked, so the
+// card's link opens on a time the service page can pick there.
 // SSR-friendly: seed with `initialServices` (+ `initialHasMore`, `initialCategories`, `initialLocations`)
 // and nothing is fetched for the first paint; without them `start()` loads everything.
 // One store per mounted listing: createServicesStore(), not a singleton.
-import { fetchOfferedDays } from "./booking";
+import { fetchBookingsSettings, fetchNextAvailableSlots, fetchOfferedDays, resolveDisplayTimeZone } from "./booking";
+import { runBounded, showsNextAvailabilityOnCard } from "./booking-core";
 import { OTHER_LOCATIONS_ID, SERVICES_PAGE_SIZE, fetchBookingCategories, fetchLocations, fetchServices } from "./services";
-import type { BookingCategory, LocationOption, ServiceSummary } from "./types";
+import type { BookingCategory, LocationOption, ServiceSummary, Slot } from "./types";
 
 export { OTHER_LOCATIONS_ID };
 
@@ -29,6 +33,14 @@ export interface ServicesStoreOptions {
   pageSize?: number;
   /** Read the selection from `?category=`/`?location=` on start and write it back on change (default true). */
   syncUrl?: boolean;
+  /**
+   * Fill `nextAvailable` with each card's next bookable time (default false: no extra calls). Only
+   * services where the service page shows one: not a course, not VARIED pricing (which covers several
+   * session lengths), no add-ons, bookable online. One call per service, `nextAvailableConcurrency`
+   * (default 4) at a time, each service once.
+   */
+  nextAvailable?: boolean;
+  nextAvailableConcurrency?: number;
 }
 
 /** Everything a listing surface renders from. Read it with getState() or through a subscription. */
@@ -43,6 +55,12 @@ export interface ServicesState {
   activeCategoryId: string | null;
   /** A business location id, OTHER_LOCATIONS_ID, or null for all. */
   activeLocationId: string | null;
+  /**
+   * With the `nextAvailable` option: each card's next bookable time by service id — a Slot (link to it
+   * with `withSlotParams` from booking-core), null when there is none in the next six months or it
+   * couldn't be read; no key while loading or for a service that doesn't show one. {} without the option.
+   */
+  nextAvailable: Record<string, Slot | null>;
   /** Another page exists — render a "load more" affordance. */
   hasMore: boolean;
   loadingMore: boolean;
@@ -91,6 +109,8 @@ export function createServicesStore({
   initialLocationId = null,
   pageSize = SERVICES_PAGE_SIZE,
   syncUrl = true,
+  nextAvailable: withNextAvailable = false,
+  nextAvailableConcurrency = 4,
 }: ServicesStoreOptions = {}): ServicesStore {
   let services: ServiceSummary[] | null = initialServices ?? null;
   let categories: BookingCategory[] = initialCategories ?? [];
@@ -101,6 +121,10 @@ export function createServicesStore({
   let hasMore = initialHasMore;
   let loadingMore = false;
   let error: string | null = null;
+  let nextAvailable: Record<string, Slot | null> = {};
+  let nextRequested = new Set<string>(); // asked for (answered or in flight) — each service once
+  let nextRun = 0; // a stop or a new location drops the answers of calls made before it
+  let displayZone: Promise<string | undefined> | null = null;
   let started = false;
   let generation = 0;
   const listeners = new Set<() => void>();
@@ -112,7 +136,7 @@ export function createServicesStore({
 
   function getState(): ServicesState {
     if (snapshot) return snapshot;
-    snapshot = { services, categories, locations, hasOtherLocations, activeCategoryId, activeLocationId, hasMore, loadingMore, error };
+    snapshot = { services, categories, locations, hasOtherLocations, activeCategoryId, activeLocationId, nextAvailable, hasMore, loadingMore, error };
     return snapshot;
   }
 
@@ -125,6 +149,43 @@ export function createServicesStore({
       services = services.map((s) => (s.scheduleId && days[s.scheduleId] ? { ...s, offeredDays: days[s.scheduleId] } : s));
       emit();
     });
+  }
+
+  // The business location the next times are asked at: the active filter, unless it is none or "other locations".
+  const nextLocationId = (): string | undefined => (activeLocationId && activeLocationId !== OTHER_LOCATIONS_ID ? activeLocationId : undefined);
+
+  // A new location filter: the times asked at the old one no longer hold (a card's link keeps the
+  // filter's location, so a time elsewhere wouldn't be picked there). Late answers are dropped.
+  function resetNextAvailable(): void {
+    nextAvailable = {};
+    nextRequested = new Set();
+    nextRun++;
+  }
+
+  // Opt-in: each eligible card's next bookable time, in the zone the site shows times in, at the
+  // filtered location, a few calls at a time. Answers are kept by service id for the current location,
+  // so a category change or "load more" never asks for a service twice.
+  function fillNextAvailable(items: ServiceSummary[]): void {
+    if (!withNextAvailable || !started) return;
+    const todo = items.filter((s) => showsNextAvailabilityOnCard(s) && !nextRequested.has(s.id));
+    if (!todo.length) return;
+    for (const s of todo) nextRequested.add(s.id);
+    const run = nextRun;
+    const locationId = nextLocationId();
+    displayZone ??= fetchBookingsSettings().then(resolveDisplayTimeZone);
+    void displayZone.then((timeZone) =>
+      runBounded(todo, nextAvailableConcurrency, async (s) => {
+        let slot: Slot | null = null;
+        try {
+          slot = (await fetchNextAvailableSlots(s, { limit: 1, timeZone, locationId })).slots[0] ?? null;
+        } catch {
+          slot = null; // informational: no line on the card
+        }
+        if (!started || run !== nextRun) return;
+        nextAvailable = { ...nextAvailable, [s.id]: slot };
+        emit();
+      }, undefined),
+    );
   }
 
   // The selection changed: a fresh first page from Wix (the filter is applied there, never to a page in hand).
@@ -143,6 +204,7 @@ export function createServicesStore({
         hasMore = page.hasMore;
         emit();
         fillOfferedDays(page.items, id);
+        fillNextAvailable(page.items);
       })
       .catch((e) => {
         if (!started || generation !== id) return;
@@ -167,17 +229,24 @@ export function createServicesStore({
       const urlLocation = syncUrl ? readParam(LOCATION_PARAM) : null;
       const selectionChanged = syncUrl && ((urlCategory ?? null) !== activeCategoryId || (urlLocation ?? null) !== activeLocationId);
       if (selectionChanged) {
+        if ((urlLocation ?? null) !== activeLocationId) resetNextAvailable();
         activeCategoryId = urlCategory;
         activeLocationId = urlLocation;
       }
       if (!initialServices || selectionChanged) loadFirstPage();
-      else fillOfferedDays(initialServices, generation);
+      else {
+        fillOfferedDays(initialServices, generation);
+        fillNextAvailable(initialServices);
+      }
       if (!initialCategories) fetchBookingCategories().then((c) => { if (started) { categories = c; emit(); } });
       if (!initialLocations) fetchLocations().then((l) => { if (started) { locations = l.locations; hasOtherLocations = l.hasOtherLocations; emit(); } });
     },
     stop() {
       started = false;
       generation++;
+      nextRun++;
+      // What was in flight is dropped, so it is asked again after a restart.
+      nextRequested = new Set(Object.keys(nextAvailable));
     },
     setActiveCategoryId(id) {
       if (id === activeCategoryId) return;
@@ -188,6 +257,7 @@ export function createServicesStore({
     setActiveLocationId(id) {
       if (id === activeLocationId) return;
       activeLocationId = id;
+      resetNextAvailable();
       if (syncUrl) writeParams({ [LOCATION_PARAM]: id });
       loadFirstPage();
     },
@@ -202,6 +272,7 @@ export function createServicesStore({
         services = [...services, ...page.items];
         hasMore = page.hasMore;
         fillOfferedDays(page.items, id);
+        fillNextAvailable(page.items);
       } catch (e) {
         if (!started || generation !== id) return;
         error = e instanceof Error ? e.message : String(e);

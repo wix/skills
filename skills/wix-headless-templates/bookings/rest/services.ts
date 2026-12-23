@@ -59,6 +59,22 @@ export async function fetchServices({ limit = SERVICES_PAGE_SIZE, offset = 0, ca
   return { items: raws.map((s) => toSummary(s, imgSrc)), hasMore: hasMorePage(res?.pagingMetadata, offset, (res?.services ?? []).length, limit) };
 }
 
+/**
+ * The visible services among these ids (this app's, never hidden), as tiles — what a timetable needs
+ * to name and link each session. Ids the site doesn't show are absent from the result. 100 per call.
+
+ * POST /bookings/v2/services/query  { query: { filter: { appId, hidden: false, id: { $in: ids } }, paging: { limit: 100 } } }
+ */
+export async function fetchServicesByIds(ids: string[]): Promise<ServiceSummary[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out: ServiceSummary[] = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    const res = await queryServices({ ids: unique.slice(i, i + 100) }, 100, 0);
+    out.push(...((res?.services ?? []) as Raw[]).filter(isKnownType).map((s) => toSummary(s, imgSrc)));
+  }
+  return out;
+}
+
 /** One service by its URL slug (mainSlug.name) — a query with the slug in the filter. A missing or hidden one throws (isNotFound from services-core) → a real 404. */
 export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail> {
   return visibleService(((await queryServices({ slug }, 1, 0))?.services ?? [])[0] as Raw | undefined, imgSrc);

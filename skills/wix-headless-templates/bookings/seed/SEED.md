@@ -5,8 +5,8 @@ The script mints its own site token via the Wix CLI (logged-in session + `wix.co
 required), installs the Bookings app if needed, resolves the staff resources (polling — a fresh
 install provisions the owner asynchronously; extra staff named in the plan are created), creates
 the extra locations, waiver forms, booking form fields and booking policies the plan asks for, the
-price options, the add-ons and the pricing plans (each linked to the services it covers), and creates
-everything in the right order.
+price options, the add-ons, the pricing plans (each linked to the services it covers) and the
+automatic discounts, and creates everything in the right order.
 
 ```bash
 # from the project root (where wix.config.json lives):
@@ -93,10 +93,34 @@ parallel and never block the seed; a failed image leaves that service text-only.
     → a price by day and time: the price depends on when the session is. A choice can add a time
     window, `"from": "18:00", "to": "22:00"` (business time zone; both or neither); a session no choice matches is
     charged the lowest price.
+  - `{ "option": "Season", "choices": [{ "name": "Summer", "months": [6, 7, 8], "price": 140 }, { "name": "Holidays", "dates": { "start": "2026-12-20", "end": "2027-01-05" }, "price": 160 }, { "name": "Rest of the year", "months": [1, 2, 3, 4, 5, 9, 10, 11, 12], "price": 120 }] }`
+    → a price by month or by date range, also a DATE_TIME price: `months` are 1 (January) to 12;
+    `dates` runs from the start of `start` to the end of `end` ("YYYY-MM-DD", business time zone), and
+    `"everyYear": true` repeats it on the same days each year. One option can mix `days`, `months` and
+    `dates` choices, one kind per choice. List a choice for every part of the year the business sells
+    (a session no choice matches is charged the lowest price).
+  - `{ "option": "Group size", "choices": [{ "name": "Small group", "minParticipants": 1, "maxParticipants": 3, "price": 30 }, { "minParticipants": 4, "price": 25 }] }`
+    → a price by group size (a CLASS, a COURSE or a group appointment): Wix prices the booking by the range the number of
+    people falls in. `maxParticipants` left out is an open range ("4 or more", stored as 4 to 999, the most Wix takes); `name` is optional
+    (the booking page shows the bounds instead). Whole numbers from 1 to 999. The booking page shows
+    the price Wix previews for the count picked.
 - `payment` — how a priced service is paid: `"online"` (the default: Wix checkout), `"inPerson"`
-  (booked without checkout, paid at the venue), or `"both"` (the visitor chooses). A monthly price
+  (booked without checkout, paid at the venue), `"both"` (the visitor chooses), or `"plan"` (paid only
+  with a pricing plan: members-only classes, a service the plan's price already covers). `"plan"` needs
+  a `plans` entry whose `services` names the service; Wix creates every service payable online or in
+  person, so the seed turns both off once the plan is linked and reports it in `planOnly[]`
+  (`done: false` with an `error`: the service stays payable online, say so). It can't go with
+  `requireManualApproval`, `groupSize`, a deposit, a monthly price or `onlineBooking: false`. A monthly price
   is paid online only. A deposit is paid online, so a service with a deposit is paid online only
   (Wix refuses a deposit with in-person payment on), whatever `payment` says.
+- `discount` — an automatic discount on the service, taken off at the Wix checkout and shown on the
+  service page (struck price): `{ "name": "Spring offer", "percent": 15 }` or `{ "amount": 10 }`, with
+  optional `"start"` / `"end"` ("YYYY-MM-DD", UTC; `end` is the end of that day). `name` (at most 50
+  characters, default "<service> offer") is what visitors read. A fixed or varied price paid online
+  only (a free, quoted, monthly or in-person price never reaches the checkout); `amount` below a fixed
+  price. The seed creates an eCommerce discount rule on that one service (reused by name) and reports
+  `discounts[]`: `shown: false` means the service doesn't list it yet — check the dashboard's
+  Discounts page before telling the user it works.
 - `addOns` — extras the visitor can add to a booking, in groups: `[{ "group": "Treatments",
   "prompt"?, "max"? (how many different ones may be picked), "items": [{ "name", "price",
   "minutes"? (it lengthens the session) | "maxQuantity"? }] }]`. An add-on with the same name is
@@ -108,14 +132,27 @@ parallel and never block the seed; a failed image leaves that service text-only.
   infer it from a language, a country, or an address. The seed sets the site to it before creating
   anything, because prices are stored in the site currency at create time; a new site starts in the
   currency of the account that created it, not the business's.
-- `capacity` — seats per session (classes) or for the whole series (courses); appointments are 1.
-  `waitlist: 4` adds a waitlist of that size and `maxParticipants: 3` caps seats per booking — both
-  create a booking policy for that service.
+- `capacity` — seats per session (classes) or for the whole series (courses); appointments are 1
+  (the seed stops on another number: use `groupSize`). `waitlist: 4` (a CLASS or a COURSE) adds a
+  waitlist of that size: once a session is full the booking page shows "Waitlist" (visitors join it on
+  Wix, not on this frontend). `maxParticipants: 3` caps seats per booking. Both create a booking policy
+  for that service.
+- `groupSize: { "min": 2, "max": 6 }` — a group appointment (APPOINTMENT only): one booking holds
+  `min` (default 1) to `max` people (2 to 1000) and takes the whole time, however many come (a private
+  boat tour, an escape room, a group lesson at a time the customer picks). Its price covers the
+  booking; add a price by group size for a price that depends on how many come. Wix takes no plan for
+  a group appointment (the seed stops on a plan that covers one).
 - `requireManualApproval: true` — bookings are requests the owner approves (the CTA reads "Request to
   book"). `conferencing: true` — sessions carry a video link (the tile shows "Online").
 - `category` — a name; created idempotently. Every service gets one (required for live-site
   visibility) — uncategorized services fall into a default "Services" category.
-- `staff` — top-level `["Name", …]` creates staff members (idempotent by name); a service's `staff`
+- `staff` — top-level `["Name", …]` creates staff members (idempotent by name); an entry can be
+  `{ "name": "Sam Lee", "gender": "MALE" }` (`FEMALE`, `MALE` or `NON_BINARY`) — only when the brief
+  says it. A new staff member gets the gender; one the site has without a gender gets it; a gender the
+  site already has is kept. The booking page offers "any female / any male staff member" for each
+  gender the service's staff have, once the business shows staff genders to visitors (Wix has no
+  public call for that, nor for the owner's "any female / any male" setting, which the page doesn't
+  need) — say so. A service's `staff`
   (a name or names) assigns them to an appointment and puts their sessions on that person. Without
   it, appointments go to the site's default staff resource; the flow books with ANY_RESOURCE when
   the visitor doesn't choose. Staff photos and working hours are dashboard work — say so.
@@ -133,7 +170,11 @@ parallel and never block the seed; a failed image leaves that service text-only.
   business address instead.
 - `policyText: "Cancel at least 24 hours ahead."` — the policy text shown to clients when they book
   (at most 2500 characters). `bookingOpensDaysBefore: 14` — visitors can book at most 14 days ahead.
-  Both, like `waitlist`, give the service its own booking policy.
+  `reschedule: true` — clients may move their own booking to another time online (Wix's default
+  is off, and a member's "change time" is refused without it). Wix still refuses it for a service
+  whose price varies (a `price` object other than `monthly`: by option, length, location, date or
+  group size, or `from`), so it does nothing there. Each, like
+  `waitlist`, gives the service its own booking policy.
 - `onlineBooking: false` — the service is listed but not bookable online (the visitor calls or
   walks in); it is paid in person, so it can't take a `deposit` or a monthly price.
 - `waiver: { "name": "Health waiver", "required": true }` — the visitor signs a waiver (first name,
@@ -162,10 +203,23 @@ parallel and never block the seed; a failed image leaves that service text-only.
   show it (`plans[].linked`: the service lists the plan and takes plan payments), which are linked
   and don't show it yet (`plans[].pending`: Wix lists the plan on a service some seconds after the
   link, sometimes after the seed's wait; nothing is missing and nothing is run again) and, in
-  `plans[].error`, a plan Wix refused or a covered service that wasn't created. A service with `requireManualApproval` can't take a plan; the seed stops on
-  one. A visitor pays with a plan on Wix, not on this frontend, so keep a covered service payable
-  online or in person too. A plan's price is in the site currency: set `currency` when the brief
+  `plans[].error`, a plan Wix refused or a covered service that wasn't created. Any appointment, class
+  or course can be covered; a service with `requireManualApproval` or `groupSize` can't take a plan (the
+  seed stops on one). A covered service stays payable online or in person too unless it has
+  `"payment": "plan"`. To try paying with a plan on a test site, see the test-only helper below. A plan's price is in the site currency: set `currency` when the brief
   names one.
+
+- A class timetable (several classes in one weekly view) needs two or three `CLASS` services with
+  `weekly` sessions on different days or times, each with its `staff` and `capacity` — one class
+  makes an empty-looking timetable.
+
+**Wix has no public call for these** — the seed stops on the plan keys `multiServiceAppointments`
+and `genderSelection` with where the owner turns each on: multi-service appointments (several
+appointments booked back to back) in the dashboard's Booking Settings, and "any female / any male
+staff member" in the booking calendar's staff settings. The frontend doesn't need either: a page
+that mounts the multi-service store offers several appointments, and the booking page offers each
+gender the staff have. Drop the key; turning the settings on is optional advice you may pass to the
+owner (Wix's own booking pages follow them).
 
 **Seeding is additive — never delete or overwrite existing content**; ask first if a cleanup
 seems needed. A service the site already has under the same name is reused as it is, not created
@@ -177,7 +231,8 @@ seed a second time with the same plan therefore creates nothing twice.
 The general rules are in `templates/shared/SUPPLIED-CONTENT.md`. For bookings, each service the
 user lists is one entry. Its name becomes `name` and its length in minutes becomes `duration`. Its
 price becomes `price` ("on request" → `priceText`; a price list by size, length, age or level →
-`{ "option", "choices" }`, one choice per listed price; "from €30" with no list → `{ "from": 30 }`;
+`{ "option", "choices" }`, one choice per listed price, a class's price by how many people book together
+→ choices of `minParticipants` / `maxParticipants`; "from €30" with no list → `{ "from": 30 }`;
 a course priced per month → `{ "monthly", "payments" }`); a service marked free, or with no price,
 gets `"free": true`. "Pay at the studio" is `"payment": "inPerson"`; an extra offered with a
 service, at a price, is an `addOns` item. A group activity with a capacity or fixed times becomes
@@ -186,9 +241,14 @@ multi-week series with a start and an end becomes a `COURSE` with `weekly`; ever
 `APPOINTMENT`. A service done at the customer's home, office or car gets `"atCustomer": true`. A
 category or group becomes `category`; a named practitioner becomes `staff`; a named branch becomes
 `location` (+ a `locations` entry with its time zone), several branches `locations`; a price list by
-branch is a price by location, a weekend or evening rate a price by day and time. Cancellation or
+branch is a price by location, a weekend or evening rate a price by day and time, a summer or
+holiday rate a price by `months` or `dates`. An appointment booked for a group ("up to 6 people",
+"for 2–4 guests") gets `groupSize`; a named practitioner's gender, when the brief gives it, goes in
+`staff` as `{ "name", "gender" }`; "10% off", an intro offer or a sale on a service is its `discount`;
+a service "for members only" or "included in the membership" gets `"payment": "plan"` with the plan
+that covers it. Cancellation or
 booking rules in the brief's words become `policyText`, "book up to two weeks ahead"
-`bookingOpensDaysBefore`, "call to book" `onlineBooking: false`, a waiver or consent form `waiver`,
+`bookingOpensDaysBefore`, "clients can move their booking themselves" `reschedule: true`, "call to book" `onlineBooking: false`, a waiver or consent form `waiver`,
 and questions the client answers when booking `formFields`. Their photo becomes `imageUrl`. A service
 with no duration is a question for the user. Opening hours are not seeded — say so; the owner sets
 them in the dashboard. A pass, a package of sessions or a membership that pays for services is a
@@ -196,11 +256,28 @@ them in the dashboard. A pass, a package of sessions or a membership that pays f
 classes" lists each class); a plan with no price or no covered service is a question for the user.
 The service page names the plan (`hasPricingPlans`).
 
+## Test sites only — a member with a plan
+
+To test paying with a plan (the "Buy plan & book" and owned-plan rows) you need a member who owns
+one. `--test-member-plan` gives a member a plan with a paid **offline order** (as if bought at the
+front desk). It is **never part of a seed and never runs by default**: run it only on a test site,
+after the user agreed, since it adds a member and an order to the site.
+
+```bash
+node <SKILL_ROOT>/templates/bookings/seed/seed-bookings.mjs --test-member-plan tester@example.com "Yoga Monthly"
+```
+
+The plan is found by name (seed it first). The member is found by login email, or created with only
+that email and the name "Test Member": a created member has no password, so sign up on the site with
+that email first, or use the site's "Forgot password" link. The result says `testOnly: true`, the
+member and order ids and the order `status` (`ACTIVE` once paid). The function is
+`giveTestMemberPlan(ctx, { email, plan, firstName?, lastName? })`.
+
 ## Escape hatch — individual functions
 `setupBookings` composes exported steps — `installBookingsApp`, `queryStaffWithRetry`, `createStaff`,
 `createLocations`, `createWaiverForm`, `ensureBookingForm`, `createBookingPolicy`, `createCategories`, `createServices`, `createPriceOption`, `createAddOnGroups`, `scheduleEvents`
 (`weeklyEvents` builds the recurring ones), `createPlans` (after `installApp` with the Pricing Plans
-app; `validatePlans` checks the entries), `importImage`, `attachServiceImage`, plus `makeCtx()` —
+app; `validatePlans` checks the entries), `makePlanOnly`, `createDiscounts`, `importImage`, `attachServiceImage`, plus `makeCtx()` —
 import them only for a partial re-seed.
 
 ## Reference

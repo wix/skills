@@ -59,6 +59,14 @@ try {
           <img src={service.imageUrl} alt={service.name} class="h-full w-full object-cover" />
         </div>
       )}
+      {/* The gallery (service.images, the owner's order) as a simple strip when there is more than one image. */}
+      {service.images.length > 1 && (
+        <div class="mt-3 flex gap-2 overflow-x-auto pb-1">
+          {service.images.map((img) => (
+            <img src={img.url} alt={img.alt} loading="lazy" class="h-20 w-28 shrink-0 rounded-md object-cover" />
+          ))}
+        </div>
+      )}
       <h1 class="mt-5 text-2xl font-semibold tracking-tight">{service.name}</h1>
       {service.tagLine && <p class="mt-1 text-muted-foreground">{service.tagLine}</p>}
       <p class="mt-2 text-sm text-muted-foreground">
@@ -67,6 +75,9 @@ try {
         {service.basePrice && <s class="ml-1">{service.basePrice}</s>}
         {service.discountName && <span class="ml-1 text-xs">{service.discountName}</span>}
       </p>
+      {service.groupSize != null && (
+        <p class="mt-1 text-sm text-muted-foreground">Up to {service.groupSize} {service.groupSize === 1 ? "person" : "people"}</p>
+      )}
       {service.locations.some((l) => l.name) && (
         <p class="mt-1 text-sm text-muted-foreground">{service.locations.map((l) => l.name).filter(Boolean).join(" · ")}</p>
       )}

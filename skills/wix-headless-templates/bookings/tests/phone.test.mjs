@@ -9,6 +9,9 @@ import { stripTypeScriptTypes } from 'node:module';
 import { SourceTextModule, SyntheticModule } from 'node:vm';
 import test from 'node:test';
 
+// The flow store's member calls (booking.ts): a visitor with no plans, bookings or reschedule.
+const MEMBER_CALLS = { fetchMember: async () => null, fetchOwnedPlans: async () => [], fetchPlansToBuy: async () => [], fetchExistingBooking: async () => null, fetchRescheduledBooking: async () => null, rescheduleBooking: async () => {}, startPlanCheckout: async () => '' };
+
 const readSource = (url) => readFile(url, 'utf8');
 const stub = (exports) => new SyntheticModule(Object.keys(exports), function () {
   for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
@@ -150,11 +153,11 @@ for (const root of ROOTS) {
     const sent = [];
     const booking = stub({
       bookService: async (service, slot, formValues) => { sent.push(formValues); return bookService(); },
-      fetchAddOnGroups: async () => [], fetchBookingForm: async () => fields, fetchBusinessCountry: async () => businessCountry,
+      fetchAddOnGroups: async () => [], fetchBookingForm: async () => fields, fetchBusinessCountry: async () => businessCountry, fetchGenderSelection: async () => false, fetchStaffGenders: async () => ({}), fetchCurrentCart: async () => ({ cartId: null, count: 0, bookingIds: [], locationId: null, bookings: [] }), fetchCartTotals: async () => null, addBookingToCart: async () => ({ bookingIds: ['b'], cartId: 'c' }), checkoutCurrentCart: async () => ({ kind: 'redirect', url: 'https://checkout' }), previewParticipantsPrice: async () => null,
       fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null,
       fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchServicePricing: async () => ({ option: null, rule: null }),
       fetchSessions: async () => ({ sessions: [], nextCursor: null }), fetchSlots: async () => ({ slots: [SLOT], timeZone: 'UTC' }),
-      resolveDisplayTimeZone: () => undefined,
+      ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     });
     const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking });
     const store = createBookingFlowStore(SERVICE);

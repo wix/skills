@@ -15,6 +15,7 @@ import type {
   PaymentChoice,
   RateType,
   ServiceDetail,
+  ServiceImage,
   ServiceLocation,
   ServiceSummary,
   ServiceType,
@@ -51,6 +52,8 @@ export const rawId = (raw: Raw | undefined | null): string => raw?._id ?? raw?.i
 
 export interface ServicesFilterOptions {
   slug?: string;
+  /** These services only (a timetable resolving its sessions' services); at most 100. */
+  ids?: string[];
   categoryId?: string | null;
   /** A business location id, or OTHER_LOCATIONS_ID for the custom/customer bucket. */
   locationId?: string | null;
@@ -63,11 +66,12 @@ export interface ServicesFilterOptions {
  * (`locations.business.id`) or the "other locations" bucket (`locations.type` CUSTOM/CUSTOMER).
  * The SDK transport applies the same rules with its query builder.
  */
-export function servicesFilter({ slug, categoryId, locationId }: ServicesFilterOptions = {}): Raw {
+export function servicesFilter({ slug, ids, categoryId, locationId }: ServicesFilterOptions = {}): Raw {
   return {
     appId: BOOKINGS_APP_ID,
     hidden: false,
     ...(slug ? { "mainSlug.name": slug } : {}),
+    ...(ids ? { id: { $in: ids } } : {}),
     ...(categoryId ? { "category.id": categoryId } : {}),
     ...(locationId === OTHER_LOCATIONS_ID
       ? { "locations.type": { $hasSome: ["CUSTOM", "CUSTOMER"] } }
@@ -147,6 +151,8 @@ export interface ResolvedPrice {
   rateType: RateType;
   price: string;
   priceFrom: boolean;
+  priceAmount: number | null;
+  currency: string;
   basePrice: string;
   discountName: string;
   calculatedAtCheckout: boolean;
@@ -175,14 +181,17 @@ export function resolvePrice(raw: Raw): ResolvedPrice {
   let free = false;
   let pricePer: "" | "month" = "";
   let subscription: { payments: number } | null = null;
+  let money: Raw | undefined; // the Money `price` was formatted from, for priceAmount
   switch (rateType) {
     case "FIXED":
-      price = formatMoney(payment.fixed?.price);
+      money = payment.fixed?.price;
+      price = formatMoney(money);
       free = Number(payment.fixed?.price?.value ?? 0) === 0 && !hasPricingPlans;
       if (free) price = "Free";
       break;
     case "VARIED":
-      price = formatMoney(payment.varied?.minPrice ?? payment.varied?.defaultPrice);
+      money = payment.varied?.minPrice ?? payment.varied?.defaultPrice;
+      price = formatMoney(money);
       priceFrom = !!price;
       break;
     case "CUSTOM":
@@ -193,7 +202,8 @@ export function resolvePrice(raw: Raw): ResolvedPrice {
       price = free ? "Free" : "";
       break;
     case "SUBSCRIPTION":
-      price = formatMoney(payment.subscription?.amountPerBillingCycle);
+      money = payment.subscription?.amountPerBillingCycle;
+      price = formatMoney(money);
       pricePer = price ? "month" : "";
       subscription = { payments: Number(payment.subscription?.totalPayments ?? 0) || 0 };
       break;
@@ -202,10 +212,15 @@ export function resolvePrice(raw: Raw): ResolvedPrice {
   }
   const discountName: string = payment.discountInfo?.discountName ?? "";
   const after = discountName && rateType === "FIXED" && !free && !hasAddOns(raw) ? formatMoney(payment.discountInfo?.priceAfterDiscount) : "";
+  // The amount behind `price` (the discounted one when `price` shows it); a free NO_FEE service is 0.
+  const amountOf = (m: Raw | undefined): number | null => (m?.value != null && m.value !== "" && Number.isFinite(Number(m.value)) ? Number(m.value) : null);
+  const priceAmount = rateType === "NO_FEE" ? (free ? 0 : null) : rateType === "CUSTOM" ? null : amountOf(after ? payment.discountInfo?.priceAfterDiscount : money);
   return {
     rateType,
     price: after || price,
     priceFrom,
+    priceAmount,
+    currency: priceAmount == null ? "" : ((after ? payment.discountInfo?.priceAfterDiscount?.currency : money?.currency) ?? ""),
     basePrice: after ? price : "",
     discountName,
     calculatedAtCheckout: !!discountName && !after,
@@ -243,7 +258,11 @@ export function toLocation(raw: Raw): ServiceLocation {
   };
 }
 
-/** A Query Locations response → the listing's location options (sorted by name) and the "other locations" flag. */
+/**
+ * A Query Locations response → the listing's location options (sorted by name) and the "other
+ * locations" flag. Sorted because the response carries no order the owner set: neither Query
+ * Locations nor the Locations API has a position field.
+ */
 export function toLocationOptions(res: Raw | null | undefined): { locations: LocationOption[]; hasOtherLocations: boolean } {
   const locations = ((res?.businessLocations?.locations ?? []) as Raw[])
     .map((l) => ({ id: rawId(l.business) || rawId(l), name: l.business?.name ?? "" }))
@@ -261,6 +280,98 @@ export function businessCountryOf(res: Raw | null | undefined): string | null {
   const country = business?.address?.country;
   return typeof country === "string" && country ? country : null;
 }
+
+/**
+ * The business locations a visitor picks from on the service page, in the order the owner listed
+ * them on the service (`service.locations`, the one order the owner sets), each once; custom and
+ * customer locations, and a business location without an id, are not choices.
+ */
+export function businessLocationsOf(locations: ServiceLocation[] | null | undefined): ServiceLocation[] {
+  const seen = new Set<string>();
+  return (locations ?? []).filter((l) => {
+    if (l.type !== "BUSINESS" || !l.id || seen.has(l.id)) return false;
+    seen.add(l.id);
+    return true;
+  });
+}
+
+/**
+ * The gallery (`media.items[].image`) in the owner's order, as https URLs at 1200px; items without
+ * an image dropped. Wix stores no alt text for them, so `alt` is the service's name.
+ */
+export function galleryOf(raw: Raw, imgSrc: ImgSrc): ServiceImage[] {
+  const alt: string = raw.name ?? "";
+  return ((raw.media?.items ?? []) as Raw[])
+    .map((item) => imgSrc(mediaValue(item?.image), 1200, 1200))
+    .filter((url): url is string => !!url)
+    .map((url) => ({ url, alt }));
+}
+
+/**
+ * How many people one session takes: a CLASS's or COURSE's `defaultCapacity`; an APPOINTMENT's only
+ * when it is a group appointment — `multipleParticipants.maxGroupSize` when the entity carries it
+ * enabled, else a `defaultCapacity` above 1 (a one-to-one appointment has 1) unless the entity says
+ * `enabled: false` — and null otherwise.
+ */
+export function groupSizeOf(raw: Raw): number | null {
+  const capacity = Number(raw.defaultCapacity);
+  const known = Number.isFinite(capacity) && capacity > 0 ? capacity : null;
+  if (raw.type === "CLASS" || raw.type === "COURSE") return known;
+  const group: Raw = raw.multipleParticipants ?? {};
+  const max = Number(group.maxGroupSize);
+  if (group.enabled === true && Number.isFinite(max) && max > 1) return max;
+  // Turned off on the entity: one-to-one, whatever the capacity says.
+  if (group.enabled === false) return null;
+  return known && known > 1 ? known : null;
+}
+
+/**
+ * An APPOINTMENT that takes a group: `multipleParticipants.enabled` when the entity carries it, else
+ * a `defaultCapacity` above 1 (a one-to-one appointment has 1), the same reading as `groupSizeOf`.
+ * False for classes and courses, which always take several people.
+ */
+export function isGroupAppointment(raw: Raw): boolean {
+  if (raw.type !== "APPOINTMENT") return false;
+  const group: Raw | undefined = raw.multipleParticipants;
+  if (group && typeof group.enabled === "boolean") return group.enabled;
+  return Number(raw.defaultCapacity) > 1;
+}
+
+/**
+ * The fewest people one booking may hold: a group appointment's `multipleParticipants.minGroupSize`
+ * (never above its largest group); 1 for everything else and when unset.
+ */
+export function minParticipantsOf(raw: Raw): number {
+  if (!isGroupAppointment(raw)) return 1;
+  const min = Math.floor(Number(raw.multipleParticipants?.minGroupSize));
+  const max = groupSizeOf(raw);
+  if (!Number.isFinite(min) || min <= 1) return 1;
+  return max != null ? Math.min(min, max) : min;
+}
+
+/**
+ * The listing's structured data: a schema.org ItemList of the services on the page, in their order,
+ * each with its service page's absolute URL (`serviceUrl(slug)`), name and image. Stringify it into a
+ * `<script type="application/ld+json">` with every "<" escaped (`jsonLdText`).
+ */
+export function servicesJsonLd(services: Pick<ServiceSummary, "slug" | "name" | "imageUrl">[], serviceUrl: (slug: string) => string): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "ItemList",
+    itemListElement: services
+      .filter((s) => s.slug)
+      .map((s, i) => ({
+        "@type": "ListItem",
+        position: i + 1,
+        url: serviceUrl(s.slug),
+        name: s.name,
+        ...(s.imageUrl ? { image: s.imageUrl } : {}),
+      })),
+  };
+}
+
+/** Structured data as the text of a JSON-LD script: "<" escaped so a name can't close the tag. */
+export const jsonLdText = (data: unknown): string => JSON.stringify(data).replace(/</g, "\\u003c");
 
 /** Staff from `staffMemberDetails` (needs STAFF_MEMBER_DETAILS), photo through the injected imgSrc. */
 export function toStaff(raw: Raw, imgSrc: ImgSrc): StaffSummary[] {
@@ -344,8 +455,8 @@ export function ctaStateOf(
 
 /**
  * The owner's policy text (`bookingPolicy.customPolicyDescription`), "" unless it is enabled and has
- * text: the service page shows it only when `enabled` is true (bookings-uou service-item-fields.ts;
- * a Booking Policy's `enabled` defaults to false).
+ * text: Wix's service page shows it only when `enabled` is true (a Booking Policy's `enabled`
+ * defaults to false).
  */
 export function policyTextOf(raw: Raw): string {
   const custom: Raw = raw.bookingPolicy?.customPolicyDescription ?? {};
@@ -436,6 +547,9 @@ export function toSummary(raw: Raw, imgSrc: ImgSrc): ServiceSummary {
     ctaState: ctaStateOf({ type, requiresManualApproval, tooLateToBook, onlineBookingEnabled, bookingOpensAt: opensAt }),
     defaultCapacity: raw.defaultCapacity ?? null,
     maxParticipantsPerBooking: raw.bookingPolicy?.participantsPolicy?.maxParticipantsPerBooking ?? null,
+    groupSize: groupSizeOf(raw),
+    groupAppointment: isGroupAppointment(raw),
+    minParticipants: minParticipantsOf(raw),
     deposit: depositOf(raw),
     offeredDays: [],
   };
@@ -453,6 +567,7 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): ServiceDetail {
   return {
     ...summary,
     description: raw.description ?? "",
+    images: galleryOf(raw, imgSrc),
     formId: rawId(raw.form) || null,
     paymentOption,
     // Both → the visitor chooses (a deposit applies only while ONLINE is chosen). Nothing to choose
@@ -460,6 +575,7 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): ServiceDetail {
     paymentOptions: online && inPerson && !summary.free && !subscription ? ["ONLINE", "OFFLINE"] : [paymentOption],
     planOnly: !online && !inPerson && summary.hasPricingPlans,
     cancellationFeeEnabled: raw.bookingPolicy?.cancellationFeePolicy?.enabled === true,
+    saveCreditCardEnabled: raw.bookingPolicy?.saveCreditCardPolicy?.enabled === true,
     course: courseSpanOf(raw),
     policyText: policyTextOf(raw),
     waiver: waiverOf(raw),
@@ -487,8 +603,9 @@ export function toBookingsSettings(raw: Raw | null | undefined): BookingsSetting
   return {
     displayTimeZone: settings.displayTimeZone?.basedOn === "CUSTOMER_TIME_ZONE" ? "CUSTOMER" : "BUSINESS",
     customerCanChange: settings.displayTimeZone?.customerCanChange === true,
+    multiServiceAppointments: settings.multiServiceAppointments?.enabled === true,
   };
 }
 
 /** The settings when they can't be read — Wix's own fallback: business zone, no switching. */
-export const DEFAULT_BOOKINGS_SETTINGS: BookingsSettings = { displayTimeZone: "BUSINESS", customerCanChange: false };
+export const DEFAULT_BOOKINGS_SETTINGS: BookingsSettings = { displayTimeZone: "BUSINESS", customerCanChange: false, multiServiceAppointments: false };
