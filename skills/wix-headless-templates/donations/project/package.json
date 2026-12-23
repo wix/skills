@@ -25,7 +25,8 @@
     "@tailwindcss/vite": "^4.1.7",
     "@wix/donations": "^1.0.64",
     "@wix/ecom": "^1.0.2454",
-    "@wix/redirects": "^1.0.125"
+    "@wix/redirects": "^1.0.132",
+    "@wix/headless-embedded-checkout": "^0.0.3"
   },
   "devDependencies": {
     "@astrojs/react": "^6.0.6",

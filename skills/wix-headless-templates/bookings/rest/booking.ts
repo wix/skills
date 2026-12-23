@@ -457,7 +457,7 @@ export async function bookService(
       const session = await wixRequest<Raw>("/headless/v1/redirect-session", { body: checkoutRedirectRequest(cartId, origin) });
       const url = session?.redirectSession?.fullUrl;
       if (!url) throw new Error("Checkout couldn't start — please try again.");
-      return { kind: "redirect", url };
+      return { kind: "redirect", url, checkoutId: cartId };
     }
 
     const order = await wixRequest<Raw>(`/ecom/v2/carts/${cartId}/place-order`, { body: {} });
@@ -510,7 +510,7 @@ export async function checkoutCurrentCart({ origin = typeof window !== "undefine
   const session = await wixRequest<Raw>("/headless/v1/redirect-session", { body: checkoutRedirectRequest(current.cartId, origin) });
   const url = session?.redirectSession?.fullUrl;
   if (!url) throw new Error("Checkout couldn't start — please try again.");
-  return { kind: "redirect", url };
+  return { kind: "redirect", url, checkoutId: current.cartId };
 }
 
 // ---- the signed-in member: plans, an existing booking, a reschedule -------------------------------------

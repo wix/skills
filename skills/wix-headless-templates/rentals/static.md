@@ -110,8 +110,10 @@ On `createRentalFlowStore(rental)`. From the state, and the action each control 
   confirmed rental. `canRent` gates the button, `renting` is the in-flight state, `error` is the
   message for the visitor when `rent()` rejects. The button can carry the money: `quote.total`
   when present, else `rateLabel`, or nothing when `rental.free`.
-- `rent()` navigates the whole document to the hosted checkout for a paid rental; the site's
-  origin must be on the OAuth app's allowed domains so checkout can return. For a free or
+- `rent()` opens the Wix checkout in an iframe over the page for a paid rental, or navigates to
+  the Wix-hosted checkout where it cannot embed; after the payment the visitor lands on
+  `/thank-you.html?orderId=…`. The site's origin must be on the OAuth app's
+  allowed domains so checkout can return. For a free or
   pay-in-person rental it sets `confirmed`, the only success signal. A visitor returning from
   checkout is not one. Render the confirmed state from `confirmed` alone, with the copy following
   `ctaState`.
@@ -156,7 +158,7 @@ function render(s) {
 ## Pages and routes
 
 Wix static hosting serves files. Make every page a file in the root and link to the file:
-`/rentals.html`, `/rental.html?slug=…`. A link to a folder gives the visitor a 404 page. Write
+`/rentals.html`, `/rental.html?slug=…`, `/thank-you.html`. A link to a folder gives the visitor a 404 page. Write
 the pages' scripts as files of their own and keep each file small; a page's code travels as text
 in the upload call. One stylesheet shared by the pages, on one set of tokens.
 

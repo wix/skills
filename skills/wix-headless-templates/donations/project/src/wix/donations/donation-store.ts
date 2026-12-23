@@ -7,10 +7,12 @@
 //
 // One store per campaign surface: createDonationStore(campaign), not a singleton. A static site
 // passes `paths` so the hosted checkout returns to its files (`thank-you.html`).
-import { donationCheckoutUrl, type DonatePaths } from "./donate";
+import { donationCheckout, type DonatePaths } from "./donate";
+import { openCheckout, warmCheckout } from "../embedded-checkout/embedded-checkout";
 import {
   defaultSelection,
   donateLabel,
+  donationThankYouUrl,
   errorMessage,
   feeFor,
   formatAmount,
@@ -115,9 +117,19 @@ export function createDonationStore(campaign: CampaignDetail, { origin, paths }:
     state = derive();
     for (const fn of listeners) fn();
   };
+  // The checkout returns to the donation's own thank-you page.
+  const checkoutFlow = () => ({
+    thankYouUrl: donationThankYouUrl(origin ?? window.location.origin, paths),
+    onClosed: () => {
+      submitting = false;
+      emit();
+    },
+  });
   const update = (patch: Partial<DonationSelection>): void => {
     if (submitting) return;
     sel = { ...sel, ...patch };
+    // Warm the checkout up once the donor starts choosing.
+    if (typeof window !== "undefined") warmCheckout(checkoutFlow());
     emit();
   };
 
@@ -151,8 +163,10 @@ export function createDonationStore(campaign: CampaignDetail, { origin, paths }:
       submitting = true;
       emit();
       try {
-        window.location.href = await donationCheckoutUrl(campaign.id, input, { origin, paths });
-        // stays "submitting" — the browser is leaving for the hosted checkout
+        const { checkoutId, url } = await donationCheckout(campaign.id, input, { origin, paths });
+        // In place when the checkout is warmed up on this page, else the Wix-hosted page.
+        if (!openCheckout(checkoutId, checkoutFlow())) window.location.href = url;
+        // stays "submitting" until the checkout closes, or the browser leaves for the hosted one
       } catch (e) {
         submitting = false;
         error = "We couldn't open checkout. Please try again.";

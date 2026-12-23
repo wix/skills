@@ -415,10 +415,15 @@ export function redirectBody(checkoutId: string, campaignId: string, origin: str
   const callbacks = origin
     ? {
         postFlowUrl: `${origin}${paths.campaign ?? `/donate/${campaignId}`}`,
-        thankYouPageUrl: `${origin}${paths.thankYou ?? "/donate/thank-you"}`,
+        thankYouPageUrl: donationThankYouUrl(origin, paths),
       }
     : {};
   return { ecomCheckout: { checkoutId }, callbacks };
+}
+
+/** The page a completed donation returns to (the same one the redirect's thank-you callback names). */
+export function donationThankYouUrl(origin: string, paths: DonatePaths = {}): string {
+  return `${origin}${paths.thankYou ?? "/donate/thank-you"}`;
 }
 
 /** The hosted checkout URL out of a redirect-session response; throws when there is none. */

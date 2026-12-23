@@ -50,6 +50,7 @@ Astro stack additionally gets:
 | `layouts/SiteLayout.astro` | site chrome — **yours to brand** (keep the `seo-tags` slot, the global.css import, and one `OrderCartButton` + one `OrderCartDrawer`, both `client:only`). If another vertical is also deployed, its layout won — merge the Menu/Reservations links + cart mounts there |
 | `pages/menu.astro` | SSR menu — **keep the frontmatter**, swap the island import to YOUR component |
 | `pages/reservations.astro` | reservations — the island stays `client:only="react"` (availability is time-specific); swap the import to YOUR component |
+| `pages/thank-you.astro` | where the checkout returns after a payment, with `?orderId=` — **keep the route**; the copy and the layout are yours |
 
 ## What you build — the design job
 
@@ -168,7 +169,8 @@ else. Look at the seeded menu before designing (how many menus, sections, photos
 //   flight, else null — a dish card's add control disables on THIS, never on busy */, error, open,
 //   addToOrder(item, { menuId, sectionId }, quantity?, selection?),  // the DTO + ids from the render context — see hard rules
 //   updateQuantity(lineItemId, qty), removeLine(lineItemId),
-//   checkout(),                             // browser redirects to the Wix-hosted checkout (pickup ASAP if nothing was chosen)
+//   checkout(),                             // opens the Wix checkout over the page, or navigates to the hosted one
+//                                           // where it cannot embed (pickup ASAP if nothing was chosen)
 //   openCart(), closeCart(), refresh() }
 // OrderLine = { lineItemId, itemName, quantity, unitPrice, linePrice, imageUrl,
 //               descriptionLines /* variant, modifiers, note — as the platform labels them */,

@@ -45,6 +45,7 @@ Astro stack additionally gets:
 | `layouts/SiteLayout.astro` | site chrome — **yours to brand** (keep the `seo-tags` slot + global.css import). If another vertical is also deployed, its layout won — add a Rentals nav link there |
 | `pages/rentals.astro` | SSR listing — **keep the frontmatter**, swap the island import to YOUR component |
 | `pages/rentals/[slug].astro` | SSR detail + rental with owner-editable SEO — **keep the frontmatter and the SEO pieces** (`wixMetadata`, `loadSEOTagsServiceConfig`, `<SEO.Tags>`) exactly; swap the island import. The rental island stays `client:only="react"` (availability is time-zone-specific) |
+| `pages/thank-you.astro` | where the checkout returns after a payment, with `?orderId=` — **keep the route**; the copy and the layout are yours |
 
 ## What you build — the design job
 
@@ -129,7 +130,8 @@ Everything you need to build on the shipped code; read the source only when some
 //   phoneCountries, setPhoneCountry(target, iso2),        // type "PHONE": the country-code picker's value by target ("IL"); see "The phone field"
 //   fieldErrors,                                          // { [target]: message } to show under that field ("Enter a valid phone number.")
 //   ctaState: "rent"|"requestToRent", canRent,            // label the CTA from ctaState; gate it on canRent
-//   rent(): Promise<RentalResult>,                        // paid → the browser navigates to the Wix checkout;
+//   rent(): Promise<RentalResult>,                        // paid → the Wix checkout opens over the page, or the
+//                                                         // browser navigates to the hosted one where it cannot embed;
 //   renting, confirmed, error }                           // free/offline → confirmed is set (REAL success)
 // A window change clears selectedStart, selectedEnd and quote and sets days to null while the new window loads.
 // rent() rejects on refusal (start taken, length refused, invalid form) AND records .error — render it beside the CTA.

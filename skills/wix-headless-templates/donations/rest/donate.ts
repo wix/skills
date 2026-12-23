@@ -35,7 +35,15 @@ export interface DonateOptions {
  * POST /ecom/v2/carts  { cart: { source: { channelType: "WEB" }, note? }, catalogItems: [{ quantity: 1, catalogReference: { appId, catalogItemId, options: { amount, frequency, donorCoveringFees? } } }] }  → { cart: { id } } (the cart is the checkout)
  * POST /headless/v1/redirect-session  { ecomCheckout: { checkoutId }, callbacks: { postFlowUrl, thankYouPageUrl } }  → { redirectSession: { fullUrl } }
  */
-export async function donationCheckoutUrl(campaignId: string, input: DonationInput, { origin, paths }: DonateOptions = {}): Promise<string> {
+export async function donationCheckoutUrl(campaignId: string, input: DonationInput, options: DonateOptions = {}): Promise<string> {
+  return (await donationCheckout(campaignId, input, options)).url;
+}
+
+/**
+ * The same checkout as `donationCheckoutUrl`, with its id: `checkoutId` opens in place
+ * (../embedded-checkout), `url` is the Wix-hosted page.
+ */
+export async function donationCheckout(campaignId: string, input: DonationInput, { origin, paths }: DonateOptions = {}): Promise<{ checkoutId: string; url: string }> {
   const site = origin ?? (typeof window !== "undefined" ? window.location.origin : "");
   let cartId: string;
   try {
@@ -46,7 +54,7 @@ export async function donationCheckoutUrl(campaignId: string, input: DonationInp
   }
   try {
     const session = await wixRequest<Raw>("/headless/v1/redirect-session", { body: redirectBody(cartId, campaignId, site, paths) });
-    return redirectUrl(session);
+    return { checkoutId: cartId, url: redirectUrl(session) };
   } catch (e) {
     throw checkoutError(e, "redirect", cartId);
   }

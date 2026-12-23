@@ -52,6 +52,7 @@ Astro stack additionally gets:
 | `layouts/SiteLayout.astro` | site chrome — **yours to brand** (keep the `seo-tags` slot + global.css import). If storefront is also deployed, its layout won — add a Services nav link there |
 | `pages/services.astro` | SSR listing — **keep the frontmatter and the JSON-LD script** (an ItemList of the services on the page), swap the island import to YOUR component |
 | `pages/services/[slug].astro` | SSR detail + booking with owner-editable SEO — **keep the frontmatter and the SEO pieces** (`wixMetadata`, `loadSEOTagsServiceConfig`, `<SEO.Tags>`) exactly; swap the island import. The booking island stays `client:only="react"` (availability is timezone-specific) |
+| `pages/thank-you.astro` | where the checkout returns after a payment, with `?orderId=` — **keep the route**; the copy and the layout are yours |
 
 ## What you build — the design job
 
@@ -306,7 +307,8 @@ Everything you need to build on the shipped code; read the source only when some
 //   addresses, setAddressPart(target, sub, value),        // type "ADDRESS": one control per addressParts entry ({ sub, label, required, choices? });
 //                                                         // setting "country" recomputes the parts — re-read them
 //   ctaState, canBook,                                    // label the CTA from ctaState; gate it on canBook (false unless book/requestToBook)
-//   book(): Promise<BookingResult>,                       // paid → the browser navigates to the Wix checkout;
+//   book(): Promise<BookingResult>,                       // paid → the Wix checkout opens over the page, or the
+//                                                         // browser navigates to the hosted one where it cannot embed;
 //   booking, confirmed, error,                            // free/offline → confirmed is set (REAL success)
 //   errorCode, bookingFailure,                            // after a failed book(): the server's code; the whole mapped failure
 //   addToCart(): Promise<{ bookingIds, cartId }>,         // books the selection INTO the visitor's current cart instead of checking out

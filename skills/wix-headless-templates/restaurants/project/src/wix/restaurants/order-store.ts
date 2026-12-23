@@ -6,12 +6,14 @@
 // control can read "accepting orders?" and "is THIS menu orderable now?" without a fetch of its own.
 import type { DeliveryAddress, FulfillmentChoice, FulfillmentMethodInfo, FulfillmentTime, MenuItem, MenuOrderingInfo, OrderCart, OrderSelection, OrderingStatus } from "./types";
 import { menuOrderable } from "./ordering-core";
+import { checkoutCartChanged, openCheckout, warmCheckout } from "../embedded-checkout/embedded-checkout";
 import {
   addToOrder as apiAdd,
   fetchFulfillmentMethods,
   fetchFulfillmentTimes,
   fetchMenuOrdering,
   fetchOrderCart,
+  orderCheckoutId,
   orderCheckoutUrl,
   removeOrderLine as apiRemove,
   resolveOrdering,
@@ -91,6 +93,8 @@ async function run(op: () => Promise<OrderCart>): Promise<void> {
   setState({ busy: true, error: null });
   try {
     setState({ cart: await op(), busy: false });
+    warmCheckout({ onClosed: refreshOrderCart });
+    checkoutCartChanged();
   } catch (e) {
     setState({ busy: false, error: e instanceof Error ? e.message : String(e) });
     throw e;
@@ -99,7 +103,10 @@ async function run(op: () => Promise<OrderCart>): Promise<void> {
 
 export async function refreshOrderCart(): Promise<void> {
   try {
-    setState({ cart: await fetchOrderCart() });
+    const cart = await fetchOrderCart();
+    setState({ cart });
+    // Warm the checkout up once there is something to check out.
+    if (cart.itemCount) warmCheckout({ onClosed: refreshOrderCart });
   } catch {
     /* no cart yet — leave the empty state */
   }
@@ -154,10 +161,18 @@ export async function chooseFulfillment(choice: FulfillmentChoice): Promise<void
   setState({ fulfillmentChoice: choice });
 }
 
-/** Navigate to the Wix-hosted checkout (pickup ASAP when no fulfillment was chosen). Never hand-build a checkout URL. */
+/**
+ * Open the Wix checkout (pickup ASAP when no fulfillment was chosen): in place when it is warmed
+ * up on this page (../embedded-checkout), else by navigating to the Wix-hosted checkout. Never
+ * hand-build a checkout URL.
+ */
 export async function goToOrderCheckout(): Promise<void> {
   setState({ busy: true, error: null });
   try {
+    if (openCheckout(await orderCheckoutId())) {
+      setState({ busy: false });
+      return;
+    }
     const url = await orderCheckoutUrl();
     window.location.href = url;
   } catch (e) {

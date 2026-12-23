@@ -26,6 +26,7 @@ components, plus your home page.
 | `wix/storefront/catalog.ts` | `searchCatalog` (sort/filter/facets/search + cursor paging + result count, all server-side), `fetchFacets` / `fetchFacetData` (from search aggregations — the whole catalog, not a sample), `fetchProducts`, `fetchProductsByCategory`, `fetchProductBySlug`, `fetchCategories`, `fetchCategoryBySlug`, `fetchAllProductsCategoryId`, `fetchInventory` (stock left / pre-order per variant), `fetchBackInStockEnabled` + `requestBackInStock` (notify me), `resolveVariant`, `choiceAvailability` — the transport; the rules and DTO mappers are in `catalog-core.ts` / `cart-core.ts` beside it (shared with the REST layer) |
 | `wix/storefront/errors.ts` | `readFailureResponse(e, what)` — a server page's answer to a read that threw: 404 when `isNotFound(e)` (in `catalog-core.ts`: the by-slug reads throw on a missing product or a missing or hidden category), else 500, logged. The readers never catch |
 | `wix/storefront/cart.ts` · `cart-store.ts` | Cart V2 (add / quantity / remove / coupon / note / checkout; totals from the cart estimate) + shared cart state (module store — spans Astro islands) |
+| `wix/embedded-checkout/embedded-checkout.ts` · `embedded-checkout-core.ts` | the Wix checkout in an iframe over the page: warmed up once the cart has items, opened by `checkout()`. The cart store drives it; nothing to mount. Where it cannot embed, `checkout()` navigates to the Wix-hosted checkout |
 | `wix/storefront/shop-store.ts` · `product-detail-store.ts` | the listing and product-detail state machines, framework-free (`createShopStore()`, `createProductDetailStore()` — `getState`/`subscribe` + actions, one instance per surface); the hooks below bind them to React, every other stack uses them directly |
 | `hooks/storefront/useCart.ts` | cart state + actions — contract below |
 | `hooks/storefront/useShop.ts` | React binding of `shop-store.ts`: category scope, sort, filters, option facets, result count, paging — contract below |
@@ -42,6 +43,7 @@ Astro stack additionally gets:
 | file | what it is |
 |---|---|
 | `layouts/SiteLayout.astro` | the site chrome — **yours to brand**: header, footer, nav. Keep the `<slot name="seo-tags" />`, the global.css import, and the CartButton/CartDrawer mounts |
+| `pages/thank-you.astro` | where the checkout returns after an order, with `?orderId=` — **keep the route**; the copy and the layout are yours |
 | `pages/shop.astro` · `pages/category/[slug].astro` · `pages/products/[slug].astro` | **don't ship — YOU create them** (skeletons below): thin SSR pages that fetch server-side and mount your islands; the category and PDP pages carry the owner-editable SEO machinery, exactly as their skeletons show |
 
 ## What you build — this is the design job, not optional polish
@@ -583,7 +585,8 @@ config plugins — deploy already added the dep). Write route wrappers in the pr
 `/products/:slug` → your detail component (`useProductDetail({ slug })` — components fetch
 client-side when no `initial` is passed).
 Mount the shipped `CartButton` in the header and `CartDrawer` once. Deploy wrote the public
-client id into `wix/config.ts`; nothing else to configure.
+client id into `wix/config.ts`; nothing else to configure. After an order the checkout returns
+to `/?orderId=…`.
 
 Routes on Wix hosting: the host serves files only, so a clean route answers 404 when loaded directly — hash routes, or one HTML file per route, decided before the first route is written; any URL handed to Wix as a return target must be one the host serves (SKILL.md step 1).
 

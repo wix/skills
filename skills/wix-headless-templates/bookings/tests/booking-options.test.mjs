@@ -252,7 +252,7 @@ const loadStore = async (root, fetchServicePricing, overrides = {}) => {
     ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     ...overrides,
   });
-  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ fieldComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }) };
+  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ fieldComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }), '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) };
   const source = stripTypeScriptTypes(await readFile(new URL(`${root}/booking-flow-store.ts`, import.meta.url), 'utf8'));
   const module = new SourceTextModule(source);
   // Any other sibling (booking-errors-core) is the real file.

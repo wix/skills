@@ -159,7 +159,7 @@ for (const root of ROOTS) {
       fetchSessions: async () => ({ sessions: [], nextCursor: null }), fetchSlots: async () => ({ slots: [SLOT], timeZone: 'UTC' }),
       ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     });
-    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking });
+    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking, '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
     const store = createBookingFlowStore(SERVICE);
     store.start();
     await new Promise((r) => setTimeout(r, 30));

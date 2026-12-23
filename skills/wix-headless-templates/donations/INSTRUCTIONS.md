@@ -103,7 +103,8 @@ maintaining a second set of design rules here.
 //   errors, messages /* per field, visitor-facing */, showErrors /* after the first attempt */, valid,
 //   submitting, error, available /* campaign.acceptsDonations */,
 //   selectPreset(n), selectCustom(), setCustomAmount(text), setFrequency(f), setCoverFee(b), setNote(s),
-//   donate(): Promise<void> }  // resolves as the browser navigates to the hosted checkout (or with
+//   donate(): Promise<void> }  // resolves with the Wix checkout open over the page, or the browser
+//                              // leaving for the hosted one where it cannot embed (or with
 //                              // messages showing); rejects with the original diagnostic error;
 //                              // render state.error for the visitor, not the raw API response
 // <DonateForm campaign={c} options? children? className? buttonClassName? /> wraps it: you only place

@@ -302,7 +302,7 @@ const transport = (overrides = {}) => stub({
   ...overrides,
 });
 const flow = async (root, service, overrides) => {
-  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides) });
+  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides), '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
   const store = createBookingFlowStore(service, { syncUrl: false });
   store.start();
   await settle();

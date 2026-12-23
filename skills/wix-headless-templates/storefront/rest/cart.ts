@@ -10,6 +10,7 @@ import { WixApiError, wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
 import { EMPTY_TOTALS, WIX_STORES_APP_ID, addOptions, assertAdded, assertCheckoutable, cartErrorMessage, rawId, summaryTotals, toCart } from "../app/wix/storefront/cart-core.js";
 import type { Raw } from "../app/wix/storefront/catalog-core.js";
+import { checkoutThankYouUrl } from "../../shared/capabilities/embedded-checkout/rest/embedded-checkout.js";
 import type { Cart } from "../app/wix/storefront/types.js";
 
 const CART = "/ecom/v2/carts/current";
@@ -164,6 +165,13 @@ export async function setNote(note: string): Promise<Cart> {
   });
 }
 
+/** The current cart's id once it can be checked out (throws buyer copy otherwise). It is also the checkout id. */
+export async function checkoutCartId(): Promise<string> {
+  const raw = await getCurrentCartRaw();
+  assertCheckoutable(raw);
+  return rawId(raw);
+}
+
 /**
  * Start the Wix-hosted checkout and return the URL to navigate the FULL document to. The cart's id
  * IS the checkout id (as on Wix's own storefront). `origin` must be the site's real https origin as
@@ -172,10 +180,8 @@ export async function setNote(note: string): Promise<Cart> {
  * POST /headless/v1/redirect-session  { ecomCheckout: { checkoutId }, callbacks: { postFlowUrl, thankYouPageUrl } }
  */
 export async function checkoutUrl(origin: string = typeof window !== "undefined" ? window.location.origin : ""): Promise<string> {
-  const raw = await getCurrentCartRaw();
-  assertCheckoutable(raw);
   const res = await wixRequest<Raw>("/headless/v1/redirect-session", {
-    body: { ecomCheckout: { checkoutId: rawId(raw) }, callbacks: origin ? { postFlowUrl: `${origin}/`, thankYouPageUrl: `${origin}/` } : {} },
+    body: { ecomCheckout: { checkoutId: await checkoutCartId() }, callbacks: origin ? { postFlowUrl: `${origin}/`, thankYouPageUrl: typeof window !== "undefined" && origin === window.location.origin ? checkoutThankYouUrl() : `${origin}/` } : {} },
   });
   const url = res?.redirectSession?.fullUrl;
   if (!url) throw new Error("Checkout couldn't start: no redirect URL returned.");

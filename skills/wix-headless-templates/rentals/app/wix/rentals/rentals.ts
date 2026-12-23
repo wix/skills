@@ -166,7 +166,7 @@ export async function rentResource(rental: RentalDetail, start: StartOption, end
     const session: Raw = await redirects.createRedirectSession(checkoutRedirectRequest(cartId, origin));
     const url = session?.redirectSession?.fullUrl;
     if (!url) throw new Error("Checkout couldn't start — please try again.");
-    return { kind: "redirect", url };
+    return { kind: "redirect", url, checkoutId: cartId };
   }
   const order: Raw = await cart.placeOrder(cartId);
   return confirmedResult(bookingId, order);

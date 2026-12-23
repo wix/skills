@@ -26,7 +26,8 @@
     "@wix/restaurants": "^1.0.525",
     "@wix/table-reservations": "^1.0.397",
     "@wix/ecom": "^1.0.2454",
-    "@wix/redirects": "^1.0.125"
+    "@wix/redirects": "^1.0.132",
+    "@wix/headless-embedded-checkout": "^0.0.3"
   },
   "devDependencies": {
     "@astrojs/react": "^6.0.6",

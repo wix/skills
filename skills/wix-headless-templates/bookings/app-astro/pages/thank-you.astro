@@ -1,0 +1,13 @@
+---
+// Where the Wix checkout returns after an order, with ?orderId=. KEEP THIS ROUTE: the shipped
+// checkout points at /thank-you. The copy and the layout are yours.
+import SiteLayout from "../layouts/SiteLayout.astro";
+---
+
+<SiteLayout title="Thank you">
+  <section class="mx-auto max-w-xl py-24 text-center">
+    <h1 class="text-3xl font-bold tracking-tight text-foreground">Thank you for your order</h1>
+    <p class="mt-4 text-muted-foreground">Your order is placed.</p>
+    <a href="/services" class="mt-8 inline-block rounded-control bg-primary px-6 py-3 text-sm font-semibold text-primary-foreground no-underline">Back to services</a>
+  </section>
+</SiteLayout>

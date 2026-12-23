@@ -111,7 +111,7 @@ export interface RentalFormField {
   allowedCountries?: string[];
 }
 
-/** The outcome of rent(): either the browser is being redirected, or it's done. */
+/** The outcome of rent(): a checkout to pay in (`checkoutId` opens in place, `url` is the full page), or it's done. */
 export type RentalResult =
-  | { kind: "redirect"; url: string }
+  | { kind: "redirect"; url: string; checkoutId: string }
   | { kind: "confirmed"; bookingId: string; orderId: string | null };
