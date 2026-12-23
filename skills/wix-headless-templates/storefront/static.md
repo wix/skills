@@ -134,7 +134,8 @@ The actions: `setCartOpen(true|false)`, `updateLineQuantity(lineItemId, n)`,
 
 `goToCheckout()` opens the Wix checkout in an iframe over the page, or navigates to the
 Wix-hosted checkout where it cannot embed; the cart store warms it up once the cart has items.
-After an order the buyer lands on `/thank-you.html?orderId=…`.
+After an order the buyer lands on `/thank-you.html?orderId=…`: write that page. On a site without
+it the buyer lands on the home page.
 
 The store opens the cart after every add, on success and on refusal, so `error` has a place to
 show. Render `open` as a drawer or a panel: a fixed backdrop and panel, the page's scroll locked

@@ -38,8 +38,8 @@ export interface EmbeddedCheckoutHostOptions {
   }) => EmbeddedCheckoutSdk;
   /** Create Redirect Session on this transport. */
   createRedirectSession: (request: Record<string, unknown>) => Promise<RedirectSessionResult>;
-  /** The site's thank-you page on this stack, where an order returns with `?orderId=`. */
-  thankYouPath: string;
+  /** The site's thank-you page on this stack, where an order returns with `?orderId=`; a function is read at each use. */
+  thankYouPath: string | (() => string);
 }
 
 export interface EmbeddedCheckoutHost {
@@ -79,7 +79,7 @@ export function embeddedCheckoutHost(options: EmbeddedCheckoutHostOptions): Embe
   /** True once a warm-up session came back on this page's host. */
   let embeds = false;
 
-  const siteThankYouUrl = () => `${typeof window !== "undefined" ? window.location.origin : ""}${options.thankYouPath}`;
+  const siteThankYouUrl = () => `${typeof window !== "undefined" ? window.location.origin : ""}${typeof options.thankYouPath === "function" ? options.thankYouPath() : options.thankYouPath}`;
 
   // A warm-up session on another host is refused: the iframe stays empty and open() answers false.
   async function createRedirectSession(request: Record<string, unknown>): Promise<RedirectSessionResult> {
