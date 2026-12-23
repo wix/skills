@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix Forms Site Recipes
+
+  docs:
+    - file: ../../../skills/wix-site/references/forms/fill-in-and-send-a-form.md
+      title: Fill In and Send a Form
+      docsEntry: https://dev.wix.com/docs/api-reference/crm/forms
+      tags: [visitors]
