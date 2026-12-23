@@ -228,7 +228,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
       fetchSlots: async () => ({ slots: [{ key: 'k', ...SLOT, dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1 }], timeZone: 'UTC' }),
       ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     });
-    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking });
+    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': booking, '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
     const store = createBookingFlowStore({ ...SERVICE, rateType: 'FIXED', price: '$40', priceFrom: false, planOnly: false, hasAddOns: false, staff: [], offeredDays: [], formId: null, course: null, bookingClosesAt: null });
     store.start();
     await new Promise((r) => setTimeout(r, 30));

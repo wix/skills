@@ -49,7 +49,7 @@ async function rentalStore(root, fields) {
     fetchRentalForm: async () => fields,
     rentResource: async (_rental, _start, _end, values) => { sent.push(values); return { kind: 'confirmed', bookingId: 'b', orderId: null }; },
   });
-  const { createRentalFlowStore } = await loadWith(`${root}/rental-flow-store.ts`, { './rentals': rentals });
+  const { createRentalFlowStore } = await loadWith(`${root}/rental-flow-store.ts`, { './rentals': rentals, '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
   const store = createRentalFlowStore(RENTAL);
   store.start();
   await settle();

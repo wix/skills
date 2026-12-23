@@ -348,7 +348,7 @@ test('../rest/booking.ts: the current cart, its totals, its checkout, and the pr
   const current = await booking.fetchCurrentCart();
   assert.deepEqual([current.cartId, current.count, current.locationId, current.bookings.map((b) => b.participants)], ['cart-1', 1, 'loc-a', [2]]);
   assert.equal((await booking.fetchCartTotals()).total.replace(/\s/g, ''), '$60');
-  assert.deepEqual(await booking.checkoutCurrentCart({ origin: 'https://site.test' }), { kind: 'redirect', url: 'https://checkout.test' });
+  assert.deepEqual(await booking.checkoutCurrentCart({ origin: 'https://site.test' }), { kind: 'redirect', url: 'https://checkout.test', checkoutId: 'cart-1' });
   assert.deepEqual(state.calls.at(-1).body, { ecomCheckout: { checkoutId: 'cart-1' }, callbacks: { postFlowUrl: 'https://site.test/' } });
   // No cart: the empty one, and nothing to check out.
   state.currentCart = null;
@@ -357,7 +357,7 @@ test('../rest/booking.ts: the current cart, its totals, its checkout, and the pr
 
   // Paid in person: the order is placed; with a promo code to enter, the checkout page instead.
   assert.equal((await booking.bookService(SERVICE, SLOT, {}, { timeZone: 'UTC', origin: 'https://site.test' })).kind, 'confirmed');
-  assert.deepEqual(await booking.bookService(SERVICE, SLOT, {}, { timeZone: 'UTC', origin: 'https://site.test', enterPromoCode: true }), { kind: 'redirect', url: 'https://checkout.test' });
+  assert.deepEqual(await booking.bookService(SERVICE, SLOT, {}, { timeZone: 'UTC', origin: 'https://site.test', enterPromoCode: true }), { kind: 'redirect', url: 'https://checkout.test', checkoutId: 'cart-new' });
 });
 
 const sdkMocks = (wixFetch, sdk = {}) => ({
@@ -488,7 +488,7 @@ const transport = (overrides = {}) => stub({
   ...overrides,
 });
 const flow = async (root, service, overrides) => {
-  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides) });
+  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides), '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
   const store = createBookingFlowStore(service, { syncUrl: false });
   store.start();
   await settle();

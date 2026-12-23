@@ -26,8 +26,9 @@
     "@wix/stores": "^1.0.888",
     "@wix/categories": "^1.0.220",
     "@wix/ecom": "^1.0.2451",
-    "@wix/redirects": "^1.0.125",
-    "@wix/seo": "^1.0.79"
+    "@wix/redirects": "^1.0.132",
+    "@wix/seo": "^1.0.79",
+    "@wix/headless-embedded-checkout": "^0.0.3"
   },
   "devDependencies": {
     "@astrojs/react": "^6.0.6",

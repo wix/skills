@@ -159,8 +159,10 @@ a time choice from the `fulfillmentTimes` of that type, labelled in `orderingSta
 ("as soon as possible" when `asap`); for delivery an address (`addressLine`, `city`,
 `postalCode`) and `loadFulfillmentTimes(undefined, address)` once the city is in. The checkout
 control calls `chooseFulfillment({ type, time, address })` then `goToOrderCheckout()`, which
-navigates the whole document. Render `open` with the overlay rules of the dish sheet. Subtotal
-comes from `cart`, never summed in the page. Checkout is the one primary action of the drawer;
+opens the Wix checkout in an iframe over the page, or navigates to the Wix-hosted checkout where
+it cannot embed; after an order the visitor lands on `/thank-you.html?orderId=…`. Render `open`
+with the overlay rules of the dish sheet. Subtotal comes from `cart`, never summed in the page.
+Checkout is the one primary action of the drawer;
 the steppers, remove and the fulfillment controls are compact.
 
 ```js
@@ -303,7 +305,7 @@ is "Enter a valid phone number." while it can't be one for that country, and `co
 ## Pages and routes
 
 Wix static hosting serves files. Make every page a file in the root and link to the file:
-`/menu.html` (`menu.html?menu=` + slug for one menu), `/reservations.html`. A link to a folder
+`/menu.html` (`menu.html?menu=` + slug for one menu), `/reservations.html`, `/thank-you.html`. A link to a folder
 gives the visitor a 404 page. Write the pages' scripts as files of their own and keep each file
 small; a page's code travels as text in the upload call.
 

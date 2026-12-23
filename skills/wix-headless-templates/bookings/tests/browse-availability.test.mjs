@@ -249,7 +249,7 @@ const flowTransport = (overrides = {}) => ({
   ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
   ...overrides,
 });
-const loadFlow = (root, overrides) => loadWith(`${root}/booking-flow-store.ts`, { './booking': stub(flowTransport(overrides)) });
+const loadFlow = (root, overrides) => loadWith(`${root}/booking-flow-store.ts`, { './booking': stub(flowTransport(overrides)), '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
 
 for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
   test(`${root}: paging the week while next availability loads doesn't leave it loading`, async () => {

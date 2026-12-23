@@ -20,6 +20,7 @@
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/restaurants/online-orders/operations/calculate-first-available-time-slot-per-fulfillment-type.md
 import { WixApiError, wixRequest } from "../../shared/rest/client.js";
 import { imgSrc } from "../../shared/rest/media.js";
+import { checkoutThankYouUrl } from "../../shared/capabilities/embedded-checkout/rest/embedded-checkout.js";
 import { fetchSiteMoney } from "./menu.js";
 import { initialSelection, nextCursor, validateSelection, type Raw } from "../app/wix/restaurants/menu-core.js";
 import {
@@ -275,6 +276,21 @@ export async function setOrderFulfillment(choice: FulfillmentChoice): Promise<Or
 }
 
 /**
+ * The order's id once it can be checked out, with its fulfillment on the cart (a cart with none
+ * gets pickup ASAP). It is also the checkout id. Throws buyer copy otherwise.
+ */
+export async function orderCheckoutId(): Promise<string> {
+  const raw = await getCurrentCartRaw();
+  assertOrderCheckoutable(raw);
+  if (!raw?.deliveryInfo?.method?.code) {
+    await setOrderFulfillment({ type: "PICKUP" }).catch(() => {
+      throw new Error("Choose pickup or delivery before checkout.");
+    });
+  }
+  return rawId(raw);
+}
+
+/**
  * Start the Wix-hosted checkout for the current order and return the URL to navigate the FULL
  * document to. The cart's id IS the checkout id. The fulfillment must be on the cart first
  * (setOrderFulfillment); a cart with none gets pickup ASAP. Payment is collected on the hosted
@@ -283,15 +299,10 @@ export async function setOrderFulfillment(choice: FulfillmentChoice): Promise<Or
  * POST /headless/v1/redirect-session  { ecomCheckout: { checkoutId }, callbacks: { postFlowUrl, thankYouPageUrl } }
  */
 export async function orderCheckoutUrl(origin: string = typeof window !== "undefined" ? window.location.origin : ""): Promise<string> {
-  const raw = await getCurrentCartRaw();
-  assertOrderCheckoutable(raw);
-  if (!raw?.deliveryInfo?.method?.code) {
-    await setOrderFulfillment({ type: "PICKUP" }).catch(() => {
-      throw new Error("Choose pickup or delivery before checkout.");
-    });
-  }
+  const checkoutId = await orderCheckoutId();
+  const thankYouPageUrl = typeof window !== "undefined" && origin === window.location.origin ? checkoutThankYouUrl() : `${origin}/`;
   const res = await wixRequest<Raw>("/headless/v1/redirect-session", {
-    body: { ecomCheckout: { checkoutId: rawId(raw) }, callbacks: origin ? { postFlowUrl: `${origin}/`, thankYouPageUrl: `${origin}/` } : {} },
+    body: { ecomCheckout: { checkoutId }, callbacks: origin ? { postFlowUrl: `${origin}/`, thankYouPageUrl } : {} },
   });
   const url = res?.redirectSession?.fullUrl;
   if (!url) throw new Error("Checkout couldn't start: no redirect URL returned.");

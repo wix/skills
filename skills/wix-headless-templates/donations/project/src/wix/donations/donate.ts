@@ -40,7 +40,15 @@ export interface DonateOptions {
  * One Create Cart (the cart is the checkout) → one redirect session whose thank-you callback lands
  * on `/donate/thank-you?orderId=`.
  */
-export async function donationCheckoutUrl(campaignId: string, input: DonationInput, { origin, paths }: DonateOptions = {}): Promise<string> {
+export async function donationCheckoutUrl(campaignId: string, input: DonationInput, options: DonateOptions = {}): Promise<string> {
+  return (await donationCheckout(campaignId, input, options)).url;
+}
+
+/**
+ * The same checkout as `donationCheckoutUrl`, with its id: `checkoutId` opens in place
+ * (../embedded-checkout), `url` is the Wix-hosted page.
+ */
+export async function donationCheckout(campaignId: string, input: DonationInput, { origin, paths }: DonateOptions = {}): Promise<{ checkoutId: string; url: string }> {
   const site = origin ?? (typeof window !== "undefined" ? window.location.origin : "");
   let cartId: string;
   try {
@@ -51,7 +59,7 @@ export async function donationCheckoutUrl(campaignId: string, input: DonationInp
   }
   try {
     const session: Raw = await redirects.createRedirectSession(redirectBody(cartId, campaignId, site, paths) as any);
-    return redirectUrl(session);
+    return { checkoutId: cartId, url: redirectUrl(session) };
   } catch (e) {
     throw checkoutError(e, "redirect", cartId);
   }

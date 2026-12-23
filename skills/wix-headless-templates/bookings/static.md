@@ -265,13 +265,15 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   "NO_VALID_INTAKE_FORM_SUBMISSION" and `error` says so. `canBook` gates the button, `booking` is the in-flight state,
   `error` is the message for the visitor when `book()` rejects, already Wix's sentence for the
   server's answer; `errorCode` is that answer's code. See "When booking fails".
-- `book()` navigates the whole document to the hosted checkout for a service paid online; for a
-  free service or one paid in person it sets `confirmed`, the only success signal. A visitor returning from
-  checkout is not one. Render the confirmed state from `confirmed` alone.
+- `book()` opens the Wix checkout in an iframe over the page for a service paid online, or
+  navigates to the Wix-hosted checkout where it cannot embed; after the payment the visitor lands
+  on `/thank-you.html?orderId=…`. For a free service or one paid in person it sets `confirmed`,
+  the only success signal. A visitor returning from checkout is not one. Render the confirmed
+  state from `confirmed` alone.
 - `addToCart()` books the same selection into the visitor's current cart instead of checking out:
   offer it beside the button, gated on `canAddToCart` (`addingToCart` in flight). Once it resolves,
   `addedToCart` is set: let the visitor choose between `checkoutCart()` (the Wix checkout for the
-  whole cart; the document navigates) and keeping on browsing (a link to the services). Picking
+  whole cart, opened the way `book()` opens it) and keeping on browsing (a link to the services). Picking
   another time clears it. A cart holds one business location's bookings: a booking at another one
   is refused before anything is made, with `errorCode` "CART_IS_ALREADY_ASSOCIATED_WITH_DIFFERENT_LOCATION"
   and `error` saying what to do. `cart` is `{ count, bookings, totals, loaded }` (`totals`: Wix's

@@ -33,6 +33,7 @@ import { currentCartV2 } from "@wix/ecom";
 import { redirects as redirectsModule } from "@wix/redirects";
 import { wixFetch, wixModule } from "../sdk";
 import { imgSrc } from "../media";
+import { checkoutThankYouUrl } from "../embedded-checkout/embedded-checkout";
 import { fetchSiteMoney } from "./menu";
 import { initialSelection, nextCursor, validateSelection, type Raw } from "./menu-core";
 import {
@@ -294,13 +295,10 @@ export async function setOrderFulfillment(choice: FulfillmentChoice): Promise<Or
 }
 
 /**
- * Start the Wix-hosted checkout for the current order and return the URL to navigate to.
- * The cart's id IS the checkout id — no separate checkout-creation call. The fulfillment must be
- * on the cart first (setOrderFulfillment); a cart with none gets pickup ASAP. Payment is collected
- * on the hosted page. Call from the browser: the return origin must be window.location.origin
- * (https), never a server-derived request origin (http behind the proxy → the return redirect 403s).
+ * The order's id once it can be checked out, with its fulfillment on the cart (a cart with none
+ * gets pickup ASAP). It is also the checkout id. Throws buyer copy otherwise.
  */
-export async function orderCheckoutUrl(): Promise<string> {
+export async function orderCheckoutId(): Promise<string> {
   const { cart } = await cartApi.getCurrentCart();
   const raw = cart as Raw;
   assertOrderCheckoutable(raw);
@@ -309,12 +307,24 @@ export async function orderCheckoutUrl(): Promise<string> {
       throw new Error("Choose pickup or delivery before checkout.");
     });
   }
+  return rawId(raw);
+}
+
+/**
+ * Start the Wix-hosted checkout for the current order and return the URL to navigate to.
+ * The cart's id IS the checkout id — no separate checkout-creation call. The fulfillment must be
+ * on the cart first (setOrderFulfillment); a cart with none gets pickup ASAP. Payment is collected
+ * on the hosted page. Call from the browser: the return origin must be window.location.origin
+ * (https), never a server-derived request origin (http behind the proxy → the return redirect 403s).
+ */
+export async function orderCheckoutUrl(): Promise<string> {
+  const checkoutId = await orderCheckoutId();
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const session = await redirects.createRedirectSession({
-    ecomCheckout: { checkoutId: rawId(raw) },
+    ecomCheckout: { checkoutId },
     callbacks: {
       postFlowUrl: origin ? `${origin}/` : undefined,
-      thankYouPageUrl: origin ? `${origin}/` : undefined,
+      thankYouPageUrl: origin ? checkoutThankYouUrl() : undefined,
     },
   });
   const url = session?.redirectSession?.fullUrl;

@@ -586,9 +586,12 @@ export interface MultiServiceSlot {
   parts: MultiServiceSlotPart[];
 }
 
-/** The outcome of book(): either the browser is being redirected, or it's done. */
+/**
+ * The outcome of book(): a checkout to pay in, or it's done. `checkoutId` (the Wix checkout's)
+ * opens in place; `url` is the full page, and the only one for a plan's own checkout.
+ */
 export type BookingResult =
-  | { kind: "redirect"; url: string }
+  | { kind: "redirect"; url: string; checkoutId?: string }
   | { kind: "confirmed"; bookingId: string; orderId: string | null };
 
 /** The signed-in member as the booking flow needs them; the flow holds null for a visitor. */

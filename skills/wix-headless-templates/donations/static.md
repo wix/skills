@@ -127,8 +127,8 @@ turns true after the first `donate()`, and only then do `messages` show, each un
 (`amount`, `customAmount`, `frequency`, `note`), the field marked `aria-invalid`. `error` is the
 last checkout failure, shown by the submit. `available` is `campaign.acceptsDonations`; when false,
 the page shows a closed message in place of the controls and nothing else of the flow.
-`donate()` validates, then starts the hosted checkout; when it resolves the browser is leaving, or
-`messages` are showing. It rejects, with `error` set, when the checkout could not start.
+`donate()` validates, then opens the Wix checkout in an iframe over the page; when it resolves the
+checkout is open, or the browser is leaving for the hosted one, or `messages` are showing. It rejects, with `error` set, when the checkout could not start.
 
 ```js
 import { createDonationStore } from "/js/wix/donation-store.js";

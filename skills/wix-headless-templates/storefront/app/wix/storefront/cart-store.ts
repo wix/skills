@@ -11,9 +11,11 @@ import {
   removeLine as apiRemove,
   setNote as apiSetNote,
   updateQuantity as apiUpdate,
+  checkoutCartId,
   checkoutUrl,
   type AddToCartExtras,
 } from "./cart";
+import { checkoutCartChanged, openCheckout, warmCheckout } from "../embedded-checkout/embedded-checkout";
 
 export interface CartState {
   cart: Cart | null;
@@ -61,6 +63,8 @@ async function run(op: () => Promise<Cart>): Promise<void> {
   setState({ busy: true, error: null });
   try {
     setState({ cart: await op(), busy: false });
+    warmCheckout({ onClosed: refreshCart });
+    checkoutCartChanged();
   } catch (e) {
     setState({ busy: false, error: e instanceof Error ? e.message : String(e) });
     throw e;
@@ -69,7 +73,10 @@ async function run(op: () => Promise<Cart>): Promise<void> {
 
 export async function refreshCart(): Promise<void> {
   try {
-    setState({ cart: await fetchCart() });
+    const cart = await fetchCart();
+    setState({ cart });
+    // Warm the checkout up once there is something to check out.
+    if (cart.itemCount) warmCheckout({ onClosed: refreshCart });
   } catch {
     /* no cart yet — leave the empty state */
   }
@@ -118,10 +125,17 @@ export async function setCartNote(note: string): Promise<void> {
   await run(() => apiSetNote(note));
 }
 
-/** Navigate to the Wix-hosted checkout. Never hand-build a checkout URL. */
+/**
+ * Open the Wix checkout: in place when it is warmed up on this page (../embedded-checkout), else
+ * by navigating to the Wix-hosted checkout. Never hand-build a checkout URL.
+ */
 export async function goToCheckout(): Promise<void> {
   setState({ busy: true, error: null });
   try {
+    if (openCheckout(await checkoutCartId())) {
+      setState({ busy: false });
+      return;
+    }
     const url = await checkoutUrl();
     window.location.href = url;
   } catch (e) {

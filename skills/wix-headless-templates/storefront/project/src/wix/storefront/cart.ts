@@ -18,6 +18,7 @@ import { wixModule } from "../sdk";
 import { imgSrc } from "../media";
 import { EMPTY_TOTALS, WIX_STORES_APP_ID, addOptions, assertAdded, assertCheckoutable, cartErrorMessage, rawId, summaryTotals, toCart } from "./cart-core";
 import type { Raw } from "./catalog-core";
+import { checkoutThankYouUrl } from "../embedded-checkout/embedded-checkout";
 import type { Cart } from "./types";
 
 const cartApi = wixModule(currentCartV2);
@@ -164,6 +165,13 @@ export async function setNote(note: string): Promise<Cart> {
   });
 }
 
+/** The current cart's id once it can be checked out (throws buyer copy otherwise). It is also the checkout id. */
+export async function checkoutCartId(): Promise<string> {
+  const { cart } = await cartApi.getCurrentCart();
+  assertCheckoutable(cart as Raw);
+  return rawId(cart as Raw);
+}
+
 /**
  * Start the Wix-hosted checkout for the current cart and return the URL to navigate to.
  * The cart's id IS the checkout id — no separate checkout-creation call (Wix's own storefront
@@ -172,13 +180,10 @@ export async function setNote(note: string): Promise<Cart> {
  * (window.location.origin), never a server-derived request origin.
  */
 export async function checkoutUrl(): Promise<string> {
-  const { cart } = await cartApi.getCurrentCart();
-  const raw = cart as Raw;
-  assertCheckoutable(raw);
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const session = await redirects.createRedirectSession({
-    ecomCheckout: { checkoutId: rawId(raw) },
-    callbacks: { postFlowUrl: origin ? `${origin}/` : undefined, thankYouPageUrl: origin ? `${origin}/` : undefined },
+    ecomCheckout: { checkoutId: await checkoutCartId() },
+    callbacks: { postFlowUrl: origin ? `${origin}/` : undefined, thankYouPageUrl: origin ? checkoutThankYouUrl() : undefined },
   });
   const url = session?.redirectSession?.fullUrl;
   if (!url) throw new Error("Checkout couldn't start: no redirect URL returned.");

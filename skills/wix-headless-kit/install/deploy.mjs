@@ -91,8 +91,16 @@ const CAPABILITY_DEPS = {
   "site-search": {
     "@wix/search": "^1.0.90",
   },
+  "embedded-checkout": {
+    "@wix/headless-embedded-checkout": "^0.0.3",
+    // The redirect session's preload intent, in 1.0.132.
+    "@wix/redirects": "^1.0.132",
+  },
 };
 const SITE_SEARCH = join("shared", "capabilities", "site-search");
+// The Wix checkout in an iframe over the page: ships with every solution whose flow ends in it.
+const EMBEDDED_CHECKOUT = join("shared", "capabilities", "embedded-checkout");
+const CHECKOUT_VERTICALS = ["storefront", "bookings", "rentals", "restaurants", "donations"];
 const VERTICAL_DEPS = {
   storefront: {
     core: {
@@ -254,6 +262,8 @@ const flagArgs = new Set(
 );
 const requested = [...new Set(argv.filter((a) => !flagArgs.has(a)))];
 
+const embeddedCheckout = requested.some((v) => CHECKOUT_VERTICALS.includes(v));
+
 const result = { stack, verticals: [], skillRoot: SKILL_ROOT, templates: REF };
 
 if (!["astro", "react", "lib", "static"].includes(stack)) {
@@ -366,6 +376,7 @@ if (stack === "static") {
   // plan turns it on (same shape — rest/ beside app/wix/<name>/ — at templates/shared/capabilities).
   const layers = requested.map((vertical) => [vertical, join(REF, vertical)]);
   if (siteSearch) layers.push(["site-search", join(REF, SITE_SEARCH)]);
+  if (embeddedCheckout) layers.push(["embedded-checkout", join(REF, EMBEDDED_CHECKOUT)]);
   for (const [vertical, root] of layers) {
     cpSync(join(root, "rest"), JS, COPY);
     // The vertical's transport-agnostic core: types, every *-core.ts, and every *-store.ts under its
@@ -485,7 +496,7 @@ if (stack === "static") {
   // The note lists what actually landed, so it holds for every vertical (and several at once).
   const stores = readdirSync(JS).filter((f) => f.endsWith("-store.js")).map((f) => `./js/wix/${f}`);
   const bundles = vendored.map((p) => p.as);
-  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js", "phone-countries.js", ...bundles].includes(f)).map((f) => `./js/wix/${f}`);
+  const dataFiles = readdirSync(JS).filter((f) => f.endsWith(".js") && !f.endsWith("-store.js") && !f.endsWith("-core.js") && !f.endsWith("-types.js") && !f.endsWith(".generated.js") && !["client.js", "config.js", "media.js", "phone-countries.js", "embedded-checkout.js", "embedded-checkout-sdk.js", ...bundles].includes(f)).map((f) => `./js/wix/${f}`);
   result.note = `import the data layer (${dataFiles.join(", ")})${stores.length ? ` and the stores (${stores.join(", ")})` : ""} relative to ${outDir ?? "the project root"} in a <script type="module">; each .js opens with its declarations (the .ts beside it is the same file with types); point wix.config.json site.outputDirectory at "./${outDir ?? "."}"${bundles.length ? `; ${bundles.map((f) => `./js/wix/${f}`).join(", ")} are npm packages' browser bundles at the locked versions, replaced on every run` : ""}`;
   console.log(JSON.stringify(result));
   process.exit(0);
@@ -527,6 +538,8 @@ if (siteSearch) {
   else cpSync(join(REF, SITE_SEARCH, "app"), SRC, COPY);
   if (stack === "astro") cpSync(join(REF, SITE_SEARCH, "app-astro"), SRC, COPY);
 }
+
+if (embeddedCheckout) cpSync(join(REF, EMBEDDED_CHECKOUT, "app", "wix"), join(SRC, "wix"), COPY);
 
 // Verticals share packages at different floors (CMS needs a newer @wix/seo than Blog). Whatever
 // order the verticals come in, the highest floor wins. A range that is not a plain version range
@@ -570,6 +583,7 @@ for (const vertical of requested.filter((v) => VERTICALS.includes(v))) {
   if (stack === "astro" && existsSync(rulesFile)) Object.assign(routeRules, JSON.parse(readFileSync(rulesFile, "utf8")));
   result.verticals.push(vertical);
 }
+if (embeddedCheckout) mergeDepFloors(wantedDeps, CAPABILITY_DEPS["embedded-checkout"]);
 
 if (uploadPolicies.length) {
   const configDir = join(SRC, "wix", "media-upload");

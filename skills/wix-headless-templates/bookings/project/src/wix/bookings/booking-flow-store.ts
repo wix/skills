@@ -51,6 +51,7 @@ import { RESCHEDULE_MESSAGES, RESCHEDULE_PARAM, alreadyBookedOf, buyPlanRoute, p
 import { businessLocationsOf, ctaStateOf, durationLabel, isCourseEnded, isTooLateToBook } from "./services-core";
 import { CART_CONFLICT_MESSAGE, CART_NOTICE, bookingSummaryOf, cartConflict, promoCodeOffered, type CurrentCartBookings } from "./booking-cart-core";
 import { addressPartsForCountry, fieldComplete, formSubmissionOf } from "./booking-address-core";
+import { openCheckout, warmCheckout } from "../embedded-checkout/embedded-checkout";
 import { BookingFailedError, UNKNOWN_BOOKING_ERROR, bookingFailedError, phoneViolationTargets, type BookingFailure } from "./booking-errors-core";
 import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "../phone-core";
 import {
@@ -1494,6 +1495,8 @@ export function createBookingFlowStore(service: ServiceDetail, { syncUrl = true,
       if (slot?.key !== selectedSlot?.key) addedToCart = null; // a new time: the visitor can book or add it
       selectedSlot = slot;
       if (slot) activeDayKey = slot.dayKey;
+      // Warm the checkout up once there is a time to pay for.
+      if (slot && !service.free) warmCheckout();
       // The link reopens on this time: its day and its start in the shown zone.
       writeParams(slot ? { [DATE_PARAM]: slot.dayKey, [TIME_PARAM]: slotTime(slot) } : { [TIME_PARAM]: null });
       emit();
@@ -1677,7 +1680,8 @@ export function createBookingFlowStore(service: ServiceDetail, { syncUrl = true,
         }
         const result = await withGenderFallback(sent, (picks) => bookService(service, sent.slot, sent.form, { ...picks, enterPromoCode }));
         if (result.kind === "redirect") {
-          window.location.href = result.url;
+          // In place when the checkout is warmed up on this page, else the Wix-hosted page.
+          if (!result.checkoutId || !openCheckout(result.checkoutId)) window.location.href = result.url;
         } else {
           confirmed = result;
         }
@@ -1715,7 +1719,7 @@ export function createBookingFlowStore(service: ServiceDetail, { syncUrl = true,
       emit();
       try {
         const result = await checkoutCurrentCart();
-        if (result.kind === "redirect") window.location.href = result.url;
+        if (result.kind === "redirect" && (!result.checkoutId || !openCheckout(result.checkoutId))) window.location.href = result.url;
         return result;
       } catch (e) {
         bookingFailure = bookingFailedError(e, service).failure;

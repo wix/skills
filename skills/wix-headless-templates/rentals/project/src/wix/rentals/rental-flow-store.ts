@@ -12,6 +12,7 @@
 // daily rentals require and hourly ones tolerate; the label tells the visitor which zone applies.
 import { fetchEndOptions, fetchQuote, fetchRentalForm, fetchStarts, rentResource } from "./rentals";
 import { dayLabel, startOfDay } from "./rentals-core";
+import { openCheckout, warmCheckout } from "../embedded-checkout/embedded-checkout";
 import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "../phone-core";
 import type { EndOption, RentalDetail, RentalFormField, RentalQuote, RentalResult, StartOption } from "./types";
 
@@ -280,6 +281,8 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
       quote = null;
       error = null;
       endGeneration++;
+      // Warm the checkout up once there is a start to pay for.
+      if (start && !rental.free) warmCheckout();
       if (start) loadEndOptions(start);
       else endOptions = null;
       emit();
@@ -321,7 +324,8 @@ export function createRentalFlowStore(rental: RentalDetail): RentalFlowStore {
       try {
         const result = await rentResource(rental, selectedStart, selectedEnd, submittedValues(), timeZone ?? undefined);
         if (result.kind === "redirect") {
-          window.location.href = result.url;
+          // In place when the checkout is warmed up on this page, else the Wix-hosted page.
+          if (!openCheckout(result.checkoutId)) window.location.href = result.url;
         } else {
           confirmed = result;
         }

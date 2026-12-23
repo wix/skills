@@ -387,7 +387,7 @@ test('../rest/booking.ts: paid with an owned plan, buy plan & book in one cart, 
   state.calls = [];
   state.calc = DUE_CALC;
   const bought = await booking.bookService(SERVICE, SLOT, {}, { timeZone: 'UTC', origin: 'https://site.test', planToBuy: { planId: 'plan-1', pricingVariantId: null, benefitId: 'ben-1' } });
-  assert.deepEqual(bought, { kind: 'redirect', url: 'https://checkout.test' });
+  assert.deepEqual(bought, { kind: 'redirect', url: 'https://checkout.test', checkoutId: 'cart-new' });
   assert.deepEqual(state.calls.map((c) => c.path), ['/bookings/v2/bookings', '/ecom/v2/carts', '/ecom/v2/carts/cart-new/add-line-items', '/ecom/v2/carts/cart-new/calculate', '/headless/v1/redirect-session']);
   assert.deepEqual(state.calls[1].body.catalogItems, [{ quantity: 1, catalogReference: { appId: PLANS_APP, catalogItemId: 'plan-1' } }]);
   assert.deepEqual(state.calls[2].body.catalogItems[0].membershipPayment, { futureMembership: { lineItemId: 'line-plan', benefitId: 'ben-1' } });
@@ -557,7 +557,7 @@ const transport = (overrides = {}) => stub({
   ...overrides,
 });
 const flow = async (root, service, overrides, options = {}) => {
-  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides) });
+  const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport(overrides), '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }) });
   const store = createBookingFlowStore(service, { syncUrl: false, ...options });
   store.start();
   await settle();
@@ -892,7 +892,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
   test(`${root}: asking about the same member again keeps the plans and the reschedule reads in flight`, async () => {
     const planAnswers = [];
     const bookingAnswers = [];
-    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { './booking': transport({
+    const { createBookingFlowStore } = await loadWith(`${root}/booking-flow-store.ts`, { '../embedded-checkout/embedded-checkout': stub({ openCheckout: () => false, warmCheckout: () => {} }), './booking': transport({
       fetchMember: async () => MEMBER,
       fetchOwnedPlans: () => new Promise((resolve) => planAnswers.push(resolve)),
       fetchRescheduledBooking: () => new Promise((resolve) => bookingAnswers.push(resolve)),

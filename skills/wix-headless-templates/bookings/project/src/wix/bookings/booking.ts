@@ -459,7 +459,7 @@ export async function bookService(
       const session: Raw = await redirects.createRedirectSession(checkoutRedirectRequest(cartId, origin));
       const url = session?.redirectSession?.fullUrl;
       if (!url) throw new Error("Checkout couldn't start — please try again.");
-      return { kind: "redirect", url };
+      return { kind: "redirect", url, checkoutId: cartId };
     }
 
     const order: Raw = await cart.placeOrder(cartId);
@@ -510,7 +510,7 @@ export async function checkoutCurrentCart(): Promise<BookingResult> {
   const session: Raw = await redirects.createRedirectSession(checkoutRedirectRequest(current.cartId, origin));
   const url = session?.redirectSession?.fullUrl;
   if (!url) throw new Error("Checkout couldn't start — please try again.");
-  return { kind: "redirect", url };
+  return { kind: "redirect", url, checkoutId: current.cartId };
 }
 
 // ---- the signed-in member: plans, an existing booking, a reschedule -------------------------------------

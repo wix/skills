@@ -132,6 +132,10 @@ The actions: `setCartOpen(true|false)`, `updateLineQuantity(lineItemId, n)`,
 `removeCartLine(lineItemId)`, `applyCartCoupon(code)`, `removeCartCoupon()`, `setCartNote(text)`,
 `goToCheckout()`. `addLine(productId, variantId, quantity)` is the tile's direct add.
 
+`goToCheckout()` opens the Wix checkout in an iframe over the page, or navigates to the
+Wix-hosted checkout where it cannot embed; the cart store warms it up once the cart has items.
+After an order the buyer lands on `/thank-you.html?orderId=…`.
+
 The store opens the cart after every add, on success and on refusal, so `error` has a place to
 show. Render `open` as a drawer or a panel: a fixed backdrop and panel, the page's scroll locked
 while open, closed by Escape, a close control and a click on the backdrop, focus moved in and
@@ -213,8 +217,8 @@ shop.start();
 ## Pages and routes
 
 Wix static hosting serves files. Make every page a file in the root and link to the file:
-`/shop.html`, `/product.html?slug=…`, `/category.html?slug=…`, `/cart.html` when the brief wants a
-cart page. A link to a folder gives the visitor a 404 page. Every page declares its charset in the
+`/shop.html`, `/product.html?slug=…`, `/category.html?slug=…`, `/thank-you.html`, `/cart.html` when
+the brief wants a cart page. A link to a folder gives the visitor a 404 page. Every page declares its charset in the
 head; the host sends none. Write the pages' scripts as files of their own and keep each file small;
 a page's code travels as text in the upload call.
 
