@@ -119,22 +119,53 @@ export function addressFieldParts(schemaField: Raw, required: boolean): Pick<Boo
 
 /**
  * The Create Booking `formSubmission`: the text values by target, plus each ADDRESS field's parts
- * as one object (only the parts the chosen country has, only filled ones). An empty optional
- * address is left out.
+ * as one object (only the parts the chosen country has, only filled ones), each BOOLEAN field as
+ * true or false, each ARRAY field as the list of chosen option values (`lists[target]`), and a
+ * NUMBER as a JSON number (Wix Forms number inputs take numbers). An empty optional address, an empty
+ * list, a NUMBER that isn't a number and a blank value of any other field (a cleared input, a reset
+ * dropdown) are left out: Wix validates a sent value against the field's format.
  */
 export function formSubmissionOf(
   fields: BookingFormField[],
   values: Record<string, string>,
   addresses: Record<string, Record<string, string>> = {},
+  lists: Record<string, string[]> = {},
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...values };
   for (const f of fields) {
-    if (f.type !== "ADDRESS") continue;
-    const address = addressSubmission(f.addressParts ?? [], addresses[f.target]);
-    if (address) out[f.target] = address;
-    else delete out[f.target];
+    if (f.type === "ADDRESS") {
+      const address = addressSubmission(f.addressParts ?? [], addresses[f.target]);
+      if (address) out[f.target] = address;
+      else delete out[f.target];
+    } else if (f.type === "BOOLEAN") {
+      out[f.target] = values[f.target] === "true";
+    } else if (f.type === "ARRAY") {
+      const chosen = (lists[f.target] ?? []).filter((v) => (f.options ?? []).some((o) => o.value === v));
+      if (chosen.length) out[f.target] = chosen;
+      else delete out[f.target];
+    } else {
+      const trimmed = (values[f.target] ?? "").trim();
+      if (!trimmed || (f.type === "NUMBER" && !Number.isFinite(Number(trimmed)))) delete out[f.target];
+      else if (f.type === "NUMBER") out[f.target] = Number(trimmed);
+    }
   }
   return out;
+}
+
+/**
+ * Whether a field holds what the form needs before booking: a required checkbox is ticked, a
+ * required ARRAY has a pick, a required NUMBER is a number, a required text field isn't blank, an
+ * address per `addressComplete`;
+ * an optional field always passes.
+ */
+export function fieldComplete(field: BookingFormField, values: Record<string, string>, addresses: Record<string, Record<string, string>> = {}, lists: Record<string, string[]> = {}): boolean {
+  if (field.type === "ADDRESS") return addressComplete(field, addresses[field.target]);
+  if (!field.required) return true;
+  if (field.type === "BOOLEAN") return values[field.target] === "true";
+  if (field.type === "ARRAY") return (lists[field.target] ?? []).length > 0;
+  const trimmed = (values[field.target] ?? "").trim();
+  if (field.type === "NUMBER") return trimmed !== "" && Number.isFinite(Number(trimmed));
+  return trimmed.length > 0;
 }
 
 /** The address as Create Booking takes it: only the current parts, only the ones with a value. */

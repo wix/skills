@@ -51,6 +51,7 @@ import {
   toFormFields,
   toLocalDateString,
   toPriceOption,
+  toServicePricing,
   toSession,
   toSlotsPage,
   type BookingOptions,
@@ -60,7 +61,7 @@ import {
 } from "./booking-core";
 import { addressFieldParts } from "./booking-address-core";
 import { bookingFailedError } from "./booking-errors-core";
-import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, PriceOption, ServiceDetail, Session, Slot, SlotsPage, Weekday } from "./types";
+import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, PriceOption, ServiceDetail, ServicePricing, Session, Slot, SlotsPage, Weekday } from "./types";
 
 export { resolveDisplayTimeZone, toLocalDateString };
 
@@ -157,10 +158,21 @@ export async function fetchPriceOption(service: Pick<ServiceDetail, "id" | "rate
 }
 
 /**
+ * The same read, both ways a VARIED service is priced: the option the visitor picks from
+ * (`option`, as fetchPriceOption) or the rule Wix prices the booked slot by (`rule`: LOCATION or
+ * DATE_TIME, see rulePriceFor). Both null for other rate types and for a service with neither.
+ * Throws when the read fails, like fetchPriceOption.
+ */
+export async function fetchServicePricing(service: Pick<ServiceDetail, "id" | "rateType" | "staff" | "locations">): Promise<ServicePricing> {
+  if (service.rateType !== "VARIED") return { option: null, rule: null };
+  return toServicePricing(await postJson("/bookings/v1/serviceOptionsAndVariants/query", priceOptionRequest(service.id)), service);
+}
+
+/**
  * Upcoming sessions of a class or course schedule, oldest first, 7 per page; `nextCursor` fetches the
  * next page. Informational (booking goes through a Slot or the course itself). Non-fatal.
  */
-export async function fetchSessions(scheduleId: string, options: { limit?: number; cursor?: string; timeZone?: string } = {}): Promise<{ sessions: Session[]; nextCursor: string | null }> {
+export async function fetchSessions(scheduleId: string, options: { limit?: number; cursor?: string; timeZone?: string; locationId?: string } = {}): Promise<{ sessions: Session[]; nextCursor: string | null }> {
   try {
     const res = await postJson("/calendar/v3/events/query", sessionsRequest(scheduleId, options));
     return { sessions: ((res.events ?? []) as Raw[]).map(toSession), nextCursor: nextEventsCursor(res) };

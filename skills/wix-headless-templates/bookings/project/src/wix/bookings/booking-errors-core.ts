@@ -9,7 +9,8 @@ export interface BookingFailure {
    * The server's applicationError code, or "UNKNOWN". Common codes: SLOT_NOT_AVAILABLE,
    * SESSION_CAPACITY_EXCEEDED, SCHEDULE_CAPACITY_EXCEEDED, EXCEEDED_ALLOWED_MAX_NUMBER_OF_PARTICIPANTS,
    * BOOKING_POLICY_VIOLATION, VIOLATIONS_WITH_ERROR_SEVERITY, INVALID_CHOICES, NON_SUFFICIENT_FUNDS,
-   * PREMIUM_REQUIRED, SITE_NOT_ACCEPTING_PAYMENTS (the site can't take bookings online yet).
+   * PREMIUM_REQUIRED, SITE_NOT_ACCEPTING_PAYMENTS (the site can't take bookings online yet),
+   * NO_VALID_INTAKE_FORM_SUBMISSION (a required waiver isn't signed).
    */
   code: string;
   /** The sentence for the visitor. Render it as-is. */
@@ -44,6 +45,8 @@ const MESSAGES: Record<string, string> = {
   NON_SUFFICIENT_FUNDS: "Your plan doesn't have enough credits to make this booking. Please buy another plan or choose a different payment option.",
   PREMIUM_REQUIRED: NOT_AVAILABLE_ONLINE,
   SITE_NOT_ACCEPTING_PAYMENTS: NOT_AVAILABLE_ONLINE,
+  // A waiver or intake form the service requires before booking has no valid submission for this client.
+  NO_VALID_INTAKE_FORM_SUBMISSION: "This service needs a signed waiver before booking. Contact us to complete it, then book again.",
 };
 
 type Wrapped = {

@@ -220,7 +220,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
       fetchAddOnGroups: async () => [], fetchBookingForm: async () => [{ target: 'email', label: 'Email', type: 'EMAIL', required: false }],
       fetchBusinessCountry: async () => null,
       fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null,
-      fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchPriceOption: async () => null,
+      fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchServicePricing: async () => ({ option: null, rule: null }),
       fetchSessions: async () => ({ sessions: [], nextCursor: null }),
       fetchSlots: async () => ({ slots: [{ key: 'k', ...SLOT, dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1 }], timeZone: 'UTC' }),
       resolveDisplayTimeZone: () => undefined,

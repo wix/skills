@@ -152,7 +152,7 @@ for (const root of ROOTS) {
       bookService: async (service, slot, formValues) => { sent.push(formValues); return bookService(); },
       fetchAddOnGroups: async () => [], fetchBookingForm: async () => fields, fetchBusinessCountry: async () => businessCountry,
       fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null,
-      fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchPriceOption: async () => null,
+      fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }), fetchOfferedDays: async () => ({}), fetchServicePricing: async () => ({ option: null, rule: null }),
       fetchSessions: async () => ({ sessions: [], nextCursor: null }), fetchSlots: async () => ({ slots: [SLOT], timeZone: 'UTC' }),
       resolveDisplayTimeZone: () => undefined,
     });

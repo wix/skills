@@ -4,8 +4,9 @@ Seed by **running `seed-bookings.mjs` with a plan file** — don't hand-write th
 The script mints its own site token via the Wix CLI (logged-in session + `wix.config.json`
 required), installs the Bookings app if needed, resolves the staff resources (polling — a fresh
 install provisions the owner asynchronously; extra staff named in the plan are created), creates
-the extra locations and booking policies the plan asks for, the price options, the add-ons and the
-pricing plans (each linked to the services it covers), and creates everything in the right order.
+the extra locations, waiver forms, booking form fields and booking policies the plan asks for, the
+price options, the add-ons and the pricing plans (each linked to the services it covers), and creates
+everything in the right order.
 
 ```bash
 # from the project root (where wix.config.json lives):
@@ -66,6 +67,14 @@ parallel and never block the seed; a failed image leaves that service text-only.
     `weekly`** (its seats and dates come from the recurring sessions).
   - `sessions` — one-off class sessions, **future local wall-clock** `YYYY-MM-DDThh:mm:ss`, no Z.
   - A class with neither shows no bookable times.
+  - A class offered at several locations: give each `weekly` entry or session its `location` (a
+    name from `locations`), and make `weekly` a list for different days at different places — one
+    service: `"weekly": [{ "days": ["MONDAY", "WEDNESDAY"], "time": "18:00", "duration": 60, "start": "2026-10-05", "end": "2026-12-20", "location": "Downtown" },
+    { "days": ["TUESDAY", "THURSDAY"], "time": "18:00", "duration": 60, "start": "2026-10-05", "end": "2026-12-20", "location": "Harbor" }]`.
+    A session at a `location` runs at its times in that location's time zone. An entry without a
+    `location` on a service with one named location (`"location": "Harbor"`, as every COURSE has) is
+    held there, in that location's zone; otherwise Wix puts it at the schedule's default location, in the
+    schedule's zone. A COURSE is held at one location (the seed stops on a course with several).
 - `price` — a number → a fixed price; `priceText: "Ask for a quote"` → a custom price (text, pay
   in person); omit or `free: true` → a no-fee, pay-in-person service (books without checkout).
   - `{ "option": "Hair length", "choices": [{ "name": "Short", "price": 40 }, …] }` → a price by
@@ -77,6 +86,13 @@ parallel and never block the seed; a failed image leaves that service text-only.
     checkout (at least 2; recurring billing starts on `weekly.start`, or on `firstPayment`,
     "YYYY-MM-DD"). Wix supports this for courses only, with a fixed number of payments.
   - `{ "from": 30 }` → varied pricing with no option: shown as "From €30" and charged at 30.
+  - `{ "option": "Location", "choices": [{ "location": "Downtown", "price": 90 }, { "location": "Harbor", "price": 110 }] }`
+    → a price by location: the price depends on the business location the visitor books at. Each
+    `location` is a name from `locations`; the service is offered at every location its choices name.
+  - `{ "option": "Weekday or weekend", "choices": [{ "name": "Weekdays", "days": ["MONDAY", "TUESDAY", "WEDNESDAY", "THURSDAY", "FRIDAY"], "price": 120 }, { "name": "Weekends", "days": ["SATURDAY", "SUNDAY"], "price": 140 }] }`
+    → a price by day and time: the price depends on when the session is. A choice can add a time
+    window, `"from": "18:00", "to": "22:00"` (business time zone; both or neither); a session no choice matches is
+    charged the lowest price.
 - `payment` — how a priced service is paid: `"online"` (the default: Wix checkout), `"inPerson"`
   (booked without checkout, paid at the venue), or `"both"` (the visitor chooses). A monthly price
   is paid online only. A deposit is paid online, so a service with a deposit is paid online only
@@ -105,8 +121,9 @@ parallel and never block the seed; a failed image leaves that service text-only.
   the visitor doesn't choose. Staff photos and working hours are dashboard work — say so.
 - `locations` — top-level `[{ name, timeZone, address? }]` creates extra business locations
   (idempotent by name; `timeZone` is required by the API); a service's `location` (a name from that
-  list) puts it there — the listing then offers a location filter. Without it, services sit at the
-  default business location.
+  list, or a location the site already has) puts it there — the listing then offers a location
+  filter. `"locations": ["Downtown", "Harbor"]` on a service offers it at each of them (the visitor
+  picks one). Without either, services sit at the default business location.
 - `atCustomer: true` — the service takes place at the customer's place (a mobile car detailer, a
   home visit, a house call): Wix stores it as a `CUSTOMER` location and the booking form asks the
   visitor for their address. APPOINTMENT only (Wix offers no customer's place for classes and
@@ -114,6 +131,25 @@ parallel and never block the seed; a failed image leaves that service text-only.
   customer's gets two services: one with `location`, one with `atCustomer` (one service with both
   shows each time twice and asks every visitor for an address). Never give a mobile business a
   business address instead.
+- `policyText: "Cancel at least 24 hours ahead."` — the policy text shown to clients when they book
+  (at most 2500 characters). `bookingOpensDaysBefore: 14` — visitors can book at most 14 days ahead.
+  Both, like `waitlist`, give the service its own booking policy.
+- `onlineBooking: false` — the service is listed but not bookable online (the visitor calls or
+  walks in); it is paid in person, so it can't take a `deposit` or a monthly price.
+- `waiver: { "name": "Health waiver", "required": true }` — the visitor signs a waiver (first name,
+  email, signature) on Wix's own form before booking; `required: false` lets them skip it. One
+  waiver form per name, reused across services and runs. It needs the Wix Waivers & Intake Forms app
+  and a Premium plan on the site (the signature field): without them Wix refuses the waiver, the seed
+  reports it in `formErrors` and creates the service without it (with the rest of its policy). Then put the waiver's words on the
+  booking form instead, as a required checkbox (`formFields`: `{ "label": "I have read and accept
+  the health waiver", "type": "checkbox", "required": true }`), and tell the user.
+- `formFields` — top-level extra questions on the booking form of the services the seed creates:
+  `[{ "label": "Date of birth", "type": "date", "required": true }, { "label": "How did you hear about us?",
+  "type": "dropdown", "options": ["Instagram", "A friend", "Google"] }]`. Types: `text`, `longtext`,
+  `number`, `date`, `checkbox`, `dropdown`, `radio`, `multiselect` (`options` required for the last
+  three). The seed keeps one booking form, "Booking form (custom fields)", a copy of the standard
+  one, and adds only the labels it doesn't have yet; services already on the site keep their form.
+  Result: `bookingForm: { id, added }`; a refused form is in `formErrors`.
 - `plans` — top-level pricing plans, each linked to the services it covers, so those services can
   be booked with the plan: `[{ "name", "price", "services": ["Morning Yoga", …], "sessions"?,
   "period"?, "recurring"?, "description"? }]`. `services` (required) names entries of the
@@ -149,7 +185,11 @@ a `CLASS` with `capacity` and `weekly` (recurring days) or one `sessions` entry 
 multi-week series with a start and an end becomes a `COURSE` with `weekly`; everything else is an
 `APPOINTMENT`. A service done at the customer's home, office or car gets `"atCustomer": true`. A
 category or group becomes `category`; a named practitioner becomes `staff`; a named branch becomes
-`location` (+ a `locations` entry with its time zone). Their photo becomes `imageUrl`. A service
+`location` (+ a `locations` entry with its time zone), several branches `locations`; a price list by
+branch is a price by location, a weekend or evening rate a price by day and time. Cancellation or
+booking rules in the brief's words become `policyText`, "book up to two weeks ahead"
+`bookingOpensDaysBefore`, "call to book" `onlineBooking: false`, a waiver or consent form `waiver`,
+and questions the client answers when booking `formFields`. Their photo becomes `imageUrl`. A service
 with no duration is a question for the user. Opening hours are not seeded — say so; the owner sets
 them in the dashboard. A pass, a package of sessions or a membership that pays for services is a
 `plans` entry whose `services` names every service it pays for ("a monthly membership for all
@@ -158,7 +198,7 @@ The service page names the plan (`hasPricingPlans`).
 
 ## Escape hatch — individual functions
 `setupBookings` composes exported steps — `installBookingsApp`, `queryStaffWithRetry`, `createStaff`,
-`createLocations`, `createBookingPolicy`, `createCategories`, `createServices`, `createPriceOption`, `createAddOnGroups`, `scheduleEvents`
+`createLocations`, `createWaiverForm`, `ensureBookingForm`, `createBookingPolicy`, `createCategories`, `createServices`, `createPriceOption`, `createAddOnGroups`, `scheduleEvents`
 (`weeklyEvents` builds the recurring ones), `createPlans` (after `installApp` with the Pricing Plans
 app; `validatePlans` checks the entries), `importImage`, `attachServiceImage`, plus `makeCtx()` —
 import them only for a partial re-seed.

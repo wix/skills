@@ -1,10 +1,12 @@
-// REFERENCE booking surface: time-zone label, staff filter (with photos), the slot picker ONE DAY AT
+// REFERENCE booking surface: time-zone label, location picker (a service at several locations), staff filter (with photos), the slot picker ONE DAY AT
 // A TIME (a strip of the days that have availability with the week pagers at its ends, then that
 // day's times bucketed into morning / afternoon / evening) with next availability, a course's dates
 // and seats, a class's upcoming sessions, participants, the price option's choices, the online or
 // in-person payment choice, deposit choice, add-ons, the schema-driven form (a phone field with its
-// country-code picker), and the CTA labelled
-// from ctaState and the flow's price — on the @theme tokens. A week of a busy calendar is well
+// country-code picker, checkboxes, choices, a date), the owner's policy text, and the CTA labelled
+// from ctaState and the flow's price (a price set by location or time follows the chosen slot) — on
+// the @theme tokens. A service with online booking off, or a course whose booking hasn't opened,
+// shows its information and why it can't be booked, with no picker or form. A week of a busy calendar is well
 // over a hundred slots; listing every day at once buries the form and reads as a wall of numbers.
 // Correct and complete; per the skill's model you design and build your own on useBookingFlow.
 // Mount client:only — availability is timezone/session-specific.
@@ -60,7 +62,8 @@ const dateLabel = (iso: string | null): string => {
  * the flow's price (the chosen price choice's, or the service's) with "/ month" for a monthly course.
  */
 function ctaLabel(service: ServiceDetail, ctaState: CtaState, payDeposit: boolean, paymentOption: PaymentChoice, price: string, priceFrom: boolean): string {
-  if (ctaState === "viewCourse") return "Not available";
+  if (ctaState === "viewCourse" || ctaState === "notBookableOnline") return "Not available";
+  if (ctaState === "bookingNotOpenYet") return service.bookingOpensAt ? `Booking opens ${dateLabel(service.bookingOpensAt)}` : "Booking not open yet";
   const verb = ctaState === "requestToBook" ? "Request to book" : "Book";
   if (service.free) return `${verb} — free`;
   if (service.deposit && payDeposit && paymentOption === "ONLINE" && service.deposit.amount) return `${verb} · deposit ${service.deposit.amount}`;
@@ -77,6 +80,9 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     nextAvailable,
     staffId,
     setStaffId,
+    locations,
+    locationId,
+    setLocationId,
     selectedSlot,
     setSelectedSlot,
     timeZoneLabel,
@@ -97,6 +103,7 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     priceOption,
     priceChoiceId,
     setPriceChoice,
+    priceRule,
     price,
     priceFrom,
     paymentOption,
@@ -110,6 +117,8 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     formFields,
     values,
     setValue,
+    lists,
+    toggleListValue,
     addresses,
     setAddressPart,
     phoneCountries,
@@ -170,15 +179,47 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
     </div>
   );
 
+  const policy = (service.policyText || service.waiver) && (
+    <div className="mt-6 max-w-md rounded-lg border border-border p-4 text-sm">
+      <p className={heading}>Policy</p>
+      {service.policyText && <p className="whitespace-pre-line text-muted-foreground">{service.policyText}</p>}
+      {/* A waiver is signed on Wix's own form, not here: say so before the visitor fills the form. */}
+      {service.waiver && (
+        <p className={`text-muted-foreground ${service.policyText ? "mt-2" : ""}`}>
+          {service.waiver.required ? "A signed waiver is required before booking." : "We'll ask you to sign a waiver."}
+        </p>
+      )}
+    </div>
+  );
+
   // Sold only through a pricing plan: the information and that sentence, no picker, form or CTA.
   if (service.planOnly) {
     return (
       <div>
         {courseInfo}
         <p className="mb-5 text-sm text-muted-foreground">This service is booked with a membership plan.</p>
+        {policy}
       </div>
     );
   }
+
+  // Online booking is off, or a course's booking hasn't opened: the information and why, no picker or form.
+  if (ctaState === "notBookableOnline" || ctaState === "bookingNotOpenYet") {
+    return (
+      <div>
+        {courseInfo}
+        <p className="mb-5 text-sm text-muted-foreground">
+          {ctaState === "notBookableOnline"
+            ? "This service can't be booked online. Contact us to book."
+            : `Booking opens ${service.bookingOpensAt ? dateLabel(service.bookingOpensAt) : "soon"}.`}
+        </p>
+        {policy}
+      </div>
+    );
+  }
+
+  // A price set by location is shown on the location picker; one set by time is listed once.
+  const locationPrice = (id: string | null) => (priceRule?.type === "LOCATION" ? (priceRule.choices.find((c) => c.locationId === id)?.price ?? "") : "");
 
   return (
     <div>
@@ -202,6 +243,29 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
             ))}
           </div>
         </div>
+      )}
+
+      {locations.length > 1 && !isCourse && (
+        <div className="mb-5">
+          <p className={heading}>Location</p>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Location">
+            <button type="button" role="radio" aria-checked={locationId === undefined} className={chip(locationId === undefined)} onClick={() => setLocationId(undefined)}>
+              Any location
+            </button>
+            {locations.map((l) => (
+              <button key={l.id} type="button" role="radio" aria-checked={locationId === l.id} className={chip(locationId === l.id)} onClick={() => setLocationId(l.id ?? undefined)}>
+                {l.name}
+                {locationPrice(l.id) ? ` · ${locationPrice(l.id)}` : ""}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {priceRule?.type === "DATE_TIME" && priceRule.choices.length > 0 && (
+        <p className="mb-5 text-sm text-muted-foreground">
+          {priceRule.choices.map((c) => `${c.label || "Price"}: ${c.price}`).join(" · ")}
+        </p>
       )}
 
       {service.staff.length > 1 && !isCourse && priceOption?.type !== "STAFF_MEMBER" && (
@@ -294,6 +358,7 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
                           onClick={() => setSelectedSlot(s)}
                         >
                           {s.label}
+                          {locations.length > 1 && !locationId && s.location?.name ? ` · ${s.location.name}` : ""}
                           {!s.bookable ? (s.waitlistCapacity ? " · Full, waitlist" : " · Full") : s.remainingCapacity != null && s.remainingCapacity <= 3 ? ` · ${s.remainingCapacity} left` : ""}
                         </button>
                       ))}
@@ -459,6 +524,27 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
               </div>
               {fieldErrors[f.target] && <p id={`phone-${f.target}-error`} className="mt-1 text-xs text-destructive">{fieldErrors[f.target]}</p>}
             </div>
+          ) : f.type === "BOOLEAN" ? (
+            <label key={f.target} className="flex items-center gap-2 text-sm">
+              <input type="checkbox" checked={values[f.target] === "true"} required={f.required} onChange={(e) => setValue(f.target, e.target.checked ? "true" : "")} />
+              <span>{f.label}{f.required ? " *" : ""}</span>
+            </label>
+          ) : f.type === "ARRAY" || f.control === "radio" ? (
+            <fieldset key={f.target}>
+              <legend className={heading}>{f.label}{f.required ? " *" : ""}</legend>
+              <div className="flex flex-wrap gap-x-4 gap-y-2 text-sm">
+                {(f.options ?? []).map((o) => (
+                  <label key={o.value} className="inline-flex items-center gap-2">
+                    {f.type === "ARRAY" ? (
+                      <input type="checkbox" checked={(lists[f.target] ?? []).includes(o.value)} onChange={() => toggleListValue(f.target, o.value)} />
+                    ) : (
+                      <input type="radio" name={f.target} checked={values[f.target] === o.value} onChange={() => setValue(f.target, o.value)} />
+                    )}
+                    {o.label}
+                  </label>
+                ))}
+              </div>
+            </fieldset>
           ) : (
           <label key={f.target} className="block">
             <span className={heading}>{f.label}{f.required ? " *" : ""}</span>
@@ -466,12 +552,12 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
               <select value={values[f.target] ?? ""} onChange={(e) => setValue(f.target, e.target.value)} className={input}>
                 <option value="">Choose…</option>
                 {f.options.map((o) => (
-                  <option key={o} value={o}>{o}</option>
+                  <option key={o.value} value={o.value}>{o.label}</option>
                 ))}
               </select>
             ) : (
               <input
-                type={f.type === "EMAIL" ? "email" : f.type === "NUMBER" ? "number" : f.type === "URL" ? "url" : "text"}
+                type={f.type === "EMAIL" ? "email" : f.type === "NUMBER" ? "number" : f.type === "URL" ? "url" : f.type === "DATE" ? "date" : "text"}
                 value={values[f.target] ?? ""}
                 required={f.required}
                 onChange={(e) => setValue(f.target, e.target.value)}
@@ -482,6 +568,8 @@ export default function ServiceBookingView({ service }: { service: ServiceDetail
           ),
         )}
       </div>
+
+      {policy}
 
       <button
         type="button"

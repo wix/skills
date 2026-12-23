@@ -12,7 +12,7 @@ how to drive the layer. The skeletons show the calls and the fields and leave th
 `/js/wix/services-core.js` tells that apart from a failed read), `fetchBookingCategories()`,
 `fetchLocations()`. `/js/wix/booking.js`: `fetchSlots`, `fetchNextAvailableSlots`,
 `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`,
-`fetchAddOnGroups`, `fetchPriceOption`, `fetchBookingForm`, `bookService`; the pages reach these through the flow
+`fetchAddOnGroups`, `fetchPriceOption`, `fetchServicePricing` (the price option and the `PriceRule`), `fetchBookingForm`, `bookService`; the pages reach these through the flow
 store. Prices, durations and time labels come formatted and images come as https URLs; render
 them as they are.
 
@@ -60,7 +60,8 @@ and writes them back on change, so a filter is a link, `services.html?category=�
 
 A card shows the summary: `imageUrl`, `name`, `tagLine`, the type (`type` is "APPOINTMENT",
 "CLASS" or "COURSE"; "Online" when `conferencing`), `durationLabel`, the price line and a link to
-`service.html?slug=…`. The price line is `price`, with "From " before it when `priceFrom` and
+`service.html?slug=…`; while `activeLocationId` is set and isn't `OTHER_LOCATIONS_ID`, the link
+carries the location, `service.html?slug=…&location=<id>`, so the booking starts there. The price line is `price`, with "From " before it when `priceFrom` and
 " / month" after it when `pricePer` is "month", `basePrice` struck beside it when the price is
 discounted, `discountName` under it when present, and nothing when `price` is "". Classes and courses show `offeredDays` once loaded. Category
 chips only when `categories` has more than one; a location filter only when `locations` has more
@@ -108,6 +109,10 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   offer `setDisplayTimeZone("CUSTOMER")` or `"BUSINESS"`, the current one in `displayTimeZone`.
 - `service.staff` with more than one member renders a staff choice calling `setStaffId(id)`, or
   `setStaffId(undefined)` for anyone; `staffId` is the pick.
+- `locations`: the business locations the service is offered at. With more than one, a location
+  choice calling `setLocationId(id)`, or `setLocationId(undefined)` for any; `locationId` is the
+  pick (it starts from `?location=`), and the times and a class's `sessions` follow it. While none is picked, a slot names
+  its `location.name`.
 - `participants` and `maxParticipants`: a stepper calling `setParticipants(n)` when the maximum
   is above one.
 - `service.deposit`: when `fullUpfrontAllowed` and `paymentOption` is "ONLINE", a choice between
@@ -120,8 +125,13 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   also when the option could not be read (`error` says so).
   A "STAFF_MEMBER" option is the staff choice with a price on each member, so render it in place
   of the staff choice. A "DURATION" choice reloads `days` with times of that length.
+- `priceRule`: null, or how a "From" service is priced when there is nothing to pick: by the
+  slot's location ("LOCATION": show each choice's `price` on the location choice) or by when it
+  starts ("DATE_TIME": list `label` and `price` once). The booking sends no choice for it.
 - `price` and `priceFrom`: the price beside the button, the chosen choice's once there is one,
-  else the service's, with `priceFrom` true while it is a minimum. `service.pricePer` is "month"
+  the price `priceRule` gives the selected slot (or the chosen location; a "DATE_TIME" price only
+  while `displayTimeZone` is "BUSINESS", the zone Wix prices in), else the service's,
+  with `priceFrom` true while it is a minimum. `service.pricePer` is "month"
   for a course paid monthly, and `service.subscription.payments` is the number of payments.
 - `service.paymentOptions`: with both "ONLINE" and "OFFLINE", a choice between paying online and
   paying in person calling `setPaymentOption(option)`; `paymentOption` is the pick. With one entry
@@ -137,8 +147,13 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   `ended`), `offeredDays`, `course.spotsLeft` and `course.full`, the `sessions` with
   `loadMoreSessions()` while `hasMoreSessions`, the form and one button.
 - `formFields`: the booking form as given, each with `target`, `label`, `type` ("STRING",
-  "EMAIL", "PHONE", "NUMBER", "URL", "ADDRESS"), `options` for a choice field, `required`. One
-  control per text field calling `setValue(field.target, value)`; `values` holds them by target.
+  "EMAIL", "PHONE", "NUMBER", "URL", "BOOLEAN", "ARRAY", "DATE", "ADDRESS"), `options` (each
+  `{ label, value }`) for a choice field, `required`. One control per text field calling
+  `setValue(field.target, value)`; `values` holds them by target. A "STRING" field with `options`
+  is a `<select>` (`control` "dropdown") or radio buttons (`control` "radio") setting the option's
+  `value`; "BOOLEAN" is one checkbox setting "true" or ""; "DATE" a date input ("YYYY-MM-DD");
+  "ARRAY" a checkbox per option calling `toggleListValue(field.target, option.value)`, with
+  `lists[field.target]` holding the picks.
   An "ADDRESS" field (only for a service at the customer's location, which can't be booked
   without it) has `addressParts`, `country` first, each `{ sub, label, required, choices? }`:
   one control per part calling `setAddressPart(field.target, part.sub, value)`, a `<select>` when
@@ -147,8 +162,15 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   A "PHONE" field is the country-code picker and the number: `phoneCountries[field.target]` is the
   country, `setPhoneCountry(field.target, iso2)` changes it, `fieldErrors[field.target]` is the
   message under it. See "The phone field".
-- `ctaState` is "book", "requestToBook" or "viewCourse"; the button's words follow it, and a
-  request is not a confirmed seat. `canBook` gates the button, `booking` is the in-flight state,
+- `ctaState` is "book", "requestToBook", "viewCourse", "bookingNotOpenYet" or
+  "notBookableOnline"; the button's words follow it, and a request is not a confirmed seat.
+  "bookingNotOpenYet": a course whose booking opens at `service.bookingOpensAt`; say when, with no
+  form. "notBookableOnline": the owner turned online booking off; show the service and how to book
+  instead, with no slot picker, form or button.
+- `service.policyText`: the owner's policy, shown near the button when it isn't "".
+  `service.waiver` (`{ formId, required }` or null): a waiver signed on Wix's own form, not on
+  the page; say it is needed. Without a signed one, `book()` fails with `errorCode`
+  "NO_VALID_INTAKE_FORM_SUBMISSION" and `error` says so. `canBook` gates the button, `booking` is the in-flight state,
   `error` is the message for the visitor when `book()` rejects, already Wix's sentence for the
   server's answer; `errorCode` is that answer's code. See "When booking fails".
 - `book()` navigates the whole document to the hosted checkout for a service paid online; for a
@@ -172,9 +194,12 @@ root.addEventListener("click", function (e) {
   else if (d.addon) store.toggleAddOn(d.addon);
 });
 root.addEventListener("input", function (e) {
-  var d = e.target.dataset;
-  if (d.address) store.setAddressPart(d.address, d.part, e.target.value);
-  else if (d.field) store.setValue(d.field, e.target.value);
+  var t = e.target, d = t.dataset;
+  if (d.address) store.setAddressPart(d.address, d.part, t.value);
+  else if (d.location !== undefined) store.setLocationId(t.value || undefined); // a <select>, "" for any location
+  else if (d.list) store.toggleListValue(d.list, t.value);                      // an ARRAY field's option checkbox
+  else if (d.field && t.type === "checkbox") store.setValue(d.field, t.checked ? "true" : ""); // a BOOLEAN
+  else if (d.field) store.setValue(d.field, t.value);
 });
 form.addEventListener("submit", function (e) { e.preventDefault(); store.book().catch(function () {}); });
 
@@ -186,9 +211,11 @@ function render(s) {
       + ' aria-pressed="' + (s.selectedSlot && s.selectedSlot.key === sl.key) + '">' + esc(sl.label) + "</button>";
   });
   slotsEl.innerHTML = html;
-  ctaEl.hidden = service.planOnly; // sold only through a plan: say so instead
+  // Sold only through a plan, not bookable online, or not open yet: say so instead of the picker, form and button.
+  var closed = service.planOnly || s.ctaState === "notBookableOnline" || s.ctaState === "bookingNotOpenYet";
+  slotsEl.hidden = form.hidden = ctaEl.hidden = closed;
   ctaEl.disabled = !s.canBook || s.booking;
-  ctaEl.textContent = s.booking ? "Booking…" : (s.ctaState === "requestToBook" ? "Request to book" : "Book")
+  ctaEl.textContent = s.booking ? "Booking…" : (s.ctaState === "requestToBook" ? "Request to book" : s.ctaState === "viewCourse" ? "Not available" : "Book")
     + (s.price ? " · " + (s.priceFrom ? "from " : "") + s.price + (service.pricePer ? " / " + service.pricePer : "") : "");
   errorEl.textContent = s.error || "";
   doneEl.hidden = !s.confirmed;
@@ -263,6 +290,7 @@ every failure into Wix Bookings' sentence for it, in `error`, and the server's c
 - `BOOKING_POLICY_VIOLATION`, `VIOLATIONS_WITH_ERROR_SEVERITY`, `INVALID_CHOICES`, `NON_SUFFICIENT_FUNDS`.
 - `PREMIUM_REQUIRED`, `SITE_NOT_ACCEPTING_PAYMENTS`: the site can't take bookings online yet
   (the owner's plan, see "The owner's links").
+- `NO_VALID_INTAKE_FORM_SUBMISSION`: the service needs a signed waiver first (`service.waiver`).
 - `UNKNOWN` or any other code: a general "try again" sentence.
 
 A page that calls `bookService` itself gets the same: it rejects with `message` as the visitor's

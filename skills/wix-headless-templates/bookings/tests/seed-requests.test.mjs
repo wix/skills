@@ -1,11 +1,15 @@
 // The request bodies seed-bookings.mjs and the api-run.md script build: a service at the customer's
-// place, payment options, a monthly course, a pricing plan linked to its services, the price option and
-// add-ons, and the image. fetch and wix.request are stubbed: no Wix calls, no token.
+// place or at several locations, payment options, a monthly course, a pricing plan linked to its services,
+// the price option (by choice, length, location, day and time) and add-ons, the booking policy, the
+// booking form fields and the waiver, and the image. fetch and wix.request are stubbed: no Wix calls, no token.
 // node --experimental-vm-modules --test skills/wix-headless-templates/bookings/tests/seed-requests.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { buildPlan, buildPlanItems, buildPoolDefinition, buildService, setupBookings, validatePlans } from '../seed/seed-bookings.mjs';
+import {
+  buildBookingFormUpdate, buildBookingPolicy, buildFormField, buildPlan, buildPlanItems, buildPoolDefinition, buildPriceOption, buildService, buildWaiverForm,
+  formFieldLabel, needsOwnPolicy, serviceLocationNames, setupBookings, validateFormFields, validatePlans, validateService, weeklyEvents,
+} from '../seed/seed-bookings.mjs';
 
 const BOOKINGS_APP_ID = '13d21c63-b5ec-5912-8397-c3a5ddb27a97';
 const PRICING_PLANS_APP_ID = '1522827f-c56c-a5c9-2ac9-00f9e6ae12d3';
@@ -137,6 +141,8 @@ test('setupBookings: the customer-place service and the plan linked to the class
   const created = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services;
   assert.deepEqual(created[0].locations, [{ type: 'CUSTOMER' }]);
   assert.deepEqual(created[1].locations, [{ type: 'BUSINESS' }]);
+  // At the default location: the schedule's zone, so no timeZone is sent.
+  assert.equal('timeZone' in calls.find((c) => c.path === '/calendar/v3/bulk/events/create').body.events[0].event, false);
 
   const planCalls = calls.filter((c) => /pricing-plans|benefit-programs|^\/bookings\/v2\/services\/svc/.test(c.path)).map((c) => `${c.method ?? 'POST'} ${c.path.split('?')[0]}`);
   assert.deepEqual(planCalls, [
@@ -361,6 +367,46 @@ test('api-run.md: payment options and the monthly course follow the same rules a
   await assert.rejects(runApiScript({ services: [{ ...course, type: 'CLASS' }] }), /Six Week Pottery Course.*COURSE/);
 });
 
+test('api-run.md: several locations, prices by location and by time, the policy text, not bookable online; unsupported keys stop the run', async () => {
+  const respond = (path, body) => {
+    if (path === '/locations/v1/locations' && !body) return { locations: [{ id: 'loc-2', name: 'Harbor' }] };
+    if (path === '/locations/v1/locations') return { location: { id: 'loc-1' } };
+    if (path === '/bookings/v1/booking-policies') return { bookingPolicy: { id: 'pol-1' } };
+    return null;
+  };
+  const locations = [{ name: 'Downtown', timeZone: 'America/New_York' }, { name: 'Harbor', timeZone: 'America/New_York' }];
+  const { calls } = await runApiScript({ locations, services: [
+    { type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', duration: 60, policyText: 'Cancel 24 hours ahead.', bookingOpensDaysBefore: 14,
+      price: { option: 'Location', choices: [{ location: 'Downtown', price: 90 }, { location: 'Harbor', price: 110 }] } },
+    { type: 'APPOINTMENT', name: 'Court', description: '…', duration: 60, locations: ['Downtown', 'Harbor'],
+      price: { option: 'When', choices: [{ days: ['monday'], price: 20 }, { name: 'Evenings', days: ['FRIDAY'], from: '18:00', to: '22:00', price: 30 }] } },
+    { type: 'APPOINTMENT', name: 'Walk-in Trim', description: '…', price: 30, duration: 30, onlineBooking: false },
+  ] }, { respond });
+  const [deep, court, trim] = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services;
+  for (const s of [deep, court]) assert.deepEqual(s.locations, [{ type: 'BUSINESS', business: { id: 'loc-1' } }, { type: 'BUSINESS', business: { id: 'loc-2' } }]);
+  assert.deepEqual([deep.payment.varied.defaultPrice.value, deep.bookingPolicy], ['90', { id: 'pol-1' }]);
+  assert.deepEqual([trim.onlineBooking.enabled, trim.payment.options], [false, { online: false, inPerson: true, deposit: false }]);
+  const policy = calls.find((c) => c.path === '/bookings/v1/booking-policies').body.bookingPolicy;
+  assert.deepEqual([policy.customPolicyDescription, policy.limitEarlyBookingPolicy], [{ enabled: true, description: 'Cancel 24 hours ahead.' }, { enabled: true, earliestBookingInMinutes: 20160 }]);
+  const [byPlace, byTime] = calls.filter((c) => c.path === '/bookings/v1/serviceOptionsAndVariants').map((c) => c.body.serviceOptionsAndVariants);
+  assert.equal(byPlace.options.values[0].type, 'LOCATION');
+  assert.deepEqual(byPlace.variants.values.map((v) => [v.choices[0].businessLocationId, v.price.value]), [['loc-1', '90'], ['loc-2', '110']]);
+  assert.equal(byTime.options.values[0].type, 'DATE_TIME');
+  assert.deepEqual(byTime.variants.values.map((v) => v.choices[0].dateTime), [
+    { ruleType: 'HOURS_AND_DAYS', hoursAndDaysRule: { days: ['MONDAY'] } },
+    { ruleType: 'HOURS_AND_DAYS', name: 'Evenings', hoursAndDaysRule: { days: ['FRIDAY'], startTime: '18:00', endTime: '22:00' } },
+  ]);
+
+  const one = { type: 'APPOINTMENT', name: 'Massage', description: '…', price: 50, duration: 60 };
+  await assert.rejects(runApiScript({ formFields: [{ label: 'Notes', type: 'text' }], services: [one] }), /"formFields" is not supported here; run seed-bookings\.mjs/);
+  await assert.rejects(runApiScript({ services: [{ ...one, waiver: { name: 'Health waiver' } }] }), /Massage.*"waiver" is not supported here/);
+  await assert.rejects(runApiScript({ services: [{ ...course, categoryId: undefined, weekly: [course.weekly, course.weekly] }] }), /list of "weekly" entries/);
+  await assert.rejects(runApiScript({ locations, services: [{ ...one, type: 'COURSE', locations: ['Downtown', 'Harbor'] }] }), /COURSE is held at one location/);
+  await assert.rejects(runApiScript({ services: [{ ...one, onlineBooking: false, deposit: 10 }] }), /paid in person/);
+  await assert.rejects(runApiScript({ services: [{ ...one, policyText: 'x'.repeat(2501) }] }), /Massage.*policyText.*2500/);
+  await assert.rejects(runApiScript({ services: [{ ...one, bookingOpensDaysBefore: -3 }] }), /Massage.*bookingOpensDaysBefore.*positive/);
+});
+
 test('api-run.md: a failed price option is reported incomplete; the image takes the current revision', async () => {
   const { result, calls } = await runApiScript({ services: [{
     type: 'APPOINTMENT', name: 'Hot Stone Massage', description: '…', imageMediaId: 'media-1',
@@ -561,4 +607,340 @@ test('api-run.md: a service the site already has is reused, and the function can
   assert.deepEqual(calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services.map((s) => s.name), ['Evening Yoga']);
   assert.deepEqual(result.preexisting, ['Morning Yoga']);
   assert.deepEqual(calls.find((c) => c.path === '/benefit-programs/v1/bulk/items/create').body.items.map((i) => i.externalId).sort(), ['old-1', 'svc-1']);
+
+  // A reused service gets no policy: one made for it would be attached to nothing.
+  const rerun = await runApiScript({ services: [{ type: 'CLASS', name: 'Morning Yoga', price: 20, capacity: 12, policyText: 'Cancel 24 hours ahead.', waitlist: 2 }] },
+    { existing: [{ id: 'old-1', name: 'Morning Yoga', type: 'CLASS', mainSlug: { name: 'morning-yoga' }, schedule: { id: 'old-sch' } }] });
+  assert.equal(rerun.calls.some((c) => c.path === '/bookings/v1/booking-policies'), false);
+});
+
+// ---- several locations, price by location / day and time, policy, online booking, forms ----------------
+
+const ids = () => { let n = 0; return () => `id-${++n}`; };
+
+test('a service at several locations: one BUSINESS entry each, from locations or from a price by location', () => {
+  assert.deepEqual(serviceLocationNames({ locations: ['Downtown', 'Harbor'] }), ['Downtown', 'Harbor']);
+  assert.deepEqual(serviceLocationNames({ location: 'Downtown' }), ['Downtown']);
+  const byLocation = { price: { option: 'Location', choices: [{ location: 'Downtown', price: 90 }, { location: 'Harbor', price: 110 }] } };
+  assert.deepEqual(serviceLocationNames(byLocation), ['Downtown', 'Harbor']);
+  assert.deepEqual(serviceLocationNames({ ...byLocation, locations: ['Harbor', 'Uptown'] }), ['Harbor', 'Uptown', 'Downtown']);
+  assert.deepEqual(buildService({ ...appointment, locations: ['Downtown', 'Harbor'], locationIds: ['loc-1', 'loc-2'] }).locations, [
+    { type: 'BUSINESS', business: { id: 'loc-1' } },
+    { type: 'BUSINESS', business: { id: 'loc-2' } },
+  ]);
+  assert.deepEqual(buildService({ ...appointment, locations: ['Downtown', 'Harbor'], locationIds: ['loc-1', 'loc-2'], atCustomer: true }).locations, [
+    { type: 'BUSINESS', business: { id: 'loc-1' } },
+    { type: 'BUSINESS', business: { id: 'loc-2' } },
+    { type: 'CUSTOMER' },
+  ]);
+  // A price by location is VARIED, from the lowest choice.
+  const { payment } = buildService({ ...appointment, ...byLocation, locationIds: ['loc-1', 'loc-2'] });
+  assert.equal(payment.rateType, 'VARIED');
+  assert.deepEqual([payment.varied.defaultPrice.value, payment.varied.minPrice.value, payment.varied.maxPrice.value], ['90', '90', '110']);
+});
+
+test('a price by location is a LOCATION option, one variant per business location', () => {
+  const s = { name: 'Massage', price: { option: 'Location', choices: [{ location: 'Downtown', price: 90 }, { location: 'Harbor', price: 110 }] } };
+  const body = buildPriceOption('svc-1', s, 'USD', { locationIdByName: new Map([['Downtown', 'loc-1'], ['Harbor', 'loc-2']]), optionId: 'opt-1' });
+  assert.deepEqual(body, { serviceOptionsAndVariants: {
+    serviceId: 'svc-1',
+    options: { values: [{ id: 'opt-1', type: 'LOCATION' }] },
+    variants: { values: [
+      { choices: [{ optionId: 'opt-1', businessLocationId: 'loc-1' }], price: { value: '90', currency: 'USD' } },
+      { choices: [{ optionId: 'opt-1', businessLocationId: 'loc-2' }], price: { value: '110', currency: 'USD' } },
+    ] },
+  } });
+  assert.throws(() => buildPriceOption('svc-1', s, 'USD', { locationIdByName: new Map([['Downtown', 'loc-1']]) }), /Massage.*Harbor.*locations/);
+});
+
+test('a price by day and time is a DATE_TIME option with an HOURS_AND_DAYS rule per choice', () => {
+  const s = { name: 'Court rental', price: { option: 'Weekday or weekend', choices: [
+    { name: 'Weekdays', days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'], price: 120 },
+    { name: 'Weekend evenings', days: ['saturday', 'SUNDAY'], from: '18:00', to: '22:00', price: 140 },
+  ] } };
+  const body = buildPriceOption('svc-1', s, 'EUR', { optionId: 'opt-1' }).serviceOptionsAndVariants;
+  assert.deepEqual(body.options.values, [{ id: 'opt-1', type: 'DATE_TIME' }]);
+  assert.deepEqual(body.variants.values, [
+    { choices: [{ optionId: 'opt-1', dateTime: { ruleType: 'HOURS_AND_DAYS', name: 'Weekdays', hoursAndDaysRule: { days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'] } } }], price: { value: '120', currency: 'EUR' } },
+    { choices: [{ optionId: 'opt-1', dateTime: { ruleType: 'HOURS_AND_DAYS', name: 'Weekend evenings', hoursAndDaysRule: { days: ['SATURDAY', 'SUNDAY'], startTime: '18:00', endTime: '22:00' } } }], price: { value: '140', currency: 'EUR' } },
+  ]);
+  // A choice with days and no name is still a choice.
+  const unnamed = buildPriceOption('svc-1', { name: 'Court', price: { option: 'When', choices: [{ days: ['MONDAY'], price: 10 }, { days: ['SUNDAY'], price: 15 }] } }, 'EUR', { optionId: 'opt-1' }).serviceOptionsAndVariants;
+  assert.deepEqual(unnamed.variants.values.map((v) => [v.choices[0].dateTime.hoursAndDaysRule.days, v.price.value]), [[['MONDAY'], '10'], [['SUNDAY'], '15']]);
+  // Choices named by text stay a CUSTOM option.
+  assert.equal(buildPriceOption('svc-1', { name: 'Haircut', price: { option: 'Length', choices: [{ name: 'Short', price: 40 }] } }, 'USD').serviceOptionsAndVariants.options.values[0].type, 'CUSTOM');
+  assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Funday', days: ['FUNDAY'], price: 1 }] } }), /unknown day "FUNDAY"/);
+  assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Mornings', days: ['MONDAY'], to: '12:00', price: 1 }] } }), /needs both "from" and "to"/);
+  assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Late', days: ['MONDAY'], from: '6pm', price: 1 }] } }), /HH:mm/);
+});
+
+test('the booking policy: policy text, booking opens N days before, the waiver as an intake form', () => {
+  const s = { name: 'Deep Tissue', policyText: 'Cancel at least 24 hours ahead.', bookingOpensDaysBefore: 14, waiver: { name: 'Health waiver', required: true } };
+  assert.equal(needsOwnPolicy(s), true);
+  assert.equal(needsOwnPolicy({ name: 'Plain' }), false);
+  assert.deepEqual(buildBookingPolicy(s, { intakeFormId: 'form-9' }), {
+    name: 'Deep Tissue policy',
+    customPolicyDescription: { enabled: true, description: 'Cancel at least 24 hours ahead.' },
+    limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: 20160 },
+    intakeFormPolicy: { enabled: true, formId: 'form-9', timing: 'BEFORE_BOOKING', completionRequirement: 'REQUIRED_BEFORE_BOOKING' },
+  });
+  assert.equal(buildBookingPolicy({ ...s, waiver: { name: 'Health waiver', required: false } }, { intakeFormId: 'form-9' }).intakeFormPolicy.completionRequirement, 'OPTIONAL');
+  // No intake form id (the waiver form failed): no intakeFormPolicy.
+  assert.equal('intakeFormPolicy' in buildBookingPolicy(s), false);
+  assert.deepEqual(buildBookingPolicy({ name: 'Yoga', waitlist: 4, maxParticipants: 3 }), { name: 'Yoga policy', waitlistPolicy: { enabled: true, capacity: 4 }, participantsPolicy: { maxParticipantsPerBooking: 3 } });
+  assert.throws(() => validateService({ name: 'X', bookingOpensDaysBefore: 0 }), /bookingOpensDaysBefore/);
+  assert.throws(() => validateService({ name: 'X', policyText: 'x'.repeat(2501) }), /policyText/);
+  assert.throws(() => validateService({ name: 'X', waiver: { required: true } }), /waiver needs a name/);
+});
+
+test('onlineBooking: false is not bookable online and paid in person; a deposit or monthly price is refused', () => {
+  const out = buildService({ ...appointment, onlineBooking: false });
+  assert.equal(out.onlineBooking.enabled, false);
+  assert.deepEqual(out.payment.options, { online: false, inPerson: true, deposit: false });
+  assert.equal(buildService(appointment).onlineBooking.enabled, true);
+  assert.throws(() => buildService({ ...appointment, onlineBooking: false, deposit: 20 }), /deposit/);
+  assert.throws(() => validateService({ ...appointment, onlineBooking: false, deposit: 20 }), /deposit/);
+  assert.throws(() => validateService({ ...course, onlineBooking: false }), /monthly/);
+  // The booking form id goes on the service.
+  assert.deepEqual(buildService({ ...appointment, formId: 'form-1' }).form, { id: 'form-1' });
+  assert.equal('form' in buildService(appointment), false);
+});
+
+test('each booking form field type is the identifier / inputType / componentType "About Form Fields" lists', () => {
+  const field = (f) => buildFormField(f, { newId: ids() });
+  const date = field({ label: 'Date of birth', type: 'date', required: true });
+  assert.equal(date.id, 'id-1');
+  assert.match(date.inputOptions.target, /^date_of_birth_[0-9a-f]{4}$/);
+  assert.deepEqual({ ...date, inputOptions: { ...date.inputOptions, target: 'T' } }, { id: 'id-1', identifier: 'DATE_INPUT', fieldType: 'INPUT', inputOptions: {
+    target: 'T', required: true, inputType: 'STRING',
+    stringOptions: { validation: { format: 'DATE' }, componentType: 'DATE_INPUT', dateInputOptions: { label: 'Date of birth', showLabel: true } },
+  } });
+  const checkbox = field({ label: 'First visit?', type: 'checkbox' });
+  assert.deepEqual([checkbox.identifier, checkbox.inputOptions.inputType, checkbox.inputOptions.booleanOptions.componentType], ['CHECKBOX', 'BOOLEAN', 'CHECKBOX']);
+  assert.equal('required' in checkbox.inputOptions, false);
+  assert.equal(checkbox.inputOptions.booleanOptions.checkboxOptions.label.nodes[0].nodes[0].textData.text, 'First visit?');
+  assert.deepEqual(checkbox.inputOptions.booleanOptions.validation, {});
+  // A required checkbox must be ticked: the boolean enum [true] (required alone accepts false).
+  const consent = field({ label: 'I accept the waiver', type: 'checkbox', required: true });
+  assert.deepEqual([consent.inputOptions.required, consent.inputOptions.booleanOptions.validation], [true, { enum: [true] }]);
+  // A target starts with a letter and never has "__", even when the label starts with a digit or the cut ends on "_".
+  assert.match(field({ label: '2nd phone', type: 'text' }).inputOptions.target, /^f_2nd_phone_[0-9a-f]{4}$/);
+  const cut = field({ label: `${'a'.repeat(39)} b`, type: 'text' }).inputOptions.target;
+  assert.match(cut, /^a{39}_[0-9a-f]{4}$/);
+  const dropdown = buildFormField({ label: 'How did you hear about us?', type: 'dropdown', options: ['Instagram', 'A friend'] }, { newId: ids() });
+  assert.deepEqual(dropdown.inputOptions.stringOptions, { validation: { enum: ['Instagram', 'A friend'] }, componentType: 'DROPDOWN', dropdownOptions: {
+    label: 'How did you hear about us?', showLabel: true, options: [{ id: 'id-1', label: 'Instagram', value: 'Instagram' }, { id: 'id-2', label: 'A friend', value: 'A friend' }],
+  } });
+  const multi = buildFormField({ label: 'Focus areas', type: 'multiselect', options: ['Back', 'Neck'] }, { newId: ids() });
+  assert.deepEqual([multi.identifier, multi.inputOptions.inputType], ['CHECKBOX_GROUP', 'ARRAY']);
+  assert.deepEqual(multi.inputOptions.arrayOptions, { validation: { items: { itemType: 'STRING', stringOptions: { enum: ['Back', 'Neck'] } } }, componentType: 'CHECKBOX_GROUP', checkboxGroupOptions: {
+    label: 'Focus areas', showLabel: true, numberOfColumns: 'ONE', options: [{ id: 'id-1', label: 'Back', value: 'Back' }, { id: 'id-2', label: 'Neck', value: 'Neck' }],
+  } });
+  const radio = field({ label: 'Pressure', type: 'radio', options: ['Light', 'Firm'] });
+  assert.deepEqual([radio.identifier, radio.inputOptions.stringOptions.componentType, radio.inputOptions.stringOptions.validation], ['RADIO_GROUP', 'RADIO_GROUP', { enum: ['Light', 'Firm'] }]);
+  assert.equal(radio.inputOptions.stringOptions.radioGroupOptions.options.length, 2);
+  const long = field({ label: 'Anything we should know?', type: 'longtext' });
+  assert.deepEqual([long.identifier, long.inputOptions.stringOptions.componentType, long.inputOptions.stringOptions.textInputOptions.label], ['TEXT_AREA', 'TEXT_INPUT', 'Anything we should know?']);
+  const text = field({ label: 'Emergency contact', type: 'text' });
+  assert.deepEqual([text.identifier, text.inputOptions.stringOptions.componentType, text.inputOptions.stringOptions.validation], ['TEXT_INPUT', 'TEXT_INPUT', {}]);
+  const number = field({ label: 'Shoe size', type: 'number' });
+  assert.deepEqual([number.identifier, number.inputOptions.inputType, number.inputOptions.numberOptions.componentType, 'numberInputOptions' in number.inputOptions.numberOptions], ['NUMBER_INPUT', 'NUMBER', 'NUMBER_INPUT', true]);
+  // The label reads back from every type, the checkbox's rich label included.
+  assert.deepEqual([date, checkbox, dropdown, multi, radio, long, text, number].map(formFieldLabel), ['Date of birth', 'First visit?', 'How did you hear about us?', 'Focus areas', 'Pressure', 'Anything we should know?', 'Emergency contact', 'Shoe size']);
+  assert.throws(() => validateFormFields([{ label: 'Photo', type: 'file' }]), /type must be one of/);
+  assert.throws(() => validateFormFields([{ label: 'Source', type: 'dropdown' }]), /needs "options"/);
+  assert.throws(() => validateFormFields([{ label: 'A', type: 'text' }, { label: 'A', type: 'longtext' }]), /listed twice/);
+  assert.throws(() => validateFormFields([{ type: 'text' }]), /label/);
+});
+
+test('the booking form update appends only missing labels, keeps every field and places each new one above the submit button', () => {
+  const existing = buildFormField({ label: 'First visit?', type: 'checkbox' }, { newId: () => 'old-1' });
+  const form = {
+    id: 'form-1', revision: '3', name: 'Booking Form', namespace: 'wix.bookings.v2.bookings',
+    formFields: [existing, { id: 'submit-1', identifier: 'SUBMIT_BUTTON', fieldType: 'DISPLAY' }],
+    steps: [{ id: 'step-1', layout: { large: { columns: 12, items: [{ fieldId: 'old-1', row: 0, column: 0, width: 12, height: 1 }, { fieldId: 'submit-1', row: 1, column: 0, width: 12, height: 1 }] }, small: { items: [{ fieldId: 'old-1', row: 0, column: 0, width: 4, height: 1 }, { fieldId: 'submit-1', row: 1, column: 0, width: 4, height: 1 }] } } }],
+  };
+  const fields = [{ label: 'First visit?', type: 'checkbox' }, { label: 'Date of birth', type: 'date', required: true }, { label: 'Notes', type: 'longtext' }];
+  const { form: next, added } = buildBookingFormUpdate(form, fields, { newId: ids() });
+  assert.deepEqual(added, ['Date of birth', 'Notes']);
+  // Only the writable v4 keys: no namespace, no legacy fields / deletedFields.
+  assert.deepEqual(Object.keys(next).sort(), ['formFields', 'id', 'name', 'revision', 'steps']);
+  assert.deepEqual([next.id, next.revision, next.name], ['form-1', '3', 'Booking form (custom fields)']);
+  assert.deepEqual(next.formFields.map((f) => f.id), ['old-1', 'submit-1', 'id-1', 'id-2']);
+  const rows = (bp) => Object.fromEntries(next.steps[0].layout[bp].items.map((it) => [it.fieldId, [it.row, it.width]]));
+  assert.deepEqual(rows('large'), { 'old-1': [0, 12], 'submit-1': [3, 12], 'id-1': [1, 12], 'id-2': [2, 12] });
+  assert.deepEqual(rows('small'), { 'old-1': [0, 4], 'submit-1': [3, 4], 'id-1': [1, 12], 'id-2': [2, 12] });
+  // The input form is not changed, and a form that has every label (and the seed's name) needs no update.
+  assert.equal(form.steps[0].layout.large.items.length, 2);
+  assert.equal(buildBookingFormUpdate({ ...next }, fields), null);
+});
+
+test('the waiver is an intake form: first name, email and signature, each pii and required, all in the layout', () => {
+  const { form } = buildWaiverForm({ name: 'Health waiver', required: true }, { newId: ids() });
+  assert.deepEqual([form.name, form.namespace], ['Health waiver', 'wix.waivers.forms']);
+  assert.deepEqual(form.formFields.map((f) => f.identifier), ['CONTACTS_FIRST_NAME', 'CONTACTS_EMAIL', 'SIGNATURE', 'SUBMIT_BUTTON']);
+  for (const f of form.formFields.slice(0, 3)) assert.deepEqual([f.fieldType, f.inputOptions.pii, f.inputOptions.required], ['INPUT', true, true]);
+  const [first, email, signature] = form.formFields;
+  assert.deepEqual(first.inputOptions.contactMapping, { contactField: 'FIRST_NAME' });
+  assert.deepEqual(email.inputOptions.contactMapping, { contactField: 'EMAIL', emailInfo: { tag: 'UNTAGGED' } });
+  assert.deepEqual(email.inputOptions.stringOptions.validation, { format: 'EMAIL' });
+  assert.deepEqual(signature.inputOptions.inputType, 'WIX_FILE');
+  assert.deepEqual(signature.inputOptions.wixFileOptions, { componentType: 'SIGNATURE', validation: { uploadFileFormats: ['IMAGE'], fileLimit: 1 }, signatureOptions: { label: 'Signature', showLabel: true, imageUploadEnabled: false } });
+  assert.deepEqual(form.steps[0].layout.large.items.map((it) => [it.fieldId, it.row]), form.formFields.map((f, i) => [f.id, i]));
+});
+
+// The form and location paths the stub Wix answers for the setupBookings case below.
+const formsWix = ({ waiverExists = false, bookingFormExists = false, failWaiver = false, failIntakePolicy = false } = {}) => (path, body) => {
+  if (path === '/locations/v1/locations' && !body) return { json: { locations: [{ id: 'loc-0', name: 'Main', default: true, timeZone: 'America/Chicago' }, { id: 'loc-2', name: 'Harbor', timeZone: 'Europe/London' }] } };
+  if (path === '/locations/v1/locations') return { json: { location: { id: 'loc-1', name: body.location.name } } };
+  if (path === '/form-schema-service/v4/forms/query') {
+    if (body.namespace === 'wix.waivers.forms') return { json: { forms: waiverExists ? [{ id: 'waiver-old', name: 'Health waiver' }] : [] } };
+    return { json: { forms: bookingFormExists ? [{ id: 'bform-old', name: 'Booking form (custom fields)' }] : [] } };
+  }
+  if (path === '/form-schema-service/v4/forms') return failWaiver ? { status: 403, json: { message: 'premium plan required' } } : { json: { form: { id: 'waiver-1' } } };
+  if (path === '/form-schema-service/v4/forms/00000000-0000-0000-0000-000000000000/clone') return { json: { form: { id: 'bform-1' } } };
+  // Get Form returns the legacy `fields` / `deletedFields` beside formFields; sending them back drops the new fields.
+  if (/^\/form-schema-service\/v4\/forms\/bform-/.test(path) && !body) return { json: { form: { id: path.split('/').pop(), revision: '1', name: 'Booking Form', namespace: 'wix.bookings.v2.bookings', formFields: [], steps: [],
+    fields: [{ id: 'f-1', target: 'first_name', validation: { string: {}, required: true }, view: { label: 'First Name' } }], deletedFields: [] } } };
+  if (/^\/form-schema-service\/v4\/forms\/bform-/.test(path)) return { json: { form: body.form } };
+  if (path === '/bookings/v1/booking-policies' && failIntakePolicy === 'server' && body.bookingPolicy.intakeFormPolicy) return { status: 503, json: { message: 'UNAVAILABLE' } };
+  // A code past the 400 characters the error message keeps is still read from the body.
+  if (path === '/bookings/v1/booking-policies' && failIntakePolicy === 'other' && body.bookingPolicy.intakeFormPolicy) {
+    return { status: 400, json: { message: 'Bad name; see INTAKE_FORM_APP_NOT_INSTALLED in the guide.', details: { applicationError: { code: 'INVALID_POLICY_NAME' } } } };
+  }
+  if (path === '/bookings/v1/booking-policies' && failIntakePolicy && body.bookingPolicy.intakeFormPolicy) {
+    return { status: 400, json: { message: `The Intake Forms app must be installed.${' '.repeat(500)}`, details: { applicationError: { code: 'INTAKE_FORM_APP_NOT_INSTALLED', description: 'The Intake Forms app must be installed.' } } } };
+  }
+  if (path === '/bookings/v1/booking-policies') return { json: { bookingPolicy: { id: `pol-${body.bookingPolicy.name}` } } };
+  return null;
+};
+
+test('setupBookings: locations, a price by location, the waiver policy and the booking form fields, in order', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix({ respond: formsWix() });
+  const result = await setupBookings({ token: 'test', siteId: 'site-1' }, {
+    locations: [{ name: 'Downtown', timeZone: 'America/New_York' }],
+    formFields: [{ label: 'Date of birth', type: 'date', required: true }, { label: 'First visit?', type: 'checkbox' }],
+    services: [
+      { type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', duration: 60, category: 'Detailing',
+        price: { option: 'Location', choices: [{ location: 'Downtown', price: 90 }, { location: 'Harbor', price: 110 }] },
+        policyText: 'Cancel 24 hours ahead.', bookingOpensDaysBefore: 14, waiver: { name: 'Health waiver', required: true } },
+      { type: 'APPOINTMENT', name: 'Walk-in Trim', description: '…', price: 30, duration: 30, category: 'Detailing', onlineBooking: false, locations: ['Main', 'Harbor'] },
+    ],
+  });
+  const order = calls.map((c) => `${c.method ?? 'POST'} ${c.path}`).filter((p) => /locations|form-schema|booking-policies|bulk\/services|serviceOptions/.test(p));
+  assert.deepEqual(order, [
+    'GET /locations/v1/locations',
+    'POST /locations/v1/locations',
+    'POST /form-schema-service/v4/forms/query',
+    'POST /form-schema-service/v4/forms',
+    'POST /form-schema-service/v4/forms/query',
+    'POST /form-schema-service/v4/forms/00000000-0000-0000-0000-000000000000/clone',
+    'GET /form-schema-service/v4/forms/bform-1',
+    'PATCH /form-schema-service/v4/forms/bform-1',
+    'POST /bookings/v1/booking-policies',
+    'POST /bookings/v2/bulk/services/create',
+    'POST /bookings/v1/serviceOptionsAndVariants',
+  ]);
+  assert.equal(calls.find((c) => c.path === '/form-schema-service/v4/forms').body.form.namespace, 'wix.waivers.forms');
+  const policy = calls.find((c) => c.path === '/bookings/v1/booking-policies').body.bookingPolicy;
+  assert.deepEqual(policy.intakeFormPolicy, { enabled: true, formId: 'waiver-1', timing: 'BEFORE_BOOKING', completionRequirement: 'REQUIRED_BEFORE_BOOKING' });
+  assert.equal(policy.limitEarlyBookingPolicy.earliestBookingInMinutes, 20160);
+  const patch = calls.find((c) => c.method === 'PATCH').body.form;
+  assert.deepEqual(Object.keys(patch).sort(), ['formFields', 'id', 'name', 'revision', 'steps']);
+  assert.deepEqual(patch.formFields.map(formFieldLabel), ['Date of birth', 'First visit?']);
+  assert.equal(patch.steps[0].layout.large.items.length, 2);
+  const [deep, trim] = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services;
+  assert.deepEqual(deep.locations, [{ type: 'BUSINESS', business: { id: 'loc-1' } }, { type: 'BUSINESS', business: { id: 'loc-2' } }]);
+  assert.deepEqual([deep.form, deep.bookingPolicy, deep.payment.rateType], [{ id: 'bform-1' }, { id: 'pol-Deep Tissue policy' }, 'VARIED']);
+  assert.deepEqual(trim.locations, [{ type: 'BUSINESS', business: { id: 'loc-0' } }, { type: 'BUSINESS', business: { id: 'loc-2' } }]);
+  assert.deepEqual([trim.onlineBooking.enabled, trim.payment.options.inPerson, 'bookingPolicy' in trim], [false, true, false]);
+  const option = calls.find((c) => c.path === '/bookings/v1/serviceOptionsAndVariants').body.serviceOptionsAndVariants;
+  assert.deepEqual(option.variants.values.map((v) => v.choices[0].businessLocationId), ['loc-1', 'loc-2']);
+  assert.deepEqual(result.bookingForm, { id: 'bform-1', added: ['Date of birth', 'First visit?'] });
+  assert.deepEqual([result.waivers, result.formErrors, result.priceOptions], [[{ name: 'Health waiver', id: 'waiver-1' }], [], 1]);
+});
+
+test('setupBookings: a second run reuses the waiver and the booking form; a refused waiver is reported and the service is still created', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const plan = { formFields: [{ label: 'Notes', type: 'longtext' }], services: [{ type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', price: 90, duration: 60, category: 'Detailing', waiver: { name: 'Health waiver' } }] };
+  const again = stubWix({ respond: formsWix({ waiverExists: true, bookingFormExists: true }) });
+  const reused = await setupBookings({ token: 'test', siteId: 'site-1' }, plan);
+  assert.equal(again.some((c) => c.path === '/form-schema-service/v4/forms' || c.path.endsWith('/clone')), false);
+  assert.equal(again.find((c) => c.path === '/bookings/v1/booking-policies').body.bookingPolicy.intakeFormPolicy.formId, 'waiver-old');
+  assert.deepEqual(reused.bookingForm, { id: 'bform-old', added: ['Notes'] });
+
+  const refused = stubWix({ respond: formsWix({ failWaiver: true }) });
+  const result = await setupBookings({ token: 'test', siteId: 'site-1' }, plan);
+  assert.match(result.formErrors[0], /waiver "Health waiver".*403/);
+  assert.equal('intakeFormPolicy' in refused.find((c) => c.path === '/bookings/v1/booking-policies').body.bookingPolicy, false);
+  assert.equal(result.services[0].id, 'svc-1');
+
+  // The waiver form exists but Wix refuses it on the policy: the policy is made again without it.
+  const noIntake = stubWix({ respond: formsWix({ failIntakePolicy: true }) });
+  const withPolicy = await setupBookings({ token: 'test', siteId: 'site-1' }, { services: [{ ...plan.services[0], policyText: 'Cancel 24 hours ahead.' }] });
+  const policies = noIntake.filter((c) => c.path === '/bookings/v1/booking-policies').map((c) => c.body.bookingPolicy);
+  assert.deepEqual(policies.map((p) => 'intakeFormPolicy' in p), [true, false]);
+  assert.equal(policies[1].customPolicyDescription.description, 'Cancel 24 hours ahead.');
+  assert.match(withPolicy.formErrors[0], /waiver "Health waiver" on "Deep Tissue".*-> 400/);
+  assert.deepEqual(noIntake.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services[0].bookingPolicy, { id: 'pol-Deep Tissue policy' });
+
+  // Any other failure may have created the policy: it is not made again, and the seed stops. A 400
+  // that only mentions an INTAKE_FORM_ code in its text is another failure.
+  const down = stubWix({ respond: formsWix({ failIntakePolicy: 'server' }) });
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, plan), /booking-policies -> 503/);
+  assert.equal(down.filter((c) => c.path === '/bookings/v1/booking-policies').length, 1);
+  const other = stubWix({ respond: formsWix({ failIntakePolicy: 'other' }) });
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, plan), /booking-policies -> 400.*INVALID_POLICY_NAME/);
+  assert.equal(other.filter((c) => c.path === '/bookings/v1/booking-policies').length, 1);
+});
+
+test('a class at several locations: each weekly entry and session is held at its location, in its zone; a course takes one location', async (t) => {
+  const byName = new Map([['Downtown', 'loc-1'], ['Harbor', 'loc-2']]);
+  const yoga = { type: 'CLASS', name: 'Yoga', capacity: 10, weekly: [
+    { days: ['MONDAY', 'WEDNESDAY'], time: '18:00', duration: 60, start: '2027-01-04', end: '2027-03-29', location: 'Downtown' },
+    { days: ['TUESDAY'], time: '18:00', duration: 60, start: '2027-01-04', end: '2027-03-29', location: 'Harbor' },
+  ], sessions: [{ start: '2027-01-09T10:00:00', end: '2027-01-09T11:00:00', location: 'Harbor' }] };
+  assert.deepEqual(weeklyEvents(yoga, { scheduleId: 'sch-1', resourceId: 'res-1', type: 'CLASS', locationIdByName: byName }).map((e) => [e.day, e.start, e.locationId]),
+    [['MONDAY', '2027-01-04T18:00:00', 'loc-1'], ['WEDNESDAY', '2027-01-06T18:00:00', 'loc-1'], ['TUESDAY', '2027-01-05T18:00:00', 'loc-2']]);
+  assert.deepEqual(serviceLocationNames(yoga), ['Downtown', 'Harbor']);
+  assert.throws(() => validateService({ type: 'COURSE', name: 'Pottery', locations: ['Downtown', 'Harbor'] }), /Pottery.*COURSE.*one location/);
+  assert.throws(() => validateService({ type: 'COURSE', name: 'Pottery', weekly: [{ ...yoga.weekly[0] }, { ...yoga.weekly[1] }] }), /one location/);
+  validateService({ type: 'COURSE', name: 'Pottery', location: 'Downtown', weekly: { ...yoga.weekly[0] } });
+
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix({ respond: formsWix() });
+  await setupBookings({ token: 'test', siteId: 'site-1' }, { locations: [{ name: 'Downtown', timeZone: 'America/New_York' }], services: [{ ...yoga, description: '…', price: 20, category: 'Classes' }] });
+  const service = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services[0];
+  assert.deepEqual(service.locations, [{ type: 'BUSINESS', business: { id: 'loc-1' } }, { type: 'BUSINESS', business: { id: 'loc-2' } }]);
+  const events = calls.find((c) => c.path === '/calendar/v3/bulk/events/create').body.events.map((e) => e.event);
+  // Each event's local times are in its location's zone: the plan's for a created one, the site's for a listed one.
+  assert.deepEqual(events.map((e) => [e.start.localDate, e.location, e.recurrenceRule?.days, e.timeZone]), [
+    ['2027-01-09T10:00:00', { id: 'loc-2', type: 'BUSINESS' }, undefined, 'Europe/London'],
+    ['2027-01-04T18:00:00', { id: 'loc-1', type: 'BUSINESS' }, ['MONDAY'], 'America/New_York'],
+    ['2027-01-06T18:00:00', { id: 'loc-1', type: 'BUSINESS' }, ['WEDNESDAY'], 'America/New_York'],
+    ['2027-01-05T18:00:00', { id: 'loc-2', type: 'BUSINESS' }, ['TUESDAY'], 'Europe/London'],
+  ]);
+
+  // A service at one location: an entry that names none is held there, in its zone.
+  const harbor = stubWix({ respond: formsWix() });
+  const { location: _, ...weekly } = yoga.weekly[0];
+  await setupBookings({ token: 'test', siteId: 'site-1' }, { services: [{ type: 'CLASS', name: 'Harbor Yoga', description: '…', price: 20, category: 'Classes', capacity: 10, location: 'Harbor',
+    weekly, sessions: [{ start: '2027-01-09T10:00:00', end: '2027-01-09T11:00:00' }] }] });
+  const atHarbor = harbor.find((c) => c.path === '/calendar/v3/bulk/events/create').body.events.map((e) => [e.event.location, e.event.timeZone]);
+  assert.deepEqual(atHarbor, Array(3).fill([{ id: 'loc-2', type: 'BUSINESS' }, 'Europe/London']));
+});
+
+test('setupBookings: a location no plan entry or site has, or a bad form field, stops the seed before services', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix({ respond: formsWix() });
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { services: [{ type: 'APPOINTMENT', name: 'Massage', duration: 60, locations: ['Uptown'] }] }), /Massage.*Uptown.*locations/);
+  assert.equal(calls.some((c) => c.path === '/bookings/v2/bulk/services/create'), false);
+  const before = calls.length;
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { formFields: [{ label: 'Photo', type: 'file' }], services: [] }), /type must be one of/);
+  assert.equal(calls.length, before);
 });

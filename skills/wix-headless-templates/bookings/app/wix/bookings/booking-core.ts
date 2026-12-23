@@ -16,7 +16,10 @@ import type {
   PaymentChoice,
   PriceChoice,
   PriceOption,
+  PriceRule,
+  PriceRuleChoice,
   ServiceDetail,
+  ServicePricing,
   ServiceLocation,
   Session,
   Slot,
@@ -93,6 +96,20 @@ export interface SlotsWindow {
   cursor?: string;
   /** What the visitor chose that changes a session's length: a DURATION price choice, add-ons with a duration. */
   choices?: SlotChoices;
+  /** One business location's slots only (a service offered at several); undefined = every location. */
+  locationId?: string;
+}
+
+/** List Availability Time Slots narrowed to one business location, or nothing. */
+const appointmentLocationFilter = (locationId: string | undefined): Raw => (locationId ? { locations: [{ id: locationId, locationType: "BUSINESS" }] } : {});
+
+/** List Event Time Slots' `eventFilter`: one staff member's and/or one location's sessions (Events V3 filter fields), or nothing. */
+function eventFilterOf(staffId: string | undefined, locationId: string | undefined): Raw {
+  const filter: Raw = {
+    ...(staffId ? { "resources.id": { $hasSome: [staffId] } } : {}),
+    ...(locationId ? { "location.id": locationId } : {}),
+  };
+  return Object.keys(filter).length ? { eventFilter: filter } : {};
 }
 
 /** The visitor's choices that change how long the booked session is. Appointments only. */
@@ -130,14 +147,15 @@ export function slotsRange({ from = new Date(), days = 7 }: SlotsWindow): { from
  * resources included on each slot, optionally narrowed to one staff member, one 1000-slot page at a
  * time (the transport follows `cursorPagingMetadata.cursors.next`). No `timeZone` key when none is
  * resolved — the server computes in the business zone and echoes it. `choices` lengthens the slots
- * to what the visitor chose (customerChoicesOf).
+ * to what the visitor chose (customerChoicesOf); `locationId` keeps one business location's slots.
  */
-export function appointmentSlotsRequest(serviceId: string, { timeZone, staffId, cursor, choices, ...window }: SlotsWindow): Raw {
+export function appointmentSlotsRequest(serviceId: string, { timeZone, staffId, cursor, choices, locationId, ...window }: SlotsWindow): Raw {
   return {
     serviceId,
     ...slotsRange(window),
     ...(timeZone ? { timeZone } : {}),
     ...customerChoicesOf(choices),
+    ...appointmentLocationFilter(locationId),
     bookable: true,
     cursorPaging: cursor ? { limit: SLOTS_PAGE_LIMIT, cursor } : { limit: SLOTS_PAGE_LIMIT },
     includeResourceTypeIds: [STAFF_RESOURCE_TYPE_ID],
@@ -147,17 +165,17 @@ export function appointmentSlotsRequest(serviceId: string, { timeZone, staffId, 
 
 /**
  * The List Event Time Slots body for a CLASS service: its sessions INCLUDING full ones (they render
- * disabled as "Full" instead of vanishing), optionally one staff member's, paged like appointments
- * (the cursor rides `pagingMetadata.cursors.next` on this API).
+ * disabled as "Full" instead of vanishing), optionally one staff member's and/or one location's,
+ * paged like appointments (the cursor rides `pagingMetadata.cursors.next` on this API).
  */
-export function classSlotsRequest(serviceId: string, { timeZone, staffId, cursor, choices: _choices, ...window }: SlotsWindow): Raw {
+export function classSlotsRequest(serviceId: string, { timeZone, staffId, cursor, choices: _choices, locationId, ...window }: SlotsWindow): Raw {
   return {
     serviceIds: [serviceId],
     ...slotsRange(window),
     ...(timeZone ? { timeZone } : {}),
     includeNonBookable: true,
     cursorPaging: cursor ? { limit: SLOTS_PAGE_LIMIT, cursor } : { limit: SLOTS_PAGE_LIMIT },
-    ...(staffId ? { eventFilter: { "resources.id": { $hasSome: [staffId] } } } : {}),
+    ...eventFilterOf(staffId, locationId),
   };
 }
 
@@ -169,6 +187,8 @@ export interface NextAvailableOptions {
   limit?: number;
   staffId?: string;
   timeZone?: string;
+  /** One business location's times only; undefined = every location. */
+  locationId?: string;
 }
 
 /** Start of today → end of the last day of the month NEXT_AVAILABLE_MONTHS ahead (Wix's scan window). */
@@ -180,7 +200,7 @@ export function nextAvailableRange(now = new Date()): { fromLocalDate: string; t
 export const clampNextAvailable = (n: number | undefined): number => Math.min(Math.max(n ?? NEXT_AVAILABLE_DEFAULT, 1), NEXT_AVAILABLE_MAX);
 
 /** The next-availability body: the same two APIs, bookable slots only, the first `limit` of them. */
-export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">, { limit, staffId, timeZone }: NextAvailableOptions = {}): Raw {
+export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">, { limit, staffId, timeZone, locationId }: NextAvailableOptions = {}): Raw {
   const cursorPaging = { limit: clampNextAvailable(limit) };
   if (service.type === "CLASS") {
     return {
@@ -189,13 +209,14 @@ export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">
       ...(timeZone ? { timeZone } : {}),
       includeNonBookable: false,
       cursorPaging,
-      ...(staffId ? { eventFilter: { "resources.id": { $hasSome: [staffId] } } } : {}),
+      ...eventFilterOf(staffId, locationId),
     };
   }
   return {
     serviceId: service.id,
     ...nextAvailableRange(),
     ...(timeZone ? { timeZone } : {}),
+    ...appointmentLocationFilter(locationId),
     bookable: true,
     cursorPaging,
     includeResourceTypeIds: [STAFF_RESOURCE_TYPE_ID],
@@ -309,12 +330,13 @@ export function maxParticipants(service: Pick<ServiceDetail, "maxParticipantsPer
 
 /**
  * The Query Events body for a schedule's upcoming sessions (INSTANCE events from the start of today,
- * open-ended, oldest first), cursor-paged. Later pages send the cursor. No `timeZone` key when none
- * is resolved — the server uses the business zone and echoes it on each event.
+ * open-ended, oldest first), cursor-paged, optionally one business location's (`location.id`). Later
+ * pages send the cursor. No `timeZone` key when none is resolved — the server uses the business zone
+ * and echoes it on each event.
  */
-export function sessionsRequest(scheduleId: string, { limit = SESSIONS_PAGE_SIZE, cursor, timeZone }: { limit?: number; cursor?: string; timeZone?: string } = {}): Raw {
+export function sessionsRequest(scheduleId: string, { limit = SESSIONS_PAGE_SIZE, cursor, timeZone, locationId }: { limit?: number; cursor?: string; timeZone?: string; locationId?: string } = {}): Raw {
   return {
-    query: { filter: { scheduleId }, cursorPaging: cursor ? { limit, cursor } : { limit } },
+    query: { filter: { scheduleId, ...(locationId ? { "location.id": locationId } : {}) }, cursorPaging: cursor ? { limit, cursor } : { limit } },
     fromLocalDate: toLocalDateString(startOfDay(new Date())),
     ...(timeZone ? { timeZone } : {}),
   };
@@ -445,6 +467,138 @@ export function toPriceOption(res: Raw | null | undefined, service: Pick<Service
   return { id: rawId(option), name: option.customData?.name || option.durationData?.name || "", type, choices };
 }
 
+/**
+ * The response's option when Wix prices it by rule — LOCATION (one price per business location) or
+ * DATE_TIME (one price per days-and-hours, months or date-range rule) — or null for every other
+ * option and for no option. Each variant with a numeric price is one price (one without is skipped, as
+ * bookings-uou's date-time-rule.ts does); a LOCATION choice is named by the service's
+ * location (`locationNames`, the service's `locations`), a DATE_TIME choice by the rule's name, else
+ * by the rule itself (`dateTimeRuleLabel`). NUMBER_OF_PARTICIPANTS stays null: its price needs the server's preview.
+ */
+export function toPriceRule(res: Raw | null | undefined, locationNames: Pick<ServiceLocation, "id" | "name">[] = []): PriceRule | null {
+  const entity: Raw | undefined = (res?.serviceOptionsAndVariantsList ?? [])[0];
+  const type = (entity?.options?.values ?? [])[0]?.type;
+  if (type !== "LOCATION" && type !== "DATE_TIME") return null;
+  const choices = ((entity?.variants?.values ?? []) as Raw[]).flatMap((variant): PriceRuleChoice[] => {
+    const choice: Raw | undefined = (variant.choices ?? [])[0];
+    const locationId: string | null = choice?.businessLocationId ?? null;
+    const value = variant.price?.value;
+    if (value == null || value === "" || !Number.isFinite(Number(value))) return [];
+    if (!choice || (type === "LOCATION" && !locationId) || (type === "DATE_TIME" && !choice.dateTime)) return [];
+    return [{
+      id: rawId(choice) || locationId || "",
+      label: type === "LOCATION" ? (locationNames.find((l) => l.id === locationId)?.name ?? "") : choice.dateTime.name || dateTimeRuleLabel(choice.dateTime),
+      price: money(variant.price, true),
+      priceAmount: Number(value),
+      currency: variant.price?.currency ?? "",
+      locationId: type === "LOCATION" ? locationId : null,
+      dateTime: type === "DATE_TIME" ? choice.dateTime : null,
+    }];
+  });
+  return { type, choices };
+}
+
+const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const MONTH_NAMES = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const monthDay = (value: string | null | undefined): string => {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(value ?? "");
+  return m ? `${MONTH_NAMES[+m[1] - 1] ?? ""} ${+m[2]}` : "";
+};
+
+/**
+ * An unnamed DATE_TIME rule in a few words: its days, a run of them as a range, with the time window
+ * when it has one ("Sat–Sun", "Mon, Wed", "Fri 18:00–22:00"); its months ("Jun, Jul"); its dates ("Dec 20–Jan 5").
+ */
+export function dateTimeRuleLabel(rule: Raw | null | undefined): string {
+  const hours = rule?.hoursAndDaysRule;
+  if (hours) {
+    const days = [...new Set(((hours.days ?? []) as string[]).map((d) => (WEEKDAYS as string[]).indexOf(d)).filter((i) => i >= 0))].sort((a, b) => a - b);
+    const runs: number[][] = [];
+    for (const d of days) {
+      const run = runs[runs.length - 1];
+      if (run && d === run[run.length - 1] + 1) run.push(d);
+      else runs.push([d]);
+    }
+    const dayText = runs.map((run) => (run.length > 1 ? `${DAY_NAMES[run[0]]}–${DAY_NAMES[run[run.length - 1]]}` : DAY_NAMES[run[0]])).join(", ");
+    const window = hours.startTime && hours.endTime ? `${String(hours.startTime).slice(0, 5)}–${String(hours.endTime).slice(0, 5)}` : "";
+    return [dayText, window].filter(Boolean).join(" ");
+  }
+  if (rule?.monthsRule) return ((rule.monthsRule.months ?? []) as number[]).map((m) => MONTH_NAMES[m - 1]).filter(Boolean).join(", ");
+  if (rule?.dateRangeRule) {
+    const [from, to] = [monthDay(rule.dateRangeRule.localStartDate), monthDay(rule.dateRangeRule.localEndDate)];
+    return from && to ? (from === to ? from : `${from}–${to}`) : "";
+  }
+  return "";
+}
+
+/** Both reads of the one Query Service Options And Variants response: the option to pick from, or the rule Wix prices by. */
+export function toServicePricing(res: Raw | null | undefined, service: Pick<ServiceDetail, "staff"> & Partial<Pick<ServiceDetail, "locations">>): ServicePricing {
+  return { option: toPriceOption(res, service), rule: toPriceRule(res, service.locations ?? []) };
+}
+
+interface LocalStart {
+  /** "YYYY-MM-DDThh:mm:ss", so two compare as strings. */
+  key: string;
+  month: number;
+  /** 1 Monday … 7 Sunday. */
+  day: number;
+  /** Seconds since midnight. */
+  time: number;
+}
+
+function parseLocalStart(value: string | null | undefined): LocalStart | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value ?? "");
+  if (!m) return null;
+  const [, y, mo, d, h, mi, sec = "00"] = m;
+  const weekday = new Date(Date.UTC(+y, +mo - 1, +d)).getUTCDay();
+  return { key: `${y}-${mo}-${d}T${h}:${mi}:${sec}`, month: +mo, day: weekday === 0 ? 7 : weekday, time: +h * 3600 + +mi * 60 + +sec };
+}
+
+const parseClock = (value: string | null | undefined): number | null => {
+  const m = /^(\d{2}):(\d{2})(?::(\d{2}))?/.exec(value ?? "");
+  return m ? +m[1] * 3600 + +m[2] * 60 + +(m[3] ?? 0) : null;
+};
+
+/** Whether a DATE_TIME rule matches a slot's local start (Wix's resolver; ranges inclusive, an evening window past midnight belongs to its day). */
+function ruleMatches(rule: Raw | null | undefined, at: LocalStart): boolean {
+  if (rule?.hoursAndDaysRule) {
+    const days = ((rule.hoursAndDaysRule.days ?? []) as string[]).map((d) => (WEEKDAYS as string[]).indexOf(d) + 1); // 1 Monday … 7 Sunday
+    const start = parseClock(rule.hoursAndDaysRule.startTime);
+    const end = parseClock(rule.hoursAndDaysRule.endTime);
+    if (start === null || end === null) return days.includes(at.day);
+    if (end > start) return days.includes(at.day) && at.time >= start && at.time < end;
+    return (days.includes(at.day) && at.time >= start) || (days.some((d) => (d === 7 ? 1 : d + 1) === at.day) && at.time < end);
+  }
+  if (rule?.monthsRule) return ((rule.monthsRule.months ?? []) as number[]).includes(at.month);
+  if (rule?.dateRangeRule) {
+    const from = parseLocalStart(rule.dateRangeRule.localStartDate);
+    const to = parseLocalStart(rule.dateRangeRule.localEndDate);
+    if (!from || !to) return false;
+    if (!rule.dateRangeRule.repeatsAnnually) return at.key >= from.key && at.key <= to.key;
+    const [f, t, a] = [from, to, at].map((x) => x.key.slice(5));
+    return t >= f ? a >= f && a <= t : a >= f || a <= t;
+  }
+  return false;
+}
+
+/**
+ * The price a slot gets under a PriceRule, or null when none applies (the flow then shows the
+ * service's starting price). LOCATION: the choice for the slot's business location. DATE_TIME: among
+ * the rules matching the slot's local start as written, the highest price wins, the first on a tie
+ * (Wix's resolver). Wix evaluates the rules in the business zone, so `slot.startLocal` must be in the
+ * business zone: once the visitor switched to their own zone (displayTimeZone "CUSTOMER") the store
+ * applies no DATE_TIME price and shows the service's starting price instead. LOCATION is zone-free.
+ */
+export function rulePriceFor(rule: PriceRule | null | undefined, slot: Pick<Slot, "startLocal" | "location"> | null | undefined): PriceRuleChoice | null {
+  if (!rule || !slot) return null;
+  if (rule.type === "LOCATION") return rule.choices.find((c) => c.locationId && c.locationId === slot.location?.id) ?? null;
+  const at = parseLocalStart(slot.startLocal);
+  if (!at) return null;
+  let best: PriceRuleChoice | null = null;
+  for (const c of rule.choices) if (ruleMatches(c.dateTime, at) && (!best || c.priceAmount > best.priceAmount)) best = c;
+  return best;
+}
+
 // ---- add-ons -------------------------------------------------------------------------------------------
 
 /** The List Add-On Groups By Service Id body. */
@@ -572,7 +726,7 @@ export const FALLBACK_FIELDS: BookingFormField[] = [
   { target: "email", label: "Email", type: "EMAIL", required: true },
 ];
 
-const FIELD_TYPES = ["STRING", "EMAIL", "PHONE", "NUMBER", "URL"];
+const FIELD_TYPES = ["STRING", "EMAIL", "PHONE", "NUMBER", "URL", "BOOLEAN", "ARRAY", "DATE"];
 /** The summary's type for the address field Bookings adds to its form. */
 const ADDRESS_TYPE = "MULTILINE_ADDRESS";
 
@@ -613,14 +767,41 @@ export function phoneFieldSettings(form: Raw | null | undefined, target: string)
   };
 }
 
+/** A summary field's options as { label, value } (Wix sends objects; a bare string is both). */
+function optionsOf(raw: unknown): { label: string; value: string }[] {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((o) => {
+    if (typeof o === "string") return o ? [{ label: o, value: o }] : [];
+    const value = o?.value ?? o?.label;
+    return value == null || value === "" ? [] : [{ label: String(o.label ?? value), value: String(value) }];
+  });
+}
+
+/** Whether a BOOLEAN field must be ticked: `validation.boolean.enum` [true] on the legacy schema entry, or `booleanOptions.validation.enum` on the v4 one. */
+function mustBeTicked(form: Raw | null | undefined, schema: Raw | undefined, target: string): boolean {
+  const entry = ((form?.formFields ?? []) as Raw[]).find((f) => f?.inputOptions?.target === target);
+  const enums = [schema?.validation?.boolean?.enum, entry?.inputOptions?.booleanOptions?.validation?.enum];
+  return enums.some((e) => Array.isArray(e) && e.length > 0 && e.every((v) => v === true));
+}
+
+/** How a STRING field with options is shown: the v4 `formFields[]` entry's `stringOptions.componentType` (RADIO_GROUP → radio, else a dropdown). */
+function stringControlOf(form: Raw | null | undefined, target: string): "dropdown" | "radio" {
+  const entry = ((form?.formFields ?? []) as Raw[]).find((f) => f?.inputOptions?.target === target);
+  return entry?.inputOptions?.stringOptions?.componentType === "RADIO_GROUP" ? "radio" : "dropdown";
+}
+
 /**
- * Flat, render-ready fields from a form summary — deleted fields, non-text types and fields the full
+ * Flat, render-ready fields from a form summary — deleted fields, unsupported types and fields the full
  * schema hides dropped, values keyed by `target`. `required` and `hidden` come from the full form
- * schema (`fields[].validation.required`, `fields[].hidden`, keyed by target); the summary carries
+ * schema (`fields[].validation.required`, `fields[].hidden`, keyed by target; a checkbox that must be
+ * ticked, `mustBeTicked`, is required too); the summary carries
  * neither, and it ignores the service, so only the schema reflects Bookings' overrides. Without the
  * schema every field counts as required. An address field (MULTILINE_ADDRESS) becomes an ADDRESS
  * field with its parts when `addressPartsOf` is given and the schema has it; otherwise it is left out.
- * A PHONE field carries the owner's default and allowed countries (`phoneFieldSettings`).
+ * A PHONE field carries the owner's default and allowed countries (`phoneFieldSettings`). A STRING
+ * field with options is a dropdown or radio buttons (`control`); BOOLEAN is one checkbox, ARRAY a
+ * checkbox per option (dropped without options), DATE a date. Signatures, files, times and other
+ * types are left out.
  * ALWAYS non-empty: contact basics when the schema is missing or unusable.
  */
 export function toFormFields(summary: Raw | null | undefined, form?: Raw | null, addressPartsOf?: AddressPartsOf): BookingFormField[] {
@@ -632,17 +813,20 @@ export function toFormFields(summary: Raw | null | undefined, form?: Raw | null,
     // An address needs the schema: only it says whether Bookings hides the address for this
     // service, and which parts the owner set. Without it the address is left out.
     .filter((f) => f.type && (FIELD_TYPES.includes(f.type) || (f.type === ADDRESS_TYPE && !!addressPartsOf && schemaByTarget.has(f.target))))
+    .filter((f) => f.type !== "ARRAY" || optionsOf(f.options).length > 0)
     .map((f): BookingFormField => {
       const target = f.target as string;
       const schema = schemaByTarget.get(target);
-      const required = schema ? schema.validation?.required === true : true;
+      const required = schema ? schema.validation?.required === true || (f.type === "BOOLEAN" && mustBeTicked(form, schema, target)) : true;
       const label = f.label ?? target;
       if (f.type === ADDRESS_TYPE && addressPartsOf) return { target, label, type: "ADDRESS", required, ...addressPartsOf(schema ?? {}, required) };
+      const options = optionsOf(f.options);
       return {
         target,
         label,
         type: f.type as BookingFormField["type"],
-        ...(Array.isArray(f.options) && f.options.length ? { options: f.options as string[] } : {}),
+        ...(options.length && (f.type === "STRING" || f.type === "ARRAY") ? { options } : {}),
+        ...(options.length && f.type === "STRING" ? { control: stringControlOf(form, target) } : {}),
         required,
         ...(f.type === "PHONE" ? phoneFieldSettings(form, target) : {}),
       };
