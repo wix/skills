@@ -58,10 +58,12 @@ nothing set shows the name of the page and the name of the site.
 
 A CMS item route is a dynamic route that renders one item of a Wix Data collection
 (`src/pages/recipes/[slug].astro`). Its pages are written for the site, not shipped, so a site can
-hold routes that carry none of the SEO pieces. Whenever you edit a site that has such routes, bring
-each one in line with the item page skeleton in `templates/cms/INSTRUCTIONS.md`. The route exports
-the collection it serves, with its own `collectionId` and the route param mapped to the field key
-that holds the slug:
+hold routes that carry none of the SEO pieces. A route you write in this change gets both pieces
+below, as the item page skeleton in `templates/cms/INSTRUCTIONS.md` has them. A route the site
+already had gets the first and keeps its own head tags: "A route the site already had" below.
+
+The route exports the collection it serves, with its own `collectionId` and the route param mapped
+to the field key that holds the slug:
 
 ```ts
 export const wixMetadata = {
@@ -86,6 +88,29 @@ Wix also injects the site's static-page SEO tags into every page, so an item pag
 or later. A new project has it. On a site whose config calls `wix()` without it, add it once every
 dynamic route that exports `wixMetadata` with an `appDefId` renders its own `<SEO.Tags>`, not
 before: a route without them would be left with no SEO tags at all.
+
+### A route the site already had
+
+Whenever you edit a site that has CMS item routes, check each one.
+
+- **The export: always.** Add `wixMetadata` to every CMS item route that lacks it. It changes
+  nothing on the page: it lets Wix list the route's items in the sitemap and show the collection
+  in the owner's SEO settings.
+- **`<SEO.Tags>`: only when the user asks.** A route that does not render them keeps its head as
+  it is. `<SEO.Tags>` write the page's title, description, canonical and social tags from the
+  collection's SEO pattern, in place of what the page writes today. Until the owner sets a
+  pattern, the title is the item's title field and the site name, so a title written for the page
+  is lost. So are translations that live in the code, and canonical or `hreflang` links the page
+  writes itself. Do not render both: the page would carry two titles and two canonicals.
+- **Say so when you close.** Name the routes you left, and say that the SEO settings of their
+  collections in the dashboard do not reach those pages until they render `<SEO.Tags>`. Offer the
+  switch, with what it replaces. On a yes, bring the route in line with the skeleton: the SEO
+  service is the source of the head tags, the item's own title and description stay only as the
+  fallback for when the service returns none, and the page's own canonical goes.
+- **`skipStaticSeoTagsOnItemPages` stays off** while any route that exports `wixMetadata` does not
+  render `<SEO.Tags>`: with it on, that route loses the tags Wix injects, the `noindex` of a site
+  whose indexing is off among them. A route you add to such a site renders `<SEO.Tags>` and so
+  carries the injected set too, until the last route is switched. Say that when you close.
 
 ## What Wix serves
 
