@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   buildBookingFormUpdate, buildBookingPolicy, buildDiscountRule, buildFormField, buildOfflineOrder, buildPlan, buildPlanItems, buildPlanOnlyPayment, buildPoolDefinition,
-  buildPriceOption, buildService, buildTestMember, buildWaiverForm, dateTimeRule, formFieldLabel, giveTestMemberPlan, localDateTime, needsOwnPolicy, serviceLocationNames,
+  buildPriceOption, buildService, ensureBookingForm, buildTestMember, buildWaiverForm, dateTimeRule, formFieldLabel, giveTestMemberPlan, localDateTime, needsOwnPolicy, serviceLocationNames,
   setupBookings, staffEntries, validateFormFields, validatePlanKeys, validatePlans, validateService, validateStaff, weeklyEvents,
 } from '../seed/seed-bookings.mjs';
 
@@ -901,6 +901,21 @@ test('setupBookings: locations, a price by location, the waiver policy and the b
   assert.deepEqual(option.variants.values.map((v) => v.choices[0].businessLocationId), ['loc-1', 'loc-2']);
   assert.deepEqual(result.bookingForm, { id: 'bform-1', added: ['Date of birth', 'First visit?'] });
   assert.deepEqual([result.waivers, result.formErrors, result.priceOptions], [[{ name: 'Health waiver', id: 'waiver-1' }], [], 1]);
+});
+
+test('ensureBookingForm: a form cloned a moment ago that answers 404 is read again, and a 404 that stays is the error', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const base = formsWix();
+  let misses = 2;
+  const calls = stubWix({ respond: (path, body, method) => (path === '/form-schema-service/v4/forms/bform-1' && !body && misses-- > 0
+    ? { status: 404, json: { message: 'Form bform-1 not found', details: { applicationError: { code: 'FORM_NOT_FOUND' } } } } : base(path, body, method)) });
+  const form = await ensureBookingForm({ token: 'test', siteId: 'site-1' }, [{ label: 'Notes', type: 'longtext' }], { retryMs: 1 });
+  assert.deepEqual(form, { id: 'bform-1', added: ['Notes'] });
+  assert.equal(calls.filter((c) => c.method === 'GET' && c.path === '/form-schema-service/v4/forms/bform-1').length, 3);
+  assert.equal(calls.filter((c) => c.path.endsWith('/clone')).length, 1);
+  misses = Infinity;
+  await assert.rejects(ensureBookingForm({ token: 'test', siteId: 'site-1' }, [{ label: 'Notes', type: 'longtext' }], { tries: 3, retryMs: 1 }), /404/);
 });
 
 test('setupBookings: a second run reuses the waiver and the booking form; a refused waiver is reported and the service is still created', async (t) => {
