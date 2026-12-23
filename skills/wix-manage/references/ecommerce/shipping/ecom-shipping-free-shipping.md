@@ -27,7 +27,7 @@ Adds a free shipping option with an optimal threshold calibrated against the sit
 
 - Wix Stores (or another eCommerce business solution) installed on the site
 - Site metrics available (revenue, ordersCount) for AOV calculation
-- Catalog stats available (price quantiles) for threshold calibration
+- `siteData.catalogAnalytics` loaded by [eCommerce: Load Context](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/e-commerce-load-context) (price quantiles) for threshold calibration
 - At least one active delivery region configured
 
 ## Required APIs
@@ -107,7 +107,7 @@ Before calculating a threshold, validate that AOV is reliable by comparing it ag
 
 ### 3a: Get catalog price statistics
 
-Use the catalog stats to retrieve price quantiles for the "All Products" category group:
+Read the price quantiles from the "All Products" group of `siteData.catalogAnalytics`:
 - `price_p25` -- 25th percentile product price
 - `price_p50` -- 50th percentile (median) product price
 - `price_p75` -- 75th percentile product price
@@ -125,7 +125,7 @@ Use the catalog stats to retrieve price quantiles for the "All Products" categor
 
 ## Step 4: Calculate optimal free shipping threshold
 
-Apply enhanced calibration using both `effective_aov` and catalog stats:
+Apply enhanced calibration using both `effective_aov` and the `siteData.catalogAnalytics` quantiles:
 
 | Condition | Threshold Formula | Rationale |
 |---|---|---|

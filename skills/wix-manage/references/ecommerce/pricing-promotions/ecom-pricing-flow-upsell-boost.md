@@ -24,14 +24,14 @@ Creates a discount that incentivizes customers to spend more per order by settin
 
 Catalog analytics and product data are already in conversation context — do NOT re-fetch:
 
-- `siteData.catalogAnalytics` — category groups with `count()`, `quantiles([0.5,0.75,0.9], price)`, `avg(profitMargin)`. Loaded by the eCommerce Load Context.
+- `siteData.catalogAnalytics`: category groups with `count()`, price quantiles at 0.25, 0.5, 0.75 and 0.9, `avg(profitMargin)`. Loaded by the eCommerce Load Context.
 - `siteData.productCatalogData` — per-product list sorted `price DESC, ordersCount DESC` for UPSELL_BOOST goal. Loaded by the run-a-sale orchestrator Step 5.
 - `siteData.aov` — site-level AOV (revenue / ordersCount). Loaded by eCommerce Load Context.
 
 Extract from context:
 - `effective_aov` — use `siteData.aov`; run AOV plausibility check: if AOV < price_p25, override with price_p50 as effective AOV
 - `avg_profit_margin` — from the "All Products" group in `siteData.catalogAnalytics`
-- `price_p50`, `price_p75`, `price_p90` — from quantiles in `siteData.catalogAnalytics`
+- `price_p25`, `price_p50`, `price_p75`, `price_p90`: from quantiles in `siteData.catalogAnalytics`
 - Top products by price and order volume — from `siteData.productCatalogData`
 
 ---

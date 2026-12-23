@@ -78,8 +78,10 @@ CallWixSiteAPI(
       {"op":"count","field":"price"},
       {"op":"min","field":"price"},
       {"op":"max","field":"price"},
+      {"op":"avg","field":"price"},
+      {"op":"stddev","field":"price"},
       {"op":"avg","field":"profitMargin"},
-      {"op":"quantiles","field":"price","q":[0.5,0.75,0.9]},
+      {"op":"quantiles","field":"price","q":[0.25,0.5,0.75,0.9]},
       {"op":"sum","field":"quantity"},
       {"op":"sum","field":"ordersCount"}
     ],
@@ -88,7 +90,11 @@ CallWixSiteAPI(
 )
 ```
 
-Save the full `categoryGroups` array as `siteData.catalogAnalytics`. From the "All Products" group extract:
+This is the only place that lists these aggregates. Step 5 of [Recommend: eCommerce Strategy](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/recommend-e-commerce-strategy) uses the saved results, or makes this same call when they aren't loaded.
+
+Save the full `categoryGroups` array as `siteData.catalogAnalytics`. Each group's `fields` holds one entry per aggregate, named after it (for example `min(price)`, `avg(price)`, `stddev(price)`). The quantiles entry is named after the call too, for example `quantiles([0.25,0.5,0.75,0.9],price)`. It holds a list of objects such as `{ "quantile": 0.25, "value": 19.99 }`; take each value by its `quantile`. The shipping and promotion recipes call the "All Products" values `price_min`, `price_max`, `price_avg`, `price_stddev`, and `price_p25`, `price_p50`, `price_p75`, `price_p90` (the values at quantile 0.25, 0.5, 0.75 and 0.9).
+
+From the "All Products" group extract:
 - `siteData.catalogProductCount` = `count()` value (0 if missing or call fails)
 - `siteData.hasCatalog` = `siteData.catalogProductCount > 0`
 

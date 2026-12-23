@@ -24,7 +24,7 @@ Analyzes the site's catalog price distribution and current shipping rate structu
 ## Prerequisites
 
 - Wix Stores (or another eCommerce business solution) installed on the site
-- Catalog stats available (product_count, price quantiles, price_stddev)
+- `siteData.catalogAnalytics` loaded by [eCommerce: Load Context](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/skills/e-commerce-load-context) (product count, price quantiles, price average and standard deviation)
 - Site metrics available for AOV calculation
 - At least one shipping option configured
 
@@ -38,19 +38,19 @@ Analyzes the site's catalog price distribution and current shipping rate structu
 
 ## Step 1: Gather catalog price distribution
 
-Retrieve catalog statistics for the "All Products" category group. Required fields:
+Read these values from the "All Products" group of `siteData.catalogAnalytics`:
 
-| Metric | Description |
-|---|---|
-| `product_count` | Total number of products |
-| `price_min` | Lowest product price |
-| `price_max` | Highest product price |
-| `price_avg` | Average product price |
-| `price_stddev` | Standard deviation of prices |
-| `price_p25` | 25th percentile price |
-| `price_p50` | 50th percentile (median) price |
-| `price_p75` | 75th percentile price |
-| `price_p90` | 90th percentile price |
+| Metric | Description | Entry in `fields` |
+|---|---|---|
+| `product_count` | Total number of products | `count()` |
+| `price_min` | Lowest product price | `min(price)` |
+| `price_max` | Highest product price | `max(price)` |
+| `price_avg` | Average product price | `avg(price)` |
+| `price_stddev` | Standard deviation of prices | `stddev(price)` |
+| `price_p25` | 25th percentile price | quantile 0.25 of the price quantiles |
+| `price_p50` | 50th percentile (median) price | quantile 0.5 |
+| `price_p75` | 75th percentile price | quantile 0.75 |
+| `price_p90` | 90th percentile price | quantile 0.9 |
 
 ### 1a: Calculate price spread ratio
 
