@@ -818,11 +818,21 @@ async function findForm(ctx, namespace, name) {
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/clone-form.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
 // docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/update-form.md
-export async function ensureBookingForm(ctx, fields) {
+// A form cloned a moment ago can answer 404 (FORM_NOT_FOUND) on a new site, so the read waits for it.
+export async function ensureBookingForm(ctx, fields, { tries = 10, retryMs = 1500 } = {}) {
   const found = await findForm(ctx, BOOKINGS_FORM_NAMESPACE, BOOKING_FORM_NAME);
   const id = found?.id ?? (await req(ctx, `/form-schema-service/v4/forms/${DEFAULT_BOOKING_FORM_ID}/clone`, { body: {} })).form?.id;
   if (!id) throw new Error("Clone Form returned no form id");
-  const { form } = await req(ctx, `/form-schema-service/v4/forms/${id}`, { method: "GET" });
+  let form;
+  for (let attempt = 1; ; attempt++) {
+    try {
+      ({ form } = await req(ctx, `/form-schema-service/v4/forms/${id}`, { method: "GET" }));
+      break;
+    } catch (e) {
+      if (e.status !== 404 || attempt >= tries) throw e;
+      await sleep(retryMs);
+    }
+  }
   const update = buildBookingFormUpdate(form ?? { id }, fields);
   if (update) await req(ctx, `/form-schema-service/v4/forms/${id}`, { method: "PATCH", body: { form: update.form } });
   return { id, added: update?.added ?? [] };
