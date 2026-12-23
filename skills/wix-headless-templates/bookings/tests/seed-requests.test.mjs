@@ -1,14 +1,17 @@
 // The request bodies seed-bookings.mjs and the api-run.md script build: a service at the customer's
 // place or at several locations, payment options, a monthly course, a pricing plan linked to its services,
-// the price option (by choice, length, location, day and time) and add-ons, the booking policy, the
-// booking form fields and the waiver, and the image. fetch and wix.request are stubbed: no Wix calls, no token.
+// the price option (by choice, length, location, day and time, month, date range, group size) and add-ons,
+// the booking policy, the booking form fields and the waiver, and the image; a group appointment, a service
+// paid only with a plan, an automatic discount, staff gender, several classes for a timetable, the plan keys
+// Wix has no public call for, and the test-only member plan. fetch and wix.request are stubbed: no Wix calls, no token.
 // node --experimental-vm-modules --test skills/wix-headless-templates/bookings/tests/seed-requests.test.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
-  buildBookingFormUpdate, buildBookingPolicy, buildFormField, buildPlan, buildPlanItems, buildPoolDefinition, buildPriceOption, buildService, buildWaiverForm,
-  formFieldLabel, needsOwnPolicy, serviceLocationNames, setupBookings, validateFormFields, validatePlans, validateService, weeklyEvents,
+  buildBookingFormUpdate, buildBookingPolicy, buildDiscountRule, buildFormField, buildOfflineOrder, buildPlan, buildPlanItems, buildPlanOnlyPayment, buildPoolDefinition,
+  buildPriceOption, buildService, buildTestMember, buildWaiverForm, dateTimeRule, formFieldLabel, giveTestMemberPlan, localDateTime, needsOwnPolicy, serviceLocationNames,
+  setupBookings, staffEntries, validateFormFields, validatePlanKeys, validatePlans, validateService, validateStaff, weeklyEvents,
 } from '../seed/seed-bookings.mjs';
 
 const BOOKINGS_APP_ID = '13d21c63-b5ec-5912-8397-c3a5ddb27a97';
@@ -674,6 +677,39 @@ test('a price by day and time is a DATE_TIME option with an HOURS_AND_DAYS rule 
   assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Late', days: ['MONDAY'], from: '6pm', price: 1 }] } }), /HH:mm/);
 });
 
+test('a price by group size is a NUMBER_OF_PARTICIPANTS option with a participant range per choice', () => {
+  const s = { type: 'CLASS', name: 'Yoga', price: { option: 'Group size', choices: [
+    { name: 'Small group', minParticipants: 1, maxParticipants: 3, price: 30 },
+    { minParticipants: 4, price: 25 },
+  ] } };
+  const body = buildPriceOption('svc-1', s, 'USD', { optionId: 'opt-1' }).serviceOptionsAndVariants;
+  assert.deepEqual(body.options.values, [{ id: 'opt-1', type: 'NUMBER_OF_PARTICIPANTS' }]);
+  assert.deepEqual(body.variants.values, [
+    { choices: [{ optionId: 'opt-1', participantRange: { minParticipants: 1, maxParticipants: 3, name: 'Small group' } }], price: { value: '30', currency: 'USD' } },
+    { choices: [{ optionId: 'opt-1', participantRange: { minParticipants: 4, maxParticipants: 999 } }], price: { value: '25', currency: 'USD' } },
+  ]);
+  // The service is VARIED from the lowest range price.
+  assert.deepEqual(buildService({ ...s, categoryId: 'cat', capacity: 10 }).payment.varied.defaultPrice, { value: '25', currency: 'USD' });
+  assert.doesNotThrow(() => validateService(s));
+  assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Big', minParticipants: 0, price: 1 }] } }), /Big.*whole numbers from 1 to 999/);
+  assert.throws(() => validateService({ ...s, price: { ...s.price, choices: [{ name: 'Odd', minParticipants: 5, maxParticipants: 3, price: 1 }] } }), /Odd.*maxParticipants below minParticipants/);
+  assert.throws(() => validateService({ ...s, type: 'APPOINTMENT' }), /Yoga.*group size is for a CLASS or a COURSE/);
+});
+
+test('api-run.md: a price by group size, like the seed; a bad range or an appointment stops the run', async () => {
+  const yoga = { type: 'CLASS', name: 'Yoga', description: '…', capacity: 10, weekly: { days: ['MONDAY'], time: '09:00', duration: 60, start: '2027-01-04', end: '2027-03-29' },
+    price: { option: 'Group size', choices: [{ name: 'Small group', minParticipants: 1, maxParticipants: 3, price: 30 }, { minParticipants: 4, price: 25 }] } };
+  const { calls } = await runApiScript({ services: [yoga] });
+  const option = calls.find((c) => c.path === '/bookings/v1/serviceOptionsAndVariants').body.serviceOptionsAndVariants;
+  assert.equal(option.options.values[0].type, 'NUMBER_OF_PARTICIPANTS');
+  assert.deepEqual(option.variants.values.map((v) => [v.choices[0].participantRange, v.price.value]), [
+    [{ minParticipants: 1, maxParticipants: 3, name: 'Small group' }, '30'],
+    [{ minParticipants: 4, maxParticipants: 999 }, '25'],
+  ]);
+  await assert.rejects(runApiScript({ services: [{ ...yoga, price: { option: 'Group size', choices: [{ minParticipants: 4, maxParticipants: 2, price: 1 }] } }] }), /Yoga.*group size needs minParticipants/);
+  await assert.rejects(runApiScript({ services: [{ ...yoga, type: 'APPOINTMENT', duration: 60, weekly: undefined }] }), /Yoga.*group size is for a CLASS or a COURSE/);
+});
+
 test('the booking policy: policy text, booking opens N days before, the waiver as an intake form', () => {
   const s = { name: 'Deep Tissue', policyText: 'Cancel at least 24 hours ahead.', bookingOpensDaysBefore: 14, waiver: { name: 'Health waiver', required: true } };
   assert.equal(needsOwnPolicy(s), true);
@@ -687,8 +723,13 @@ test('the booking policy: policy text, booking opens N days before, the waiver a
   assert.equal(buildBookingPolicy({ ...s, waiver: { name: 'Health waiver', required: false } }, { intakeFormId: 'form-9' }).intakeFormPolicy.completionRequirement, 'OPTIONAL');
   // No intake form id (the waiver form failed): no intakeFormPolicy.
   assert.equal('intakeFormPolicy' in buildBookingPolicy(s), false);
-  assert.deepEqual(buildBookingPolicy({ name: 'Yoga', waitlist: 4, maxParticipants: 3 }), { name: 'Yoga policy', waitlistPolicy: { enabled: true, capacity: 4 }, participantsPolicy: { maxParticipantsPerBooking: 3 } });
+  assert.deepEqual(buildBookingPolicy({ name: 'Yoga', waitlist: 4, maxParticipants: 3 }), { name: 'Yoga policy', waitlistPolicy: { enabled: true, capacity: 4, reservationTimeInMinutes: 10 }, participantsPolicy: { maxParticipantsPerBooking: 3 } });
   assert.throws(() => validateService({ name: 'X', bookingOpensDaysBefore: 0 }), /bookingOpensDaysBefore/);
+  // reschedule: true lets clients move their booking (Wix's default is off); it alone gives a policy.
+  assert.equal(needsOwnPolicy({ name: 'Private', reschedule: true }), true);
+  assert.equal(needsOwnPolicy({ name: 'Private', reschedule: false }), false);
+  assert.deepEqual(buildBookingPolicy({ name: 'Private', reschedule: true }), { name: 'Private policy', reschedulePolicy: { enabled: true, limitLatestReschedule: false, latestRescheduleInMinutes: 1440 } });
+  assert.throws(() => validateService({ name: 'X', reschedule: 'yes' }), /reschedule is true/);
   assert.throws(() => validateService({ name: 'X', policyText: 'x'.repeat(2501) }), /policyText/);
   assert.throws(() => validateService({ name: 'X', waiver: { required: true } }), /waiver needs a name/);
 });
@@ -943,4 +984,339 @@ test('setupBookings: a location no plan entry or site has, or a bad form field, 
   const before = calls.length;
   await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { formFields: [{ label: 'Photo', type: 'file' }], services: [] }), /type must be one of/);
   assert.equal(calls.length, before);
+});
+
+// ---- group appointments, prices by month and date range, plan-only payment, discounts, staff gender ----
+
+const tour = { type: 'APPOINTMENT', name: 'Private Boat Tour', description: '…', price: 300, duration: 120, categoryId: 'cat', staffMemberIds: ['res-1'], groupSize: { min: 2, max: 8 } };
+
+test('a group appointment is multipleParticipants with its group size; its capacity stays 1', () => {
+  const body = buildService(tour);
+  assert.deepEqual(body.multipleParticipants, { enabled: true, minGroupSize: 2, maxGroupSize: 8 });
+  assert.equal(body.defaultCapacity, 1);
+  assert.deepEqual(buildService({ ...tour, groupSize: { max: 4 } }).multipleParticipants, { enabled: true, minGroupSize: 1, maxGroupSize: 4 });
+  // Its policy lets one booking hold the whole group (the site default is 1 per booking).
+  assert.equal(needsOwnPolicy(tour), true);
+  assert.deepEqual(buildBookingPolicy(tour).participantsPolicy, { maxParticipantsPerBooking: 8 });
+  assert.deepEqual(buildBookingPolicy({ ...tour, maxParticipants: 5 }).participantsPolicy, { maxParticipantsPerBooking: 5 });
+  assert.equal('multipleParticipants' in buildService(appointment), false);
+  assert.doesNotThrow(() => validateService(tour));
+  assert.throws(() => validateService({ ...tour, type: 'CLASS' }), /Private Boat Tour.*groupSize is for an APPOINTMENT/);
+  assert.throws(() => validateService({ ...tour, groupSize: { max: 1 } }), /groupSize needs "max".*2 to 1000/);
+  assert.throws(() => validateService({ ...tour, groupSize: { min: 5, max: 3 } }), /groupSize/);
+  assert.throws(() => validateService({ ...tour, groupSize: { max: 1001 } }), /groupSize/);
+  // A per-booking limit below the smallest group would book no one.
+  assert.throws(() => validateService({ ...tour, groupSize: { min: 4, max: 6 }, maxParticipants: 3 }), /Private Boat Tour.*maxParticipants \(3\) is below groupSize\.min \(4\)/);
+  assert.doesNotThrow(() => validateService({ ...tour, groupSize: { min: 4, max: 6 }, maxParticipants: 4 }));
+  assert.throws(() => validateService({ ...appointment, capacity: 6 }), /Full Detail.*capacity 1.*groupSize/);
+});
+
+test('a price by group size goes on a group appointment too, never on a one-to-one appointment', () => {
+  const ranges = { option: 'Group size', choices: [{ minParticipants: 2, maxParticipants: 4, price: 300 }, { minParticipants: 5, price: 450 }] };
+  assert.doesNotThrow(() => validateService({ ...tour, price: ranges }));
+  const option = buildPriceOption('svc-1', { ...tour, price: ranges }, 'USD', { optionId: 'opt-1' }).serviceOptionsAndVariants;
+  assert.equal(option.options.values[0].type, 'NUMBER_OF_PARTICIPANTS');
+  assert.throws(() => validateService({ ...appointment, price: ranges }), /Full Detail.*group size is for a CLASS or a COURSE, or an APPOINTMENT with "groupSize"/);
+  assert.throws(() => validateService({ ...tour, price: { option: 'Group size', choices: [{ minParticipants: 9, price: 500 }] } }), /starts above groupSize\.max/);
+  assert.throws(() => validateService({ ...tour, groupSize: { max: 1000 }, price: ranges }), /groupSize\.max can be 999 at most/);
+});
+
+test('a price by month or by date range is a DATE_TIME option with MONTHS and DATE_RANGE rules, mixed with days', () => {
+  assert.deepEqual(dateTimeRule({ name: 'Summer', months: [6, '7', 8] }), { ruleType: 'MONTHS', name: 'Summer', monthsRule: { months: [6, 7, 8] } });
+  assert.deepEqual(dateTimeRule({ name: 'Holidays', dates: { start: '2026-12-20', end: '2027-01-05', everyYear: true } }), {
+    ruleType: 'DATE_RANGE', name: 'Holidays', dateRangeRule: { localStartDate: '2026-12-20T00:00:00', localEndDate: '2027-01-05T23:59:59', repeatsAnnually: true },
+  });
+  assert.deepEqual(dateTimeRule({ dates: { start: '2027-03-01T08:30', end: '2027-03-02T12:00:00' } }).dateRangeRule, { localStartDate: '2027-03-01T08:30:00', localEndDate: '2027-03-02T12:00:00' });
+  assert.equal(localDateTime('2027-02-30', '00:00:00'), null);
+  assert.equal(localDateTime('2027-13-01', '00:00:00'), null);
+
+  const s = { name: 'Lake Cabin', price: { option: 'Season', choices: [
+    { name: 'Summer', months: [6, 7, 8], price: 140 },
+    { name: 'Holidays', dates: { start: '2026-12-20', end: '2027-01-05' }, price: 160 },
+    { name: 'Weekends', days: ['saturday', 'SUNDAY'], price: 130 },
+  ] } };
+  assert.doesNotThrow(() => validateService(s));
+  const body = buildPriceOption('svc-1', s, 'USD', { optionId: 'opt-1' }).serviceOptionsAndVariants;
+  assert.deepEqual(body.options.values, [{ id: 'opt-1', type: 'DATE_TIME' }]);
+  assert.deepEqual(body.variants.values.map((v) => [v.choices[0].dateTime.ruleType, v.price.value]), [['MONTHS', '140'], ['DATE_RANGE', '160'], ['HOURS_AND_DAYS', '130']]);
+  assert.deepEqual(body.variants.values[2].choices[0].dateTime.hoursAndDaysRule, { days: ['SATURDAY', 'SUNDAY'] });
+  // The service is VARIED from the lowest choice.
+  assert.equal(buildService({ ...s, type: 'APPOINTMENT', categoryId: 'cat', staffMemberIds: ['res-1'] }).payment.varied.defaultPrice.value, '130');
+
+  const one = (c) => ({ ...s, price: { option: 'Season', choices: [{ name: 'X', price: 1, ...c }] } });
+  assert.throws(() => validateService(one({ months: [13] })), /Lake Cabin.*"X".*months.*1 \(January\) to 12/);
+  assert.throws(() => validateService(one({ months: [6, 6] })), /months/);
+  assert.throws(() => validateService(one({ dates: { start: '2027-02-30', end: '2027-03-01' } })), /"X".*real dates/);
+  assert.throws(() => validateService(one({ dates: { start: '2027-03-02', end: '2027-03-01' } })), /end before its start/);
+  assert.throws(() => validateService(one({ months: [6], days: ['MONDAY'] })), /one of "days", "months" or "dates"/);
+  assert.throws(() => validateService(one({ months: [6], from: '18:00', to: '22:00' })), /"from"\/"to".*"days" only/);
+});
+
+test('payment "plan" is checked before any write: a plan must name the service, and Wix\'s limits hold', () => {
+  const yoga = { type: 'CLASS', name: 'Members Yoga', price: 20, payment: 'plan' };
+  const monthly = { name: 'Monthly', price: 100, services: ['Members Yoga'] };
+  assert.doesNotThrow(() => validateService(yoga));
+  assert.doesNotThrow(() => validatePlans([monthly], [yoga]));
+  assert.throws(() => validatePlans([], [yoga]), /Members Yoga.*payment "plan" needs a plan/);
+  assert.throws(() => validateService({ ...yoga, payment: 'card' }), /payment must be one of "online", "inPerson", "both", "plan"/);
+  assert.throws(() => validateService({ ...yoga, requireManualApproval: true }), /payment "plan" can't go with requireManualApproval/);
+  assert.throws(() => validateService({ ...tour, payment: 'plan' }), /payment "plan" can't go with groupSize/);
+  assert.throws(() => validateService({ ...yoga, deposit: 5 }), /payment "plan" can't take a deposit/);
+  assert.throws(() => validateService({ ...yoga, onlineBooking: false }), /payment "plan" needs online booking/);
+  // An appointment and a class can both be covered; a group appointment can't.
+  assert.doesNotThrow(() => validatePlans([{ name: 'Monthly', price: 100, services: ['Full Detail', 'Members Yoga'] }], [appointment, yoga]));
+  assert.throws(() => validatePlans([{ name: 'Monthly', price: 100, services: ['Private Boat Tour'] }], [tour]), /Private Boat Tour.*group appointment/);
+  // The switch: online and in person off, plans on, the rate kept, the read-only plan ids left out.
+  assert.deepEqual(buildPlanOnlyPayment({ rateType: 'FIXED', fixed: { price: { value: '20', currency: 'USD' } }, pricingPlanIds: ['plan-1'], options: { online: true, inPerson: false, deposit: false, pricingPlan: true } }), {
+    rateType: 'FIXED', fixed: { price: { value: '20', currency: 'USD' } }, options: { online: false, inPerson: false, deposit: false, pricingPlan: true },
+  });
+});
+
+test('an automatic discount is a discount rule on that one service; its mistakes are caught before any write', () => {
+  const s = { type: 'APPOINTMENT', name: 'Deep Tissue', price: 100, discount: { name: 'Spring offer', percent: 15, start: '2027-03-01', end: '2027-03-31' } };
+  assert.deepEqual(buildDiscountRule('svc-1', s), { discountRule: {
+    name: 'Spring offer', active: true, activeTimeInfo: { start: '2027-03-01T00:00:00.000Z', end: '2027-03-31T23:59:59.000Z' },
+    discounts: { values: [{ targetType: 'SPECIFIC_ITEMS',
+      specificItemsInfo: { scopes: [{ id: `specific_${BOOKINGS_APP_ID}`, type: 'CATALOG_ITEM', catalogItemFilter: { catalogAppId: BOOKINGS_APP_ID, catalogItemIds: ['svc-1'] } }] },
+      discountType: 'PERCENTAGE', percentage: 15 }] },
+  } });
+  const amount = buildDiscountRule('svc-2', { name: 'Haircut', price: 40, discount: { amount: 5 } }).discountRule;
+  assert.deepEqual([amount.name, 'activeTimeInfo' in amount, amount.discounts.values[0].discountType, amount.discounts.values[0].fixedAmount], ['Haircut offer', false, 'FIXED_AMOUNT', '5']);
+  assert.doesNotThrow(() => validateService(s));
+  assert.doesNotThrow(() => validateService({ ...s, price: { option: 'Length', choices: [{ minutes: 60, price: 90 }] }, discount: { percent: 10 } }));
+  const bad = (discount, extra = {}) => () => validateService({ ...s, ...extra, discount });
+  assert.throws(bad({ percent: 10, amount: 5 }), /Deep Tissue.*one of "percent" or "amount"/);
+  assert.throws(bad({}), /one of "percent" or "amount"/);
+  assert.throws(bad({ percent: 120 }), /percent must be from 0\.1 to 100/);
+  assert.throws(bad({ amount: 100 }), /amount must be below the price \(100\)/);
+  assert.throws(bad({ percent: 10, name: 'x'.repeat(51) }), /name must be text of at most 50/);
+  assert.throws(bad({ percent: 10, start: '2027-04-01', end: '2027-03-01' }), /ends before it starts/);
+  assert.throws(bad({ percent: 10, end: 'soon' }), /end must be "YYYY-MM-DD"/);
+  assert.throws(bad({ percent: 10 }, { price: undefined, free: true }), /needs a fixed or varied price/);
+  assert.throws(bad({ percent: 10 }, { price: undefined, priceText: 'Ask us' }), /needs a fixed or varied price/);
+  assert.throws(bad({ percent: 10 }, { payment: 'inPerson' }), /taken off at the Wix checkout/);
+});
+
+test('staff entries take a gender Wix knows; a waitlist is for a class or a course; dashboard-only keys stop the seed', () => {
+  assert.deepEqual(staffEntries(['Maya Lin', { name: 'Sam Lee', gender: 'male' }]), [{ name: 'Maya Lin' }, { name: 'Sam Lee', gender: 'MALE' }]);
+  assert.doesNotThrow(() => validateStaff(['Maya Lin', { name: 'Ana', gender: 'NON_BINARY' }]));
+  assert.throws(() => validateStaff([{ name: 'Sam', gender: 'other' }]), /Sam.*FEMALE, MALE, NON_BINARY/);
+  assert.throws(() => validateStaff([{ gender: 'FEMALE' }]), /needs a name/);
+  assert.doesNotThrow(() => validateService({ type: 'CLASS', name: 'Spin', waitlist: 5 }));
+  assert.throws(() => validateService({ ...appointment, waitlist: 5 }), /Full Detail.*waitlist is for a CLASS or a COURSE/);
+  assert.throws(() => validateService({ type: 'CLASS', name: 'Spin', waitlist: 0 }), /waitlist must be a positive whole number/);
+  assert.throws(() => validatePlanKeys({ multiServiceAppointments: true }), /multiServiceAppointments.*dashboard.*no public call/);
+  assert.throws(() => validatePlanKeys({ genderSelection: true }), /genderSelection.*dashboard.*"gender" in "staff"/);
+  // Neither setting is needed by the pages: the messages say so, and leave turning them on as optional advice.
+  assert.throws(() => validatePlanKeys({ multiServiceAppointments: true }), /doesn't need the setting.*optional advice/);
+  assert.throws(() => validatePlanKeys({ allowGenderSelection: true }), /doesn't need it.*optional advice/);
+  assert.throws(() => validatePlanKeys({ testMemberPlan: {} }), /--test-member-plan/);
+});
+
+// The extra paths these keys call: staff create / update, discount rules, the discount read, the plan-only switch.
+const parityWix = ({ refuseDiscount = false, refusePlanOnly = false, discountShown = true, existingRules = [] } = {}) => (path, body) => {
+  if (path === '/bookings/v1/staff-members/query') return { json: { staffMembers: [{ id: 'st-1', name: 'Owner', resourceId: 'res-1' }, { id: 'st-2', name: 'Maya Lin', resourceId: 'res-2', revision: '4', gender: 'UNKNOWN_GENDER' }] } };
+  if (path === '/bookings/v1/staff-members' && body?.staffMember) return { json: { staffMember: { id: 'st-3', name: body.staffMember.name, resourceId: 'res-3' } } };
+  if (path === '/bookings/v1/staff-members/st-2') return { json: { staffMember: { id: 'st-2', revision: '5' } } };
+  if (path === '/bookings/v1/booking-policies') return { json: { bookingPolicy: { id: 'pol-1' } } };
+  if (path === '/ecom/v1/discount-rules/query') return { json: { discountRules: existingRules } };
+  if (path === '/ecom/v1/discount-rules') return refuseDiscount ? { status: 403, json: { message: 'PERMISSION_DENIED' } } : { json: { discountRule: { id: 'rule-1', name: body.discountRule.name } } };
+  if (path === '/bookings/v2/services/query' && body?.conditionalFields) {
+    return { json: { services: body.query.filter.id.$in.map((id) => ({ id, payment: discountShown ? { discountInfo: { discountName: 'Spring offer' } } : {} })) } };
+  }
+  if (refusePlanOnly && path.startsWith('/bookings/v2/services/svc') && body?.service?.payment) return { status: 400, json: { message: 'INVALID_PAYMENT_OPTIONS' } };
+  return null;
+};
+
+test('setupBookings: staff gender, a group appointment, a plan-only class switched after its link, a discount read back', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix({ respond: parityWix() });
+  const result = await setupBookings({ token: 'test', siteId: 'site-1' }, {
+    staff: [{ name: 'Maya Lin', gender: 'FEMALE' }, { name: 'Sam Lee', gender: 'MALE' }],
+    services: [
+      { ...tour, categoryId: undefined, staffMemberIds: undefined, category: 'Detailing', staff: 'Sam Lee' },
+      { type: 'CLASS', name: 'Members Yoga', description: '…', price: 20, capacity: 12, category: 'Classes', payment: 'plan', waitlist: 5,
+        weekly: { days: ['MONDAY'], time: '09:00', duration: 60, start: '2027-01-04', end: '2027-03-29' } },
+      { type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', price: 100, duration: 60, category: 'Detailing', discount: { name: 'Spring offer', percent: 15 } },
+    ],
+    plans: [{ name: 'Yoga Monthly', price: 120, services: ['Members Yoga', 'Deep Tissue'] }],
+  }, { planPoll: { tries: 6, delayMs: 0 } });
+
+  // Sam is new: created with the gender. Maya exists with no gender: she gets it, at her revision.
+  assert.deepEqual(calls.find((c) => c.path === '/bookings/v1/staff-members' && c.body?.staffMember).body.staffMember, { name: 'Sam Lee', gender: 'MALE' });
+  assert.deepEqual(calls.find((c) => c.path === '/bookings/v1/staff-members/st-2').body, { staffMember: { id: 'st-2', revision: '4', gender: 'FEMALE' } });
+  assert.deepEqual(result.staff.find((m) => m.name === 'Sam Lee'), { id: 'st-3', name: 'Sam Lee', resourceId: 'res-3', gender: 'MALE' });
+
+  const [group, yoga, deep] = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services;
+  assert.deepEqual([group.multipleParticipants, group.defaultCapacity, group.staffMemberIds], [{ enabled: true, minGroupSize: 2, maxGroupSize: 8 }, 1, ['res-3']]);
+  // Created payable online (Create Service needs it), switched after the link.
+  assert.deepEqual(yoga.payment.options, { online: true, inPerson: false, deposit: false });
+  const policies = calls.filter((c) => c.path === '/bookings/v1/booking-policies').map((c) => c.body.bookingPolicy);
+  assert.deepEqual(policies.find((p) => p.waitlistPolicy)?.waitlistPolicy, { enabled: true, capacity: 5, reservationTimeInMinutes: 10 });
+  // The group appointment gets a policy that lets one booking hold its whole group.
+  assert.ok(policies.some((p) => p.participantsPolicy?.maxParticipantsPerBooking > 1));
+  assert.equal(deep.payment.rateType, 'FIXED');
+
+  // The switch comes after the plan's link check, then the discount: its rule, then the read that says it shows.
+  const order = calls.map((c) => `${c.method ?? 'POST'} ${c.path}`).filter((p) => /^PATCH \/bookings\/v2\/services|discount-rules|benefit-programs\/v1\/bulk|services\/query/.test(p));
+  assert.deepEqual(order.slice(-5), [
+    'POST /benefit-programs/v1/bulk/items/create',
+    'PATCH /bookings/v2/services/svc-2',
+    'POST /ecom/v1/discount-rules/query',
+    'POST /ecom/v1/discount-rules',
+    'POST /bookings/v2/services/query',
+  ]);
+  const patch = calls.find((c) => c.method === 'PATCH' && c.path === '/bookings/v2/services/svc-2').body.service;
+  assert.deepEqual([patch.id, patch.revision, patch.payment.options, 'pricingPlanIds' in patch.payment], ['svc-2', '3', { pricingPlan: true, online: false, inPerson: false, deposit: false }, false]);
+  assert.deepEqual(result.planOnly, [{ name: 'Members Yoga', done: true, error: null }]);
+
+  const rule = calls.find((c) => c.path === '/ecom/v1/discount-rules').body.discountRule;
+  assert.deepEqual([rule.name, rule.discounts.values[0].specificItemsInfo.scopes[0].catalogItemFilter.catalogItemIds], ['Spring offer', ['svc-3']]);
+  const read = calls.find((c) => c.path === '/bookings/v2/services/query' && c.body.conditionalFields).body;
+  assert.deepEqual([read.query.filter, read.conditionalFields], [{ id: { $in: ['svc-3'] } }, ['DISCOUNT_INFO_DETAILS']]);
+  assert.deepEqual(result.discounts, [{ service: 'Deep Tissue', name: 'Spring offer', id: 'rule-1', existing: false, shown: true, error: null }]);
+});
+
+test('setupBookings: a refused plan-only switch or discount is reported, never thrown; a rule with the same name is reused', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const plan = {
+    services: [
+      { type: 'CLASS', name: 'Members Yoga', description: '…', price: 20, capacity: 12, category: 'Classes', payment: 'plan' },
+      { type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', price: 100, duration: 60, category: 'Detailing', discount: { name: 'Spring offer', percent: 15 } },
+    ],
+    plans: [{ name: 'Yoga Monthly', price: 120, services: ['Members Yoga'] }],
+  };
+  stubWix({ respond: parityWix({ refuseDiscount: true, refusePlanOnly: true }) });
+  const refused = await setupBookings({ token: 'test', siteId: 'site-1' }, plan, { planPoll: { tries: 6, delayMs: 0 } });
+  assert.equal(refused.planOnly[0].done, false);
+  assert.match(refused.planOnly[0].error, /INVALID_PAYMENT_OPTIONS/);
+  assert.deepEqual([refused.discounts[0].id, refused.discounts[0].shown], [null, false]);
+  assert.match(refused.discounts[0].error, /403/);
+
+  const calls = stubWix({ respond: parityWix({ discountShown: false, existingRules: [{ id: 'rule-9', name: 'Spring offer' }] }) });
+  const reused = await setupBookings({ token: 'test', siteId: 'site-1' }, plan, { planPoll: { tries: 6, delayMs: 0 } });
+  assert.equal(calls.some((c) => c.path === '/ecom/v1/discount-rules'), false);
+  assert.deepEqual(reused.discounts, [{ service: 'Deep Tissue', name: 'Spring offer', id: 'rule-9', existing: true, shown: false, error: null }]);
+});
+
+test('setupBookings: several classes for a timetable each get their weekly sessions on their own schedule', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix();
+  const klass = (name, days, time) => ({ type: 'CLASS', name, description: '…', price: 20, capacity: 10, category: 'Classes', weekly: { days, time, duration: 60, start: '2027-01-04', end: '2027-03-29' } });
+  await setupBookings({ token: 'test', siteId: 'site-1' }, { services: [klass('Morning Yoga', ['MONDAY', 'WEDNESDAY'], '07:00'), klass('Spin', ['TUESDAY'], '18:00'), klass('Pilates', ['SATURDAY'], '10:00')] });
+  const events = calls.find((c) => c.path === '/calendar/v3/bulk/events/create').body.events.map((e) => [e.event.scheduleId, e.event.recurrenceRule.days[0], e.event.start.localDate]);
+  assert.deepEqual(events, [
+    ['sch-1', 'MONDAY', '2027-01-04T07:00:00'], ['sch-1', 'WEDNESDAY', '2027-01-06T07:00:00'],
+    ['sch-2', 'TUESDAY', '2027-01-05T18:00:00'], ['sch-3', 'SATURDAY', '2027-01-09T10:00:00'],
+  ]);
+});
+
+test('setupBookings: a dashboard-only key, a bad staff gender or an uncovered plan-only service stops the seed before any call', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  const calls = stubWix();
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { multiServiceAppointments: true, services: [] }), /multiServiceAppointments/);
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { staff: [{ name: 'Sam', gender: 'X' }], services: [] }), /Sam.*gender/);
+  await assert.rejects(setupBookings({ token: 'test', siteId: 'site-1' }, { services: [{ type: 'CLASS', name: 'Members Yoga', price: 20, payment: 'plan' }] }), /payment "plan" needs a plan/);
+  assert.equal(calls.length, 0);
+});
+
+test('giveTestMemberPlan (test sites only): finds the plan by name, reuses or creates the member, and makes a paid offline order', async (t) => {
+  const realFetch = globalThis.fetch;
+  t.after(() => { globalThis.fetch = realFetch; });
+  assert.deepEqual(buildTestMember({ email: 'tester@example.com' }), { member: { loginEmail: 'tester@example.com', contact: { firstName: 'Test', lastName: 'Member' } } });
+  assert.deepEqual(buildOfflineOrder('plan-1', 'mem-1'), { planId: 'plan-1', memberId: 'mem-1', paid: true });
+  const testWix = (members) => (path, body) => {
+    if (path === '/pricing-plans/v3/plans/query') return { json: { plans: body.query.filter.name.$eq === 'Yoga Monthly' ? [{ id: 'plan-1', name: 'Yoga Monthly' }] : [] } };
+    // The default field set has no loginEmail: without FULL an existing member is never matched.
+    if (path === '/members/v1/members/query') return { json: { members: (body.fieldsets ?? []).includes('FULL') ? members : members.map(({ loginEmail, ...m }) => m) } };
+    if (path === '/members/v1/members') return { json: { member: { id: 'mem-new', loginEmail: body.member.loginEmail } } };
+    if (path === '/pricing-plans/v2/checkout/orders/offline') return { json: { order: { id: 'order-1', status: 'ACTIVE' } } };
+    return null;
+  };
+  let calls = stubWix({ respond: testWix([]) });
+  const created = await giveTestMemberPlan({ token: 'test', siteId: 'site-1' }, { email: 'tester@example.com', plan: 'Yoga Monthly' });
+  assert.deepEqual(calls.map((c) => c.path), ['/pricing-plans/v3/plans/query', '/members/v1/members/query', '/members/v1/members', '/pricing-plans/v2/checkout/orders/offline']);
+  assert.deepEqual(calls[1].body.query.filter, { loginEmail: 'tester@example.com' });
+  assert.deepEqual(calls[3].body, { planId: 'plan-1', memberId: 'mem-new', paid: true });
+  assert.deepEqual(created, { testOnly: true, memberId: 'mem-new', email: 'tester@example.com', memberCreated: true, planId: 'plan-1', plan: 'Yoga Monthly', orderId: 'order-1', status: 'ACTIVE' });
+
+  calls = stubWix({ respond: testWix([{ id: 'mem-1', loginEmail: 'Tester@Example.com' }]) });
+  const reused = await giveTestMemberPlan({ token: 'test', siteId: 'site-1' }, { email: 'tester@example.com', plan: 'Yoga Monthly' });
+  assert.deepEqual([reused.memberId, reused.memberCreated, calls.some((c) => c.path === '/members/v1/members')], ['mem-1', false, false]);
+
+  calls = stubWix({ respond: testWix([]) });
+  await assert.rejects(giveTestMemberPlan({ token: 'test', siteId: 'site-1' }, { email: 'tester@example.com', plan: 'Gold' }), /no plan named "Gold"/);
+  await assert.rejects(giveTestMemberPlan({ token: 'test', siteId: 'site-1' }, { email: 'not-an-email', plan: 'Gold' }), /email/);
+  assert.equal(calls.some((c) => c.path.includes('orders')), false);
+});
+
+test('api-run.md: staff gender, a group appointment, prices by month and date range, a plan-only class and a discount, like the seed', async () => {
+  const respond = (path, body) => {
+    if (path === '/bookings/v1/staff-members/query') return { staffMembers: [{ id: 'st-1', name: 'Owner', resourceId: 'res-1' }, { id: 'st-2', name: 'Maya Lin', resourceId: 'res-2', revision: '4' }, { id: 'st-3', name: 'Sam Lee', resourceId: 'res-3' }] };
+    if (path.startsWith('/bookings/v1/staff-members/st-')) return { staffMember: { id: path.split('/').pop() } };
+    if (path === '/bookings/v1/booking-policies') return { bookingPolicy: { id: 'pol-1' } };
+    if (path === '/ecom/v1/discount-rules/query') return { discountRules: [] };
+    if (path === '/ecom/v1/discount-rules') return { discountRule: { id: 'rule-1' } };
+    if (path === '/bookings/v2/services/query' && body.conditionalFields) return { services: [{ id: 'svc-4', payment: { discountInfo: { discountName: 'Spring offer' } } }] };
+    return null;
+  };
+  const { result, calls } = await runApiScript({
+    staff: ['Owner', { name: 'Maya Lin', gender: 'female' }, { name: 'Sam Lee', gender: 'MALE' }],
+    services: [
+      { type: 'APPOINTMENT', name: 'Private Boat Tour', description: '…', duration: 120, groupSize: { min: 2, max: 8 }, staff: 'Sam Lee',
+        price: { option: 'Group size', choices: [{ minParticipants: 2, maxParticipants: 4, price: 300 }, { minParticipants: 5, price: 450 }] } },
+      { type: 'APPOINTMENT', name: 'Lake Cabin', description: '…', duration: 60, price: { option: 'Season', choices: [
+        { name: 'Summer', months: [6, 7, 8], price: 140 }, { name: 'Holidays', dates: { start: '2026-12-20', end: '2027-01-05', everyYear: true }, price: 160 }] } },
+      { type: 'CLASS', name: 'Members Yoga', description: '…', price: 20, capacity: 12, payment: 'plan', waitlist: 5 },
+      { type: 'APPOINTMENT', name: 'Deep Tissue', description: '…', price: 100, duration: 60, discount: { name: 'Spring offer', percent: 15, end: '2027-03-31' } },
+    ],
+    plans: [{ name: 'Yoga Monthly', price: 120, services: ['Members Yoga'] }],
+  }, { respond });
+
+  // Maya and Sam are on the site with no gender: each gets the plan's, at its revision. Owner, with none in the plan, is left alone.
+  const updates = calls.filter((c) => c.method === 'PATCH' && c.path.startsWith('/bookings/v1/staff-members/')).map((c) => c.body.staffMember);
+  assert.deepEqual(updates, [{ id: 'st-2', revision: '4', gender: 'FEMALE' }, { id: 'st-3', revision: undefined, gender: 'MALE' }]);
+  const [boat, cabin, yoga] = calls.find((c) => c.path === '/bookings/v2/bulk/services/create').body.services;
+  assert.deepEqual([boat.multipleParticipants, boat.defaultCapacity, boat.staffMemberIds], [{ enabled: true, minGroupSize: 2, maxGroupSize: 8 }, 1, ['res-3']]);
+  assert.equal(cabin.payment.varied.defaultPrice.value, '140');
+  assert.deepEqual(yoga.payment.options, { online: true, inPerson: false, deposit: false });
+  const [byGroup, bySeason] = calls.filter((c) => c.path === '/bookings/v1/serviceOptionsAndVariants').map((c) => c.body.serviceOptionsAndVariants);
+  assert.equal(byGroup.options.values[0].type, 'NUMBER_OF_PARTICIPANTS');
+  assert.equal(bySeason.options.values[0].type, 'DATE_TIME');
+  assert.deepEqual(bySeason.variants.values.map((v) => v.choices[0].dateTime), [
+    { name: 'Summer', ruleType: 'MONTHS', monthsRule: { months: [6, 7, 8] } },
+    { name: 'Holidays', ruleType: 'DATE_RANGE', dateRangeRule: { localStartDate: '2026-12-20T00:00:00', localEndDate: '2027-01-05T23:59:59', repeatsAnnually: true } },
+  ]);
+  const patch = calls.find((c) => c.method === 'PATCH' && c.path === '/bookings/v2/services/svc-3').body.service;
+  assert.deepEqual([patch.revision, patch.payment.options, 'pricingPlanIds' in patch.payment], ['3', { pricingPlan: true, online: false, inPerson: false, deposit: false }, false]);
+  const rule = calls.find((c) => c.path === '/ecom/v1/discount-rules').body.discountRule;
+  assert.deepEqual([rule.name, rule.activeTimeInfo, rule.discounts.values[0].percentage, rule.discounts.values[0].specificItemsInfo.scopes[0].catalogItemFilter],
+    ['Spring offer', { end: '2027-03-31T23:59:59.000Z' }, 15, { catalogAppId: BOOKINGS_APP_ID, catalogItemIds: ['svc-4'] }]);
+  assert.deepEqual(result.planOnly, [{ name: 'Members Yoga', done: true, error: null }]);
+  assert.deepEqual(result.discounts, [{ service: 'Deep Tissue', name: 'Spring offer', id: 'rule-1', existing: false, shown: true, error: null }]);
+});
+
+test('api-run.md: the new keys\' mistakes and the dashboard-only keys stop the run', async () => {
+  const one = { type: 'APPOINTMENT', name: 'Massage', description: '…', price: 50, duration: 60 };
+  await assert.rejects(runApiScript({ multiServiceAppointments: true, services: [one] }), /multiServiceAppointments.*dashboard/);
+  await assert.rejects(runApiScript({ genderSelection: true, services: [one] }), /genderSelection.*dashboard/);
+  await assert.rejects(runApiScript({ staff: [{ name: 'Sam', gender: 'X' }], services: [one] }), /Sam.*gender must be one of/);
+  await assert.rejects(runApiScript({ services: [{ ...one, groupSize: { max: 1 } }] }), /Massage.*groupSize needs "max"/);
+  await assert.rejects(runApiScript({ services: [{ ...one, groupSize: { min: 4, max: 6 }, maxParticipants: 3 }] }), /Massage.*maxParticipants \(3\) is below groupSize\.min \(4\)/);
+  await assert.rejects(runApiScript({ services: [{ ...one, type: 'CLASS', groupSize: { max: 4 } }] }), /groupSize is for an APPOINTMENT/);
+  await assert.rejects(runApiScript({ services: [{ ...one, capacity: 4 }] }), /capacity 1.*groupSize/);
+  await assert.rejects(runApiScript({ services: [{ ...one, waitlist: 3 }] }), /waitlist is a positive whole number of spots on a CLASS or a COURSE/);
+  await assert.rejects(runApiScript({ services: [{ ...one, payment: 'plan' }] }), /payment "plan" needs a plan/);
+  await assert.rejects(runApiScript({ services: [{ ...one, payment: 'plan', deposit: 10 }], plans: [{ name: 'P', price: 10, services: ['Massage'] }] }), /payment "plan" can't go with/);
+  await assert.rejects(runApiScript({ services: [{ ...one, groupSize: { max: 4 } }], plans: [{ name: 'P', price: 10, services: ['Massage'] }] }), /group appointment/);
+  await assert.rejects(runApiScript({ services: [{ ...one, discount: { percent: 10, amount: 5 } }] }), /one of "percent" or "amount"/);
+  await assert.rejects(runApiScript({ services: [{ ...one, discount: { amount: 60 } }] }), /amount must be above 0 and below the price/);
+  await assert.rejects(runApiScript({ services: [{ ...one, free: true, price: undefined, discount: { percent: 10 } }] }), /fixed or varied price/);
+  await assert.rejects(runApiScript({ services: [{ ...one, price: { option: 'Season', choices: [{ name: 'X', months: [13], price: 1 }] } }] }), /price by month/);
+  await assert.rejects(runApiScript({ services: [{ ...one, price: { option: 'Season', choices: [{ name: 'X', dates: { start: '2027-03-02', end: '2027-03-01' }, price: 1 }] } }] }), /price by date range/);
+  await assert.rejects(runApiScript({ services: [{ ...one, price: { option: 'Season', choices: [{ name: 'X', months: [6], days: ['MONDAY'], price: 1 }] } }] }), /one of "days".*"months" or "dates"/);
 });

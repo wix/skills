@@ -2,7 +2,8 @@
 // ./booking.ts (the SDK) and the REST twin in templates/bookings/rest/booking.ts (fetch). The
 // availability request bodies, the slot identity + mapper, the calendar-events bodies (sessions,
 // recurring MASTER events → offered days and course seats), the price option and its choices, the
-// add-on rules, the form-field rules, the createBooking body (with the chosen price choice, the
+// add-on rules, the form-field rules, the participants cap (with the seats the visitor's current cart
+// already holds), the participants price preview, the createBooking body (with the chosen price choice, the
 // add-ons and the payment option), the cart body, and the checkout-or-place decision live HERE, once — these
 // are the payloads that are exact and easy to get subtly wrong. Raw entities may carry `_id` (SDK)
 // or `id` (REST). Imports are type-only so a strip to JS emits no imports.
@@ -18,6 +19,7 @@ import type {
   PriceOption,
   PriceRule,
   PriceRuleChoice,
+  RequestedGender,
   ServiceDetail,
   ServicePricing,
   ServiceLocation,
@@ -112,8 +114,10 @@ function eventFilterOf(staffId: string | undefined, locationId: string | undefin
   return Object.keys(filter).length ? { eventFilter: filter } : {};
 }
 
-/** The visitor's choices that change how long the booked session is. Appointments only. */
+/** The visitor's choices that change which appointment times come back: their length, and a staff gender. */
 export interface SlotChoices {
+  /** "Any female / any male staff member" (offered for each gender the service's staff have, see genderOptionsOf). Dropped beside a named staff member. */
+  requestedGender?: RequestedGender | null;
   /** A DURATION price choice's minutes. */
   durationMinutes?: number | null;
   /** Ids of the selected add-ons that carry a duration. */
@@ -126,15 +130,23 @@ export interface SlotChoices {
  * `customerChoices` of List Availability Time Slots, or nothing. Timed add-ons alone: their ids, and
  * Wix adds their minutes to the service's own. A chosen duration alone: `durationInMinutes`. Both:
  * the ids with `durationInMinutes` as the chosen duration PLUS the add-ons' minutes; Wix checks that
- * sum against the service's durations and refuses the chosen duration on its own (400).
+ * sum against the service's durations and refuses the chosen duration on its own (400). A staff
+ * gender rides as `requestedGender: { gender }` (the caller drops it beside a named staff member).
  */
 export function customerChoicesOf(choices: SlotChoices | undefined): Raw {
   if (!choices) return {};
   const addOnIds = (choices.addOnIds ?? []).filter(Boolean);
-  const timed = addOnIds.length ? { addOnIds } : {};
-  if (choices.durationMinutes) return { customerChoices: { durationInMinutes: choices.durationMinutes + (addOnIds.length ? (choices.addOnsMinutes ?? 0) : 0), ...timed } };
-  return addOnIds.length ? { customerChoices: timed } : {};
+  const out: Raw = {
+    ...(choices.durationMinutes ? { durationInMinutes: choices.durationMinutes + (addOnIds.length ? (choices.addOnsMinutes ?? 0) : 0) } : {}),
+    ...(addOnIds.length ? { addOnIds } : {}),
+    ...(choices.requestedGender ? { requestedGender: { gender: choices.requestedGender } } : {}),
+  };
+  return Object.keys(out).length ? { customerChoices: out } : {};
 }
+
+/** A named staff member drops the gender: the request never carries both (Wix's own calendar does the same). */
+const choicesFor = (choices: SlotChoices | undefined, staffId: string | undefined): SlotChoices | undefined =>
+  staffId && choices?.requestedGender ? { ...choices, requestedGender: null } : choices;
 
 /** [start of `from`'s day, start of the day `days` later) as the local strings both time-slot APIs take. */
 export function slotsRange({ from = new Date(), days = 7 }: SlotsWindow): { fromLocalDate: string; toLocalDate: string } {
@@ -154,7 +166,7 @@ export function appointmentSlotsRequest(serviceId: string, { timeZone, staffId, 
     serviceId,
     ...slotsRange(window),
     ...(timeZone ? { timeZone } : {}),
-    ...customerChoicesOf(choices),
+    ...customerChoicesOf(choicesFor(choices, staffId)),
     ...appointmentLocationFilter(locationId),
     bookable: true,
     cursorPaging: cursor ? { limit: SLOTS_PAGE_LIMIT, cursor } : { limit: SLOTS_PAGE_LIMIT },
@@ -186,6 +198,8 @@ export const nextSlotsCursor = (res: Raw | null | undefined): string | null =>
 export interface NextAvailableOptions {
   limit?: number;
   staffId?: string;
+  /** Appointments: a staff gender to narrow "any staff" by (dropped beside `staffId`). */
+  requestedGender?: RequestedGender | null;
   timeZone?: string;
   /** One business location's times only; undefined = every location. */
   locationId?: string;
@@ -200,7 +214,7 @@ export function nextAvailableRange(now = new Date()): { fromLocalDate: string; t
 export const clampNextAvailable = (n: number | undefined): number => Math.min(Math.max(n ?? NEXT_AVAILABLE_DEFAULT, 1), NEXT_AVAILABLE_MAX);
 
 /** The next-availability body: the same two APIs, bookable slots only, the first `limit` of them. */
-export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">, { limit, staffId, timeZone, locationId }: NextAvailableOptions = {}): Raw {
+export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">, { limit, staffId, timeZone, locationId, requestedGender }: NextAvailableOptions = {}): Raw {
   const cursorPaging = { limit: clampNextAvailable(limit) };
   if (service.type === "CLASS") {
     return {
@@ -216,6 +230,7 @@ export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">
     serviceId: service.id,
     ...nextAvailableRange(),
     ...(timeZone ? { timeZone } : {}),
+    ...customerChoicesOf(choicesFor({ requestedGender }, staffId)),
     ...appointmentLocationFilter(locationId),
     bookable: true,
     cursorPaging,
@@ -224,9 +239,161 @@ export function nextAvailableRequest(service: Pick<ServiceDetail, "id" | "type">
   };
 }
 
-/** Next-availability is shown only where a plain time is the whole choice: not VARIED pricing, add-ons, or a course. */
+/**
+ * Next-availability is shown only where a plain time is the whole choice: not VARIED pricing, add-ons,
+ * or a course. A service with several session lengths (a "dynamic duration") is priced by a DURATION
+ * option, so VARIED covers it.
+ */
 export const showsNextAvailability = (service: Pick<ServiceDetail, "type" | "rateType" | "hasAddOns">): boolean =>
   service.type !== "COURSE" && service.rateType !== "VARIED" && !service.hasAddOns;
+
+/** A listing card asks for its next time only where the service page would show one, and only for a service bookable online. */
+export const showsNextAvailabilityOnCard = (service: Pick<ServiceDetail, "type" | "rateType" | "hasAddOns"> & Partial<Pick<ServiceDetail, "onlineBookingEnabled">>): boolean =>
+  showsNextAvailability(service) && service.onlineBookingEnabled !== false;
+
+/**
+ * `fn` over `items` with at most `limit` calls in flight, results in the items' order; a call that
+ * throws gives `fallback` for its item. The listing's next-availability (one call per service) runs
+ * through it so a page of 20 services doesn't fire 20 requests at once.
+ */
+export async function runBounded<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>, fallback: R): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < items.length) {
+      const i = next++;
+      try {
+        out[i] = await fn(items[i]);
+      } catch {
+        out[i] = fallback;
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, items.length)) }, worker));
+  return out;
+}
+
+// ---- staff gender ------------------------------------------------------------------------------------
+
+/**
+ * Get Time Slots Configuration By App Id, the one read a visitor may make of it (the query is the
+ * owner's). The path the @wix/bookings SDK resolves for
+ * `timeSlotsConfiguration.getTimeSlotsConfigurationByAppId(appId)`.
+ */
+export const TIME_SLOTS_CONFIGURATION_PATH = `/_api/time-slots-config/v1/time-slots-configurations/app/${BOOKINGS_APP_ID}`;
+
+/**
+ * The owner's time-slots configuration says "any female / any male staff member" is offered:
+ * `staffSelection.allowGenderSelection` is on and the customer may choose staff (`strategy` isn't
+ * CUSTOMER_CANNOT_CHOOSE). Off when unread. Information only: the flow offers a gender whenever the
+ * service's staff have it (genderOptionsOf), and Wix takes it with the setting off.
+ */
+export function genderSelectionAllowed(res: Raw | null | undefined): boolean {
+  const selection: Raw = (res?.timeSlotsConfiguration ?? res)?.staffSelection ?? {};
+  return selection.allowGenderSelection === true && selection.strategy !== "CUSTOMER_CANNOT_CHOOSE";
+}
+
+/** The application error code on an SDK or REST error, or "". */
+const errorCode = (e: unknown): string => {
+  const err = (e ?? {}) as Raw;
+  return err.details?.applicationError?.code ?? err.data?.details?.applicationError?.code ?? err.applicationError?.code ?? err.code ?? "";
+};
+
+/** Wix refused a staff gender on an availability request: the site doesn't make staff genders public. */
+export const isRequestedGenderRejected = (e: unknown): boolean => errorCode(e) === "REQUESTED_GENDER_NOT_ALLOWED";
+
+/** An availability body carries a staff gender. */
+export const hasRequestedGender = (body: Raw): boolean => !!body?.customerChoices?.requestedGender;
+
+/** The same availability body without the staff gender (the retry after REQUESTED_GENDER_NOT_ALLOWED). */
+export function withoutRequestedGender(body: Raw): Raw {
+  if (!hasRequestedGender(body)) return body;
+  const { requestedGender: _gender, ...rest } = body.customerChoices as Raw;
+  const { customerChoices: _choices, ...without } = body;
+  return Object.keys(rest).length ? { ...without, customerChoices: rest } : without;
+}
+
+/** A staff member's gender as far as "any female / any male staff" goes. */
+export type StaffGender = "FEMALE" | "MALE";
+
+/** The staff gender each "any … staff" choice names. */
+export const GENDER_OF: Record<RequestedGender, StaffGender> = { ANY_FEMALE: "FEMALE", ANY_MALE: "MALE" };
+
+/**
+ * The Query Staff Members body: the business's service providers, one page of 100 (the most it
+ * returns; a business with more lists the first 100 by id).
+ *   POST /bookings/v1/staff-members/query  → { staffMembers: [{ id, resourceId, name, gender? }] }
+ */
+export const STAFF_MEMBERS_QUERY: Raw = { query: { cursorPaging: { limit: 100 } } };
+
+/**
+ * Query Staff Members → each staff member's gender, keyed by both its resource id (what a service's
+ * `staff` and a slot's staff carry) and its staff member id. Only FEMALE and MALE are kept (the two
+ * "any" choices); a member whose gender the business keeps private comes back without one.
+ */
+export function toStaffGenders(res: Raw | null | undefined): Record<string, StaffGender> {
+  const out: Record<string, StaffGender> = {};
+  for (const m of (res?.staffMembers ?? res?.items ?? []) as Raw[]) {
+    const gender = m?.gender;
+    if (gender !== "FEMALE" && gender !== "MALE") continue;
+    for (const id of [m.resourceId, rawId(m)]) if (id) out[String(id)] = gender;
+  }
+  return out;
+}
+
+/** The "any … staff" choices the staff can serve: each gender at least one of `staffIds` has, in Wix's order (female, male). */
+export function genderOptionsOf(staffIds: string[], genders: Record<string, StaffGender>): RequestedGender[] {
+  const have = new Set(staffIds.map((id) => genders[id]).filter(Boolean));
+  return (["ANY_FEMALE", "ANY_MALE"] as RequestedGender[]).filter((g) => have.has(GENDER_OF[g]));
+}
+
+/**
+ * The staff member of the requested gender to book a slot with: the first of the slot's staff who has
+ * it; null when none does. The narrowing after Wix refused `requestedGender`: the booking then names
+ * this staff member and sends no gender.
+ */
+export function staffOfGender(slot: Pick<Slot, "staff">, gender: RequestedGender, genders: Record<string, StaffGender>): string | null {
+  return slot.staff.find((m) => genders[m.id] === GENDER_OF[gender])?.id ?? null;
+}
+
+/** The slots a staff member of the requested gender can take (staffOfGender finds one). */
+export const slotsWithGender = (slots: Slot[], gender: RequestedGender, genders: Record<string, StaffGender>): Slot[] =>
+  slots.filter((slot) => staffOfGender(slot, gender, genders) !== null);
+
+// ---- deep links ----------------------------------------------------------------------------------------
+
+/** `?date=` → "YYYY-MM-DD" when it is a real calendar day, else null. */
+export function parseDayParam(value: string | null | undefined): string | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value ?? "");
+  if (!m) return null;
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? value! : null;
+}
+
+/** `?time=` → "hh:mm" (24-hour, the shown zone's wall clock), else null. */
+export function parseTimeParam(value: string | null | undefined): string | null {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(value ?? "");
+  return m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, "0")}:${m[2]}` : null;
+}
+
+/** A slot's start as `?time=` writes it ("hh:mm"). */
+export const slotTime = (slot: Pick<Slot, "startLocal">): string => slot.startLocal.slice(11, 16);
+
+/** The bookable slot a link's day and time name, or null (another zone, taken, gone). */
+export function slotAt(slots: Slot[], dayKey: string, time: string): Slot | null {
+  return slots.find((s) => s.bookable && s.dayKey === dayKey && slotTime(s) === time) ?? null;
+}
+
+/**
+ * A service page link that opens on this slot: `date` and `time`, plus `location` when the slot is at
+ * a business location (the page then shows that location's times) unless the link already names one.
+ * Keeps the link's own query.
+ */
+export function withSlotParams(href: string, slot: Pick<Slot, "dayKey" | "startLocal" | "location">): string {
+  const params = [`date=${slot.dayKey}`, `time=${encodeURIComponent(slotTime(slot))}`];
+  if (slot.location?.type === "BUSINESS" && slot.location.id && !/[?&]location=/.test(href)) params.push(`location=${encodeURIComponent(slot.location.id)}`);
+  return `${href}${href.includes("?") ? "&" : "?"}${params.join("&")}`;
+}
 
 /**
  * A slot's identity: start|end|location. The same time at two locations is two slots; two staff at one time is one.
@@ -278,6 +445,7 @@ export function toSlot(raw: Raw): Slot {
     totalCapacity: raw.totalCapacity ?? null,
     remainingCapacity: raw.remainingCapacity ?? null,
     waitlistCapacity: raw.eventInfo?.waitingList?.remainingCapacity ?? null,
+    serviceId: raw.serviceId ?? null,
     scheduleId: raw.scheduleId ?? null,
     eventId: raw.eventInfo?.eventId ?? null,
     eventTitle: raw.eventInfo?.eventTitle ?? "",
@@ -317,27 +485,283 @@ export function groupSlotsByDay(slots: Slot[]): BookingDay[] {
 
 /**
  * How many participants one booking may hold: the participants policy's cap, else the service's
- * capacity (1 for appointments), never more than the seats left on the chosen slot, never below 1.
+ * capacity; never more than the seats left on the chosen slot (a course: its seats left) less the
+ * seats this visitor's cart already holds in the same session (`heldInCart`, see
+ * `spotsHeldInCart`); never below 1. A one-to-one appointment takes 1. A group appointment
+ * (`groupAppointment`) takes up to its largest group (`groupSize`) within the same caps. A
+ * participants control is shown only when this is above 1.
  */
-export function maxParticipants(service: Pick<ServiceDetail, "maxParticipantsPerBooking" | "defaultCapacity" | "type">, slot: Pick<Slot, "remainingCapacity"> | null): number {
-  const policy = service.maxParticipantsPerBooking ?? service.defaultCapacity ?? 1;
-  const seats = slot?.remainingCapacity ?? Infinity;
-  const cap = service.type === "APPOINTMENT" ? 1 : Math.min(policy, seats);
-  return Math.max(1, Number.isFinite(cap) ? cap : 1);
+export function maxParticipants(
+  service: Pick<ServiceDetail, "maxParticipantsPerBooking" | "defaultCapacity" | "type"> & Partial<Pick<ServiceDetail, "groupAppointment" | "groupSize">>,
+  slot: (Pick<Slot, "remainingCapacity"> & Partial<Pick<Slot, "totalCapacity">>) | null,
+  heldInCart = 0,
+): number {
+  if (service.type === "APPOINTMENT" && !service.groupAppointment) return 1;
+  const group = service.type === "APPOINTMENT" ? (service.groupSize ?? service.defaultCapacity ?? 1) : Infinity;
+  const policy = service.maxParticipantsPerBooking ?? (service.type === "APPOINTMENT" ? group : service.defaultCapacity) ?? 1;
+  // Time Slots documents a group appointment's slot capacity as its largest group, but live sites answer
+  // an open time with the one-to-one values (1 of 1). An open slot of a group appointment takes the whole group.
+  const openGroupSlot = service.type === "APPOINTMENT" && !!service.groupAppointment && slot?.totalCapacity === 1 && (slot.remainingCapacity ?? 0) >= 1;
+  const seats = slot?.remainingCapacity == null || openGroupSlot ? Infinity : slot.remainingCapacity - Math.max(0, heldInCart);
+  const cap = Math.min(policy, group, seats);
+  return Math.max(1, Number.isFinite(cap) ? Math.floor(cap) : 1);
 }
+
+/**
+ * What `price` is charged for: "person" — each participant pays it (a class, a course, a
+ * one-to-one appointment, and a group appointment priced by a CUSTOM choice, which Wix still prices
+ * per participant); "booking" — it is the whole booking's: a group appointment's one price for the
+ * session, or a total Wix previewed for the picked count (`previewed`). A service priced by group
+ * size before Wix previewed the count (`byGroupSize`) shows a range's price, and Wix prices a range
+ * per participant (its preview answers `pricePerParticipant`): "person", a group appointment too.
+ */
+export function priceCoversOf(
+  service: Pick<ServiceDetail, "type"> & Partial<Pick<ServiceDetail, "groupAppointment">>,
+  { optionType, previewed = false, byGroupSize = false }: { optionType?: PriceOption["type"] | null; previewed?: boolean; byGroupSize?: boolean } = {},
+): "person" | "booking" {
+  if (previewed) return "booking";
+  if (byGroupSize) return "person";
+  return service.type === "APPOINTMENT" && service.groupAppointment && optionType !== "CUSTOM" ? "booking" : "person";
+}
+
+// ---- the visitor's current cart: seats already held ------------------------------------------------
+
+/**
+ * The booking ids of a Get Current Cart response's Bookings lines (`source.catalogReference`, the
+ * Bookings app id; the line's catalog item id IS the booking id), in cart order. Lines of other apps
+ * are left out. [] for no cart.
+ */
+export function cartBookingIdsOf(res: Raw | null | undefined): string[] {
+  const cart: Raw = res?.cart ?? res ?? {};
+  return ((cart.lineItems ?? []) as Raw[]).flatMap((line) => {
+    const ref: Raw | undefined = line?.source?.catalogReference ?? line?.catalogReference;
+    return ref?.appId === BOOKINGS_APP_ID && ref.catalogItemId ? [String(ref.catalogItemId)] : [];
+  });
+}
+
+/** One page of Query Extended Bookings (its limit is 100). */
+export const CART_BOOKINGS_PAGE = 100;
+
+/** The cart's booking ids in pages of CART_BOOKINGS_PAGE, one query each, so a cart of any size is read whole. */
+export function cartBookingPages(ids: string[]): string[][] {
+  const pages: string[][] = [];
+  for (let i = 0; i < ids.length; i += CART_BOOKINGS_PAGE) pages.push(ids.slice(i, i + CART_BOOKINGS_PAGE));
+  return pages;
+}
+
+/** The Query Extended Bookings body for the cart's bookings by id (the reader's `id` filter takes `$in`). */
+export const cartBookingsQuery = (ids: string[]): Raw => ({ query: { filter: { id: { $in: ids } }, cursorPaging: { limit: Math.min(Math.max(ids.length, 1), CART_BOOKINGS_PAGE) } } });
+
+/** A booking the visitor's cart holds, as far as the seats it takes go. */
+export interface CartBooking {
+  bookingId: string;
+  serviceId: string | null;
+  /** A class session's event; null for appointments and courses. */
+  eventId: string | null;
+  /** A course books its schedule; null otherwise. */
+  scheduleId: string | null;
+  /** The booked slot's start and end as instants (ms); null for a course or when unreadable. */
+  start: number | null;
+  end: number | null;
+  /** The named staff member's resource id; null for "any staff". */
+  staffId: string | null;
+  /** The seats it holds: `totalParticipants`, else the sum over its choices; at least 1. */
+  participants: number;
+}
+
+/**
+ * A local wall-clock "YYYY-MM-DDThh:mm:ss" in an IANA zone → the instant (ms); a value with its own
+ * offset or Z is read as it is. null when either can't be read.
+ */
+export function instantOf(value: string | null | undefined, timeZone?: string | null): number | null {
+  if (!value) return null;
+  if (/[zZ]|[+-]\d{2}:?\d{2}$/.test(value.slice(10))) {
+    const t = Date.parse(value);
+    return Number.isNaN(t) ? null : t;
+  }
+  const asUtc = Date.parse(`${value.length === 16 ? `${value}:00` : value}Z`);
+  if (Number.isNaN(asUtc)) return null;
+  if (!timeZone) return null;
+  // The zone's offset at an instant, from its wall clock there; applied twice so a DST edge settles.
+  const offset = (t: number): number => {
+    try {
+      const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map((p) => [p.type, p.value]));
+      return Date.UTC(+parts.year, +parts.month - 1, +parts.day, +parts.hour, +parts.minute, +parts.second) - t;
+    } catch {
+      return NaN;
+    }
+  };
+  const first = asUtc - offset(asUtc);
+  const t = asUtc - offset(first);
+  return Number.isNaN(t) ? null : t;
+}
+
+/** The Query Extended Bookings response → the cart's bookings, in the order of `ids` (a booking the reader didn't return is left out). */
+export function toCartBookings(res: Raw | null | undefined, ids: string[]): CartBooking[] {
+  const byId = new Map<string, Raw>();
+  for (const e of (res?.extendedBookings ?? []) as Raw[]) {
+    const booking: Raw | undefined = e?.booking ?? e;
+    if (rawId(booking)) byId.set(rawId(booking), booking!);
+  }
+  return ids.flatMap((id): CartBooking[] => {
+    const booking = byId.get(id);
+    if (!booking) return [];
+    const slot: Raw | undefined = booking.bookedEntity?.slot;
+    const schedule: Raw | undefined = booking.bookedEntity?.schedule;
+    const byChoice = ((booking.participantsChoices?.serviceChoices ?? []) as Raw[]).reduce((sum, c) => sum + (Number(c.numberOfParticipants) || 1), 0);
+    return [{
+      bookingId: id,
+      serviceId: slot?.serviceId ?? schedule?.serviceId ?? null,
+      eventId: slot?.eventId ?? null,
+      scheduleId: slot ? null : (schedule?.scheduleId ?? null),
+      start: slot ? instantOf(slot.startDate, slot.timezone) : null,
+      end: slot ? instantOf(slot.endDate, slot.timezone) : null,
+      staffId: rawId(slot?.resource) || null,
+      participants: Number(booking.totalParticipants) || byChoice || 1,
+    }];
+  });
+}
+
+/**
+ * The seats the visitor's cart already holds in the session they are about to book: a course by its
+ * schedule; a class session by its event; an appointment by the same service at the same start and
+ * end — with the same staff member when the visitor named one, any staff member otherwise (the cart
+ * can't say which "any staff" booking takes whose seat, so every one at that time counts). 0 without
+ * a slot (a class or appointment) or a cart.
+ */
+export function spotsHeldInCart(
+  service: Pick<ServiceDetail, "id" | "type" | "scheduleId">,
+  slot: Pick<Slot, "eventId" | "startLocal" | "endLocal"> | null,
+  items: CartBooking[],
+  { staffId, timeZone }: { staffId?: string | null; timeZone?: string | null } = {},
+): number {
+  const same = (item: CartBooking): boolean => {
+    if (service.type === "COURSE") return !!service.scheduleId && item.scheduleId === service.scheduleId;
+    if (!slot) return false;
+    if (service.type === "CLASS") return !!slot.eventId && item.eventId === slot.eventId;
+    if (item.serviceId !== service.id || (staffId && item.staffId !== staffId)) return false;
+    const start = instantOf(slot.startLocal, timeZone);
+    const end = instantOf(slot.endLocal, timeZone);
+    return start !== null && end !== null && item.start === start && item.end === end;
+  };
+  return items.reduce((sum, item) => (same(item) ? sum + item.participants : sum), 0);
+}
+
+// ---- a price by number of participants: Wix's preview ------------------------------------------------
+
+/** What one Preview Price call prices: the service, a staff member, the count, and (a slot-timed price) the slot. */
+export interface ParticipantsPreviewInput {
+  serviceId: string;
+  /** Required by Preview Price for appointments and classes: the named staff member, else one the slot lists; null for a course. */
+  resourceId: string | null;
+  participants: number;
+  /** The slot's local times and their zone, sent only when the service is also priced by date and time (PriceRule.withDateTime). */
+  slot: { localStartDate: string; localEndDate: string; timeZone: string } | null;
+}
+
+/**
+ * The Preview Price input for the picked count and slot, or null when there is nothing to price yet
+ * (no slot for a class or an appointment). The resource is the named staff member, else the first
+ * staff member the slot lists (a participants price doesn't depend on who; Wix needs one).
+ */
+export function participantsPreviewInput(
+  service: Pick<ServiceDetail, "id" | "type">,
+  slot: Pick<Slot, "startLocal" | "endLocal" | "staff"> | null,
+  { staffId, participants, timeZone, withDateTime = false }: { staffId?: string | null; participants: number; timeZone?: string | null; withDateTime?: boolean },
+): ParticipantsPreviewInput | null {
+  if (service.type !== "COURSE" && !slot) return null;
+  const resourceId = service.type === "COURSE" ? null : (staffId ?? slot?.staff[0]?.id ?? null);
+  const timed = withDateTime && slot && timeZone ? { localStartDate: slot.startLocal, localEndDate: slot.endLocal, timeZone } : null;
+  return { serviceId: service.id, resourceId, participants: Math.max(1, Math.floor(participants) || 1), slot: timed };
+}
+
+/** The cache key of a preview: service, staff member, slot and count. */
+export const previewKey = (input: ParticipantsPreviewInput): string =>
+  JSON.stringify([input.serviceId, input.resourceId, input.slot?.localStartDate ?? null, input.slot?.localEndDate ?? null, input.slot?.timeZone ?? null, input.participants]);
+
+/**
+ * The Preview Price body: one line item with the count as its one `serviceChoices` entry (no choice:
+ * Wix picks the range the count falls in), the resource, and the slot's local times with their zone
+ * when the price also depends on when (the three go together).
+ */
+export function previewPriceRequest(input: ParticipantsPreviewInput): Raw {
+  return {
+    bookingLineItems: [{
+      serviceId: input.serviceId,
+      ...(input.resourceId ? { resourceId: input.resourceId } : {}),
+      ...(input.slot ? { localStartDate: input.slot.localStartDate, localEndDate: input.slot.localEndDate, timeZone: input.slot.timeZone } : {}),
+      serviceChoices: [{ numberOfParticipants: input.participants }],
+    }],
+  };
+}
+
+/** What Wix previewed for a count: the choices to book (the range it chose) and the total. */
+export interface ParticipantsPreview {
+  /**
+   * The booking's `participantsChoices.serviceChoices` as Wix resolved them: the count with the
+   * participant range (or date-and-time rule) it matched, by `optionId` and `choiceId`. null when
+   * the count matched no range: the plain count books.
+   */
+  serviceChoices: { numberOfParticipants: number; choices: { optionId?: string; choiceId?: string }[] }[] | null;
+  /** The total for the count (`priceInfo.calculatedPrice`): 0 when a matched range makes it free; null when Wix sent none, or 0 without a matched range. */
+  total: number | null;
+  /** The price per participant when one range prices them all; null otherwise. */
+  perParticipant: number | null;
+}
+
+/** The Preview Price response → the choices to book and the total. Only rule-matched choices (a participant range or a date-and-time rule) are kept. */
+export function toParticipantsPreview(res: Raw | null | undefined): ParticipantsPreview {
+  const info: Raw = res?.priceInfo ?? {};
+  const line: Raw | undefined = (info.bookingLineItems ?? [])[0];
+  const ruled = ((line?.serviceChoices ?? []) as Raw[]).filter((c) => {
+    const choice: Raw | undefined = (c.choices ?? [])[0];
+    return !!choice?.participantRange || !!choice?.dateTime;
+  });
+  const serviceChoices = ruled.map((c) => {
+    const choice: Raw = (c.choices ?? [])[0];
+    return {
+      numberOfParticipants: Number(c.numberOfParticipants) || 1,
+      choices: [{ ...(choice.optionId ? { optionId: String(choice.optionId) } : {}), ...(choice.choiceId ? { choiceId: String(choice.choiceId) } : {}) }],
+    };
+  });
+  const total = line ? Number(info.calculatedPrice) : NaN;
+  const per = ruled.length === 1 ? Number(ruled[0].pricePerParticipant) : NaN;
+  return {
+    serviceChoices: serviceChoices.length ? serviceChoices : null,
+    // A matched range priced at 0 is a free booking, not a missing price.
+    total: Number.isFinite(total) && (total > 0 || (total === 0 && serviceChoices.length > 0)) ? total : null,
+    perParticipant: Number.isFinite(per) && per > 0 ? per : null,
+  };
+}
+
+/** A previewed total, formatted in the service's currency (the response carries none), a free one included ("$0"); "" without a total or a currency. */
+export const previewedPrice = (preview: Pick<ParticipantsPreview, "total"> | null | undefined, currency: string | null | undefined): string =>
+  preview?.total != null ? money({ value: String(preview.total), currency }, true) : "";
 
 // ---- calendar events: sessions, offered days, course seats ---------------------------------------------
 
+/** The options of a sessions read: page size and cursor, zone, one business location, and the first day. */
+export interface SessionsOptions {
+  limit?: number;
+  cursor?: string;
+  timeZone?: string;
+  locationId?: string;
+  /** The first day to list ("YYYY-MM-DD", a link's `?date=`); today when absent, malformed or past. */
+  fromDate?: string;
+}
+
 /**
  * The Query Events body for a schedule's upcoming sessions (INSTANCE events from the start of today,
- * open-ended, oldest first), cursor-paged, optionally one business location's (`location.id`). Later
- * pages send the cursor. No `timeZone` key when none is resolved — the server uses the business zone
- * and echoes it on each event.
+ * or of `fromDate` when that is later, open-ended, oldest first), cursor-paged, optionally one
+ * business location's (`location.id`). Later pages send the cursor. No `timeZone` key when none is
+ * resolved — the server uses the business zone and echoes it on each event.
  */
-export function sessionsRequest(scheduleId: string, { limit = SESSIONS_PAGE_SIZE, cursor, timeZone, locationId }: { limit?: number; cursor?: string; timeZone?: string; locationId?: string } = {}): Raw {
+export function sessionsRequest(scheduleId: string, { limit = SESSIONS_PAGE_SIZE, cursor, timeZone, locationId, fromDate }: SessionsOptions = {}): Raw {
+  const today = toLocalDateString(startOfDay(new Date())).slice(0, 10);
+  const from = fromDate && /^\d{4}-\d{2}-\d{2}$/.test(fromDate) && fromDate > today ? fromDate : today;
   return {
     query: { filter: { scheduleId, ...(locationId ? { "location.id": locationId } : {}) }, cursorPaging: cursor ? { limit, cursor } : { limit } },
-    fromLocalDate: toLocalDateString(startOfDay(new Date())),
+    fromLocalDate: `${from}T00:00:00`,
     ...(timeZone ? { timeZone } : {}),
   };
 }
@@ -468,34 +892,60 @@ export function toPriceOption(res: Raw | null | undefined, service: Pick<Service
 }
 
 /**
- * The response's option when Wix prices it by rule — LOCATION (one price per business location) or
- * DATE_TIME (one price per days-and-hours, months or date-range rule) — or null for every other
- * option and for no option. Each variant with a numeric price is one price (one without is skipped, as
- * bookings-uou's date-time-rule.ts does); a LOCATION choice is named by the service's
- * location (`locationNames`, the service's `locations`), a DATE_TIME choice by the rule's name, else
- * by the rule itself (`dateTimeRuleLabel`). NUMBER_OF_PARTICIPANTS stays null: its price needs the server's preview.
+ * The response's option when Wix prices it by rule — LOCATION (one price per business location),
+ * DATE_TIME (one price per days-and-hours, months or date-range rule) or NUMBER_OF_PARTICIPANTS (one
+ * price per range of group sizes) — or null for every other option and for no option. A service with
+ * a NUMBER_OF_PARTICIPANTS option among its options is priced by it (`withDateTime` says a DATE_TIME
+ * option prices it too); otherwise the first option decides. Each variant with a numeric price is
+ * one price (one without is skipped, as Wix's own rule resolver does); a LOCATION choice is named by
+ * the service's location (`locationNames`, the service's `locations`), a DATE_TIME choice by the
+ * rule's name, else by the rule itself (`dateTimeRuleLabel`), a range by its name, else its bounds.
+ * A NUMBER_OF_PARTICIPANTS price for the visitor's count comes from Wix's preview, not from these.
  */
 export function toPriceRule(res: Raw | null | undefined, locationNames: Pick<ServiceLocation, "id" | "name">[] = []): PriceRule | null {
   const entity: Raw | undefined = (res?.serviceOptionsAndVariantsList ?? [])[0];
-  const type = (entity?.options?.values ?? [])[0]?.type;
-  if (type !== "LOCATION" && type !== "DATE_TIME") return null;
+  const types = ((entity?.options?.values ?? []) as Raw[]).map((o) => o?.type);
+  const type = types.includes("NUMBER_OF_PARTICIPANTS") ? "NUMBER_OF_PARTICIPANTS" : types[0];
+  if (type !== "LOCATION" && type !== "DATE_TIME" && type !== "NUMBER_OF_PARTICIPANTS") return null;
   const choices = ((entity?.variants?.values ?? []) as Raw[]).flatMap((variant): PriceRuleChoice[] => {
-    const choice: Raw | undefined = (variant.choices ?? [])[0];
+    // A variant names one choice per option; take the one of the rule's kind.
+    const all = (variant.choices ?? []) as Raw[];
+    const choice: Raw | undefined = type === "NUMBER_OF_PARTICIPANTS" ? all.find((c) => c?.participantRange) : all[0];
     const locationId: string | null = choice?.businessLocationId ?? null;
     const value = variant.price?.value;
     if (value == null || value === "" || !Number.isFinite(Number(value))) return [];
     if (!choice || (type === "LOCATION" && !locationId) || (type === "DATE_TIME" && !choice.dateTime)) return [];
+    const range = type === "NUMBER_OF_PARTICIPANTS" ? participantRangeOf(choice.participantRange) : null;
     return [{
       id: rawId(choice) || locationId || "",
-      label: type === "LOCATION" ? (locationNames.find((l) => l.id === locationId)?.name ?? "") : choice.dateTime.name || dateTimeRuleLabel(choice.dateTime),
+      label: type === "LOCATION"
+        ? (locationNames.find((l) => l.id === locationId)?.name ?? "")
+        : type === "DATE_TIME" ? choice.dateTime.name || dateTimeRuleLabel(choice.dateTime) : choice.participantRange?.name || participantRangeLabel(range),
       price: money(variant.price, true),
       priceAmount: Number(value),
       currency: variant.price?.currency ?? "",
       locationId: type === "LOCATION" ? locationId : null,
       dateTime: type === "DATE_TIME" ? choice.dateTime : null,
+      participants: range,
     }];
   });
-  return { type, choices };
+  if (type === "NUMBER_OF_PARTICIPANTS") choices.sort((a, b) => (a.participants?.min ?? 1) - (b.participants?.min ?? 1));
+  return { type, choices, ...(type === "NUMBER_OF_PARTICIPANTS" ? { withDateTime: types.includes("DATE_TIME") } : {}) };
+}
+
+/** A `participantRange` → inclusive bounds: an unset minimum is 1; an unset maximum, or Wix's highest count (999), is open. */
+const participantRangeOf = (range: Raw | null | undefined): { min: number; max: number | null } => {
+  const min = Math.floor(Number(range?.minParticipants));
+  const max = Math.floor(Number(range?.maxParticipants));
+  return { min: Number.isFinite(min) && min >= 1 ? min : 1, max: Number.isFinite(max) && max >= 1 && max < 999 ? max : null };
+};
+
+/** An unnamed range in a few words: "1 person", "1–3 people", "4+ people". */
+export function participantRangeLabel(range: { min: number; max: number | null } | null): string {
+  if (!range) return "";
+  if (range.max === null) return `${range.min}+ people`;
+  if (range.max === range.min) return `${range.min} ${range.min === 1 ? "person" : "people"}`;
+  return `${range.min}–${range.max} people`;
 }
 
 const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -588,9 +1038,11 @@ function ruleMatches(rule: Raw | null | undefined, at: LocalStart): boolean {
  * (Wix's resolver). Wix evaluates the rules in the business zone, so `slot.startLocal` must be in the
  * business zone: once the visitor switched to their own zone (displayTimeZone "CUSTOMER") the store
  * applies no DATE_TIME price and shows the service's starting price instead. LOCATION is zone-free.
+ * NUMBER_OF_PARTICIPANTS gets null: its price is the preview's.
  */
 export function rulePriceFor(rule: PriceRule | null | undefined, slot: Pick<Slot, "startLocal" | "location"> | null | undefined): PriceRuleChoice | null {
-  if (!rule || !slot) return null;
+  // A participants price is Wix's preview for the count (participantsPreviewInput), not a slot's.
+  if (!rule || !slot || rule.type === "NUMBER_OF_PARTICIPANTS") return null;
   if (rule.type === "LOCATION") return rule.choices.find((c) => c.locationId && c.locationId === slot.location?.id) ?? null;
   const at = parseLocalStart(slot.startLocal);
   if (!at) return null;
@@ -674,7 +1126,7 @@ export function withAddOnQuantity(groups: AddOnGroup[], selection: AddOnSelectio
  * The selection resolved once: each selected add-on with its quantity and the FIRST group offering
  * it (an add-on in two groups is booked, priced and timed once, in that group, as Wix's page does).
  */
-function selectedAddOns(groups: AddOnGroup[], selection: AddOnSelection): { addOn: AddOn; groupId: string; quantity: number }[] {
+export function selectedAddOns(groups: AddOnGroup[], selection: AddOnSelection): { addOn: AddOn; groupId: string; quantity: number }[] {
   const seen = new Set<string>();
   return groups.flatMap((g) =>
     g.addOns.flatMap((addOn) => {
@@ -855,6 +1307,29 @@ export interface BookingOptions {
   addOns?: AddOnSelection;
   /** How the visitor pays, one of `service.paymentOptions`; defaults to `service.paymentOption`. */
   paymentOption?: PaymentChoice;
+  /** The staff gender the visitor narrowed "any staff" to; sent only with ANY_RESOURCE (no named staff member). */
+  requestedGender?: RequestedGender | null;
+  /**
+   * A service priced by number of participants: the choices Wix's preview resolved for the count
+   * (`ParticipantsPreview.serviceChoices`), booked as `participantsChoices` so the booking carries the
+   * range Wix priced. Ignored beside a price choice.
+   */
+  participantsChoices?: ParticipantsPreview["serviceChoices"];
+  /**
+   * The visitor ticked "I have a promo code": the booking goes through the Wix checkout page, where
+   * the code is entered, even when nothing is due now (`checkoutRequired`). Not part of the request.
+   */
+  enterPromoCode?: boolean;
+  /**
+   * Pay with a plan the member owns (`OwnedPlan`): the booking is `selectedPaymentOption: "MEMBERSHIP"`
+   * and its cart line carries the membership. Add-ons stay priced. Ignored beside `planToBuy`.
+   */
+  membership?: { id: string; appId: string } | null;
+  /**
+   * Buy this plan and book with it in one checkout (`PlanToBuy`): the booking is "MEMBERSHIP" and its
+   * cart line is paid by the membership the plan's line will create. Not part of the booking request.
+   */
+  planToBuy?: { planId: string; pricingVariantId: string | null; benefitId: string } | null;
 }
 
 /** A slot's location type → the booking's: BUSINESS → OWNER_BUSINESS, CUSTOMER → CUSTOM, CUSTOM → OWNER_CUSTOM. */
@@ -880,14 +1355,25 @@ export function bookingLocationType(type: ServiceLocation["type"] | undefined): 
  * at its default price. A STAFF_MEMBER choice is not a participant choice: the slot's resource
  * prices it, and `totalParticipants` stays; without a `staffId` the choice's staff member is the
  * resource, so the visitor books the staff member they paid for. Selected add-ons ride as `bookedAddOns`.
- * `selectedPaymentOption` is the visitor's pick when the service offers both, else the service's one option.
+ * A staff gender the visitor picked rides on the ANY_RESOURCE selection (`requestedGender`), the
+ * narrowing the times were listed with. A service priced by number of participants books the
+ * choices Wix's preview resolved for the count (`participantsChoices`) in place of `totalParticipants`;
+ * without them (the preview failed) the plain count books and Wix prices it. A group appointment
+ * books its count as `totalParticipants` like a class; Wix prices the session once.
+ * `selectedPaymentOption` is the visitor's pick when the service offers both, else the service's one option;
+ * "MEMBERSHIP" when a plan pays (`membership`, or `planToBuy` bought in the same checkout) — the
+ * add-ons are still booked and priced.
  */
 export function bookingRequest(
   service: Pick<ServiceDetail, "id" | "type" | "paymentOption" | "scheduleId" | "deposit"> & Partial<Pick<ServiceDetail, "paymentOptions">>,
   slot: Slot | null,
-  { staffId, timeZone = defaultTimeZone(), idKey = "id", participants = 1, depositSelected, priceChoice, priceOption, addOnGroups = [], addOns = {}, paymentOption }: BookingOptions = {},
+  { staffId, timeZone = defaultTimeZone(), idKey = "id", participants = 1, depositSelected, priceChoice, priceOption, addOnGroups = [], addOns = {}, paymentOption, requestedGender, participantsChoices, membership, planToBuy }: BookingOptions = {},
 ): Raw {
-  const selectedPaymentOption: PaymentChoice = paymentOption && (service.paymentOptions ?? [service.paymentOption]).includes(paymentOption) ? paymentOption : service.paymentOption;
+  // A plan pays (owned, or bought in the same checkout): MEMBERSHIP, and no deposit.
+  const byPlan = !!(membership?.id || planToBuy?.planId);
+  const selectedPaymentOption: PaymentChoice | "MEMBERSHIP" = byPlan
+    ? "MEMBERSHIP"
+    : paymentOption && (service.paymentOptions ?? [service.paymentOption]).includes(paymentOption) ? paymentOption : service.paymentOption;
   const deposit =
     selectedPaymentOption === "ONLINE" && service.deposit
       ? service.deposit.fullUpfrontAllowed
@@ -902,7 +1388,11 @@ export function bookingRequest(
   const base = {
     selectedPaymentOption,
     ...deposit,
-    ...(choice ? { participantsChoices: { serviceChoices: [{ numberOfParticipants: seats, choices: [choice] }] } } : { totalParticipants: seats }),
+    ...(choice
+      ? { participantsChoices: { serviceChoices: [{ numberOfParticipants: seats, choices: [choice] }] } }
+      : participantsChoices?.length
+        ? { participantsChoices: { serviceChoices: participantsChoices } }
+        : { totalParticipants: seats }),
     ...(bookedAddOns.length ? { bookedAddOns } : {}),
   };
   if (service.type === "COURSE" || !slot) {
@@ -923,7 +1413,7 @@ export function bookingRequest(
         timezone: timeZone,
         ...(resourceId
           ? { resource: { [idKey]: resourceId, ...(staffName ? { name: staffName } : {}) } }
-          : { resourceSelections: [{ resourceTypeId: STAFF_RESOURCE_TYPE_ID, selectionMethod: "ANY_RESOURCE" }] }),
+          : { resourceSelections: [{ resourceTypeId: STAFF_RESOURCE_TYPE_ID, selectionMethod: "ANY_RESOURCE", ...(requestedGender ? { requestedGender: { gender: requestedGender } } : {}) }] }),
         location: slot.location
           ? { ...(slot.location.id ? { [idKey]: slot.location.id } : {}), ...(slot.location.name ? { name: slot.location.name } : {}), locationType: bookingLocationType(slot.location.type) }
           : { locationType: "OWNER_BUSINESS" },
@@ -956,8 +1446,9 @@ export const contactOf = (res: Raw | null | undefined): Raw | undefined => res?.
  * The Create Cart body that holds the booked seat(s): one line per BOOKING id (catalogItemId is the
  * booking id, never the service id), the site channel, the booking's business location, and the
  * contact the booking already resolved — so the hosted checkout doesn't ask for name and email again.
+ * Paid with a plan the member owns (`membership`): each line carries it as `membershipPayment`.
  */
-export function bookingCartRequest(bookingIds: string[], contact?: Raw | null, locationId?: string | null): Raw {
+export function bookingCartRequest(bookingIds: string[], contact?: Raw | null, locationId?: string | null, membership?: { id: string; appId: string } | null): Raw {
   const cart: Raw = { source: { channelType: "WEB" } };
   if (locationId) cart.businessInfo = { locationId };
   if (contact) {
@@ -973,7 +1464,11 @@ export function bookingCartRequest(bookingIds: string[], contact?: Raw | null, l
     }
   }
   return {
-    catalogItems: bookingIds.map((id) => ({ quantity: 1, catalogReference: { catalogItemId: id, appId: BOOKINGS_APP_ID } })),
+    catalogItems: bookingIds.map((id) => ({
+      quantity: 1,
+      catalogReference: { catalogItemId: id, appId: BOOKINGS_APP_ID },
+      ...(membership?.id ? { membershipPayment: { existingMembership: { appId: membership.appId, membershipId: membership.id } } } : {}),
+    })),
     cart,
   };
 }
@@ -986,14 +1481,23 @@ export const cartTotal = (calc: Raw | null | undefined): number => Number(calc?.
 
 /**
  * Hosted checkout is required whenever a card must be involved: always when the service carries a
- * cancellation fee (a card goes on file) and for a SUBSCRIPTION course (its monthly payments are set
+ * cancellation-fee or save-card policy (a card goes on file) and for a SUBSCRIPTION course (its monthly payments are set
  * up there, even when nothing is due now); never when the calculated total is 0; never when the
  * CART LINE says the whole payment happens offline (`paymentConfig.paymentOption ===
  * "FULL_PAYMENT_OFFLINE"` — the server's resolution of the service's options, memberships included);
- * otherwise yes. Free and pay-in-person bookings therefore place the order directly.
+ * otherwise yes. Free and pay-in-person bookings therefore place the order directly — unless the
+ * visitor has a promo code to enter (`promoCode`, see `promoCodeOffered`): the code goes in on the
+ * checkout page, so it is required then. A calculation with an ERROR violation (a membership that
+ * can't pay, for one) goes to the checkout page too, which shows it, rather than failing to place.
  */
-export function checkoutRequired(service: Pick<ServiceDetail, "cancellationFeeEnabled"> & Partial<Pick<ServiceDetail, "rateType">>, calc: Raw | null | undefined): boolean {
-  if (service.cancellationFeeEnabled || service.rateType === "SUBSCRIPTION") return true;
+export function checkoutRequired(
+  service: Pick<ServiceDetail, "cancellationFeeEnabled"> & Partial<Pick<ServiceDetail, "rateType" | "saveCreditCardEnabled">>,
+  calc: Raw | null | undefined,
+  { promoCode = false }: { promoCode?: boolean } = {},
+): boolean {
+  if (service.cancellationFeeEnabled || service.saveCreditCardEnabled || service.rateType === "SUBSCRIPTION" || promoCode) return true;
+  // A blocking problem the calculation found (a plan that can't pay, say) is shown and solved there.
+  if (((calc?.summary?.violations ?? []) as Raw[]).some((v) => v?.severity === "ERROR")) return true;
   if (cartTotal(calc) === 0) return false;
   return calc?.cart?.lineItems?.[0]?.paymentConfig?.paymentOption !== "FULL_PAYMENT_OFFLINE";
 }

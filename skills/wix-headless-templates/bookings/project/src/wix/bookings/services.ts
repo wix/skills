@@ -60,6 +60,26 @@ export async function fetchServices({ limit = SERVICES_PAGE_SIZE, offset = 0, ca
   return { items: ((res.items ?? []) as Raw[]).filter(isKnownType).map((s) => toSummary(s, imgSrc)), hasMore: res.hasNext() };
 }
 
+/**
+ * The visible services among these ids (this app's, never hidden), as tiles — what a timetable needs
+ * to name and link each session. Ids the site doesn't show are absent from the result. 100 per call.
+ */
+export async function fetchServicesByIds(ids: string[]): Promise<ServiceSummary[]> {
+  const unique = [...new Set(ids.filter(Boolean))];
+  const out: ServiceSummary[] = [];
+  for (let i = 0; i < unique.length; i += 100) {
+    const res = await services
+      .queryServices({ conditionalFields: SERVICES_CONDITIONAL_FIELDS as any })
+      .in("_id", unique.slice(i, i + 100))
+      .eq("appId", BOOKINGS_APP_ID)
+      .eq("hidden", false)
+      .limit(100)
+      .find();
+    out.push(...((res.items ?? []) as Raw[]).filter(isKnownType).map((s) => toSummary(s, imgSrc)));
+  }
+  return out;
+}
+
 /** Fetch one service by its URL slug (mainSlug.name). A missing or hidden one throws (test it with isNotFound from ./services-core). */
 export async function fetchServiceBySlug(slug: string): Promise<ServiceDetail> {
   const res = await services

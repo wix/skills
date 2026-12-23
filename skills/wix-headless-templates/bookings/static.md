@@ -1,24 +1,34 @@
 # Bookings on a static site
 
 The pages are HTML files at the root of the site. They import the bookings layer from `/js/wix/`:
-the service and availability calls, and two stores that hold the state and the rules of booking.
+the service and availability calls, and the stores that hold the state and the rules of booking.
 Nothing on the screen ships; every element is yours, in the design of the site. This file shows
 how to drive the layer. The skeletons show the calls and the fields and leave the markup to you.
+
+Read [Bookings flow](FLOW.md) first: what each step of booking must let the visitor do, the rules the
+stores apply, and the outcome checks. It leaves the pages, their order and their look to you.
 
 ## The layer
 
 `/js/wix/services.js`: `fetchServices({ limit, offset, categoryId, locationId })`,
 `fetchServiceBySlug(slug)` (throws when the slug resolves to nothing: `isNotFound(e)` from
-`/js/wix/services-core.js` tells that apart from a failed read), `fetchBookingCategories()`,
-`fetchLocations()`. `/js/wix/booking.js`: `fetchSlots`, `fetchNextAvailableSlots`,
-`fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`,
-`fetchAddOnGroups`, `fetchPriceOption`, `fetchServicePricing` (the price option and the `PriceRule`), `fetchBookingForm`, `bookService`; the pages reach these through the flow
-store. Prices, durations and time labels come formatted and images come as https URLs; render
+`/js/wix/services-core.js` tells that apart from a failed read), `fetchServicesByIds(ids)`,
+`fetchBookingCategories()`, `fetchLocations()`. `/js/wix/booking.js`: `fetchSlots`, `fetchNextAvailableSlots`,
+`fetchBookingsSettings`, `fetchStaffGenders`, `fetchGenderSelection` (the owner's setting, information only), `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`,
+`fetchAddOnGroups`, `fetchPriceOption`, `fetchServicePricing` (the price option and the `PriceRule`), `previewParticipantsPrice`,
+`fetchCurrentCart`, `fetchCartBookings`, `fetchCartTotals`, `fetchBookingForm`, `bookService`,
+`addBookingToCart`, `checkoutCurrentCart`, and the member's side: `fetchMember`, `fetchOwnedPlans`,
+`fetchPlansToBuy`, `startPlanCheckout`, `fetchExistingBooking`, `fetchRescheduledBooking`,
+`rescheduleBooking`; `/js/wix/multi-service.js`: `fetchMultiServiceSlots`,
+`bookMultiService`. The pages reach these through the stores. Prices, durations and time labels come formatted and images come as https URLs; render
 them as they are.
 
-Two stores: `createServicesStore(options)` in `/js/wix/services-store.js` for the listing, and
+Four stores: `createServicesStore(options)` in `/js/wix/services-store.js` for the listing,
 `createBookingFlowStore(service)` in `/js/wix/booking-flow-store.js` for one service's booking
-surface, built from the `ServiceDetail` that `fetchServiceBySlug` returns. The flow store owns the
+surface, built from the `ServiceDetail` that `fetchServiceBySlug` returns,
+`createTimetableStore(options)` in `/js/wix/timetable-store.js` for a class timetable (optional), and
+`createMultiServiceStore(options)` in `/js/wix/multi-service-store.js` for several appointments
+booked back to back (optional, see "Several services in one booking"). The flow store owns the
 rules: which slots are bookable, the seats left, the price choice of a service priced by an
 option, how the visitor pays, the deposit, the add-ons' total, what the button says and whether it
 is enabled, what the booking sends. A page reads the state and calls the
@@ -29,8 +39,9 @@ each. Read the declarations of the store you are about to use.
 
 ## The pattern
 
-One shape for both stores: create it, subscribe a render function, render once, start. A store
-calls the listener on every change and not on subscribe, so the first render is yours. Controls
+One shape for every store: create it, subscribe a render function, render once, start. A store
+calls the listener on every change and not on subscribe, so the first render is yours; `stop()`
+ends its work when the surface goes away. Controls
 call the store's actions; delegate from the surface's root and read what to do from the element,
 so a re-render of the markup keeps the listeners.
 
@@ -67,7 +78,20 @@ discounted, `discountName` under it when present, and nothing when `price` is ""
 chips only when `categories` has more than one; a location filter only when `locations` has more
 than one option, plus an "Other locations" entry with `OTHER_LOCATIONS_ID` (exported beside the
 store) when `hasOtherLocations`. A load-more control while `hasMore`; `services` null is a loading
-state, `[]` an honest empty state, `error` its own.
+state, `[]` an honest empty state, `error` its own. "Up to {groupSize} people" when `groupSize`
+is set.
+
+Each card can show its next bookable time: `createServicesStore({ nextAvailable: true })` fills
+`nextAvailable` by service id with a slot (or null when there is none; no key while it loads or
+for a service that doesn't show one). Render it as a link of its own,
+`withSlotParams("service.html?slug=" + slug, slot)` from `/js/wix/booking-core.js`, which opens the
+service page with that time picked. Under a business-location filter the time is that location's
+(a new filter asks again). It is one request per service, so only when the brief wants it.
+
+Search engines read the listing as an ItemList: once the first page is in, write a
+`<script type="application/ld+json">` into the head with
+`jsonLdText(servicesJsonLd(s.services, function (slug) { return location.origin + "/service.html?slug=" + encodeURIComponent(slug); }))`
+from `/js/wix/services-core.js` (replace it when the page changes).
 
 ```js
 import { createServicesStore, OTHER_LOCATIONS_ID } from "/js/wix/services-store.js";
@@ -84,7 +108,9 @@ shop.start();
 ## The service page
 
 `service.html?slug=…` loads the service with `fetchServiceBySlug` and shows `name`, `tagLine`,
-`description` (stored HTML, render as HTML), `imageUrl` as a bounded band on a phone, the staff
+`description` (stored HTML, render as HTML), `imageUrl` as a bounded band on a phone, the gallery
+`images` (each `{ url, alt }`, the owner's order) when there is more than one, "Up to {groupSize}
+people" when set, the staff
 with their photos when `imageUrl` is set, the locations, `durationLabel`, the price line as on
 the card (" / month" included), then the booking surface. The name, the price and the first
 bookable day's times stay in the first screen at 390px wide. A slug that resolves to nothing shows only the not-found state.
@@ -97,24 +123,42 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
 - `days` is null while loading, then the week's days, each with `dayKey`, `dayLabel` and
   `slots`; `[]` for a course. Show one day at a time: a strip of days, the active day's slots
   under it, `prevWeek()` and `nextWeek()` at the strip's ends. A week of a busy calendar is over a
-  hundred chips; never list every day's times at once. The active day is the page's own state;
-  switching day drops a slot chosen on another day.
+  hundred chips; never list every day's times at once. `activeDayKey` is the day on screen (from
+  `?date=`, then the visitor's): show it when `days` holds it, else the first day; switching day
+  calls `pickDay(dayKey)`, which drops a slot chosen on another day.
 - A slot carries `label`, `bookable`, `remainingCapacity` and `waitlistCapacity`. A slot with
   `bookable` false is disabled; a small `remainingCapacity` is worth a line; a full slot with
   `waitlistCapacity` can say so. `setSelectedSlot(slot)` with the slot object; `selectedSlot` is
   the chosen one.
 - `nextAvailable` is null while looking, then the next bookable slots when the week has none:
   offer `jumpTo(slot.dayKey)`.
-- `timeZoneLabel` names the zone the times are shown in; when `customerCanChangeTimeZone`,
+- `timeZoneLabel` names the zone the times are shown in (`timeZone`, its IANA name); when `customerCanChangeTimeZone`,
   offer `setDisplayTimeZone("CUSTOMER")` or `"BUSINESS"`, the current one in `displayTimeZone`.
 - `service.staff` with more than one member renders a staff choice calling `setStaffId(id)`, or
-  `setStaffId(undefined)` for anyone; `staffId` is the pick.
+  `setStaffId(undefined)` for anyone; `staffId` is the pick. Beside "anyone", one choice per
+  `genderOptions` entry ("ANY_FEMALE": "Any female staff", "ANY_MALE": "Any male staff") calling
+  `setRequestedGender(gender)`, `requestedGender` the pick. The list holds each gender at least one
+  of the service's staff has (read with Query Staff Members, when the business makes genders
+  public), whatever the owner's time-slots setting says; naming a staff member clears the gender. If
+  Wix refuses the gender (on the times, or only on the booking), the choice stays: the times narrow to the ones a staff member of that
+  gender can take, and the booking names that staff member (never a gender beside a named one).
+- The page's URL carries the picks: the store opens on `?date=` (that day), `?time=` (that time
+  picked once the week loads), `?resource=`, `?location=` and `?participants=` (that count, within
+  the slot's seats), and writes them back as the visitor picks, so a shared link (and the return from
+  a plan's own checkout) reopens the same choice. `createBookingFlowStore(service, { syncUrl: false })`
+  leaves the URL alone.
+- `sessions` (a class, a running course) start on the link's `?date=` when it has one, like the day
+  picker, else today; `loadMoreSessions()` continues from there.
 - `locations`: the business locations the service is offered at. With more than one, a location
   choice calling `setLocationId(id)`, or `setLocationId(undefined)` for any; `locationId` is the
   pick (it starts from `?location=`), and the times and a class's `sessions` follow it. While none is picked, a slot names
   its `location.name`.
-- `participants` and `maxParticipants`: a stepper calling `setParticipants(n)` when the maximum
-  is above one.
+- `participants`, `minParticipants` and `maxParticipants`: a stepper (or a list from
+  `minParticipants` to `maxParticipants`) calling `setParticipants(n)` when the maximum is above
+  one. The maximum already counts the seats left on the selected time, less the seats the visitor's
+  cart holds in the same session; a group appointment (`service.groupAppointment`) gets the control
+  too, from its smallest group. When the time has fewer seats than `minParticipants`, say so and
+  let the visitor pick another time (`canBook` stays false).
 - `service.deposit`: when `fullUpfrontAllowed` and `paymentOption` is "ONLINE", a choice between
   the deposit and the full amount, `setPayDeposit(true|false)`, with `payDeposit` as the current
   pick and `deposit.amount` as the figure.
@@ -126,12 +170,22 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   A "STAFF_MEMBER" option is the staff choice with a price on each member, so render it in place
   of the staff choice. A "DURATION" choice reloads `days` with times of that length.
 - `priceRule`: null, or how a "From" service is priced when there is nothing to pick: by the
-  slot's location ("LOCATION": show each choice's `price` on the location choice) or by when it
-  starts ("DATE_TIME": list `label` and `price` once). The booking sends no choice for it.
+  slot's location ("LOCATION": show each choice's `price` on the location choice), by when it
+  starts ("DATE_TIME": list `label` and `price` once), or by group size ("NUMBER_OF_PARTICIPANTS":
+  each choice's `label`, "Small group" or "1–3 people", and `price` may be listed once). The
+  booking sends no choice for the first two; for a group-size price it sends the range Wix chose.
 - `price` and `priceFrom`: the price beside the button, the chosen choice's once there is one,
   the price `priceRule` gives the selected slot (or the chosen location; a "DATE_TIME" price only
-  while `displayTimeZone` is "BUSINESS", the zone Wix prices in), else the service's,
-  with `priceFrom` true while it is a minimum. `service.pricePer` is "month"
+  while `displayTimeZone` is "BUSINESS", the zone Wix prices in), for a group-size price the total
+  Wix previews for `participants` once a time is picked (`pricePending` while it is asked; a
+  refused preview leaves the "From" price), else the service's,
+  with `priceFrom` true while it is a minimum. `priceCovers` says what the price pays for:
+  "person" (each participant; say "per person" when `participants > 1`) or "booking" (the whole
+  group: a group appointment's one price for the session, or a previewed total). Put "From" in
+  front whenever `priceFrom`, also beside "for the whole group". A group-size price before Wix
+  previews the count and time (no time picked, the preview pending or refused) is the service's
+  lowest price with `priceFrom` true and `priceCovers` "person": "From $25 per person", never "$25
+  for the whole group". `service.pricePer` is "month"
   for a course paid monthly, and `service.subscription.payments` is the number of payments.
 - `service.paymentOptions`: with both "ONLINE" and "OFFLINE", a choice between paying online and
   paying in person calling `setPaymentOption(option)`; `paymentOption` is the pick. With one entry
@@ -140,11 +194,49 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
   `price`, `durationMinutes`); `toggleAddOn(id)`, `setAddOnQuantity(id, n)` up to `maxQuantity`,
   `canSelectMore(groupId)` before offering another in a group; `addOns` holds the selection by id,
   `addOnsTotal` the formatted sum. `book()` sends the selection and the cart prices it. An add-on
-  with `durationMinutes` lengthens the session: `days` reloads and the chosen slot is dropped.
-- `service.planOnly`: the service is sold only through a pricing plan, which this layer does not
-  book. Show the service's information and say so; no slot picker, form or button.
+  with `durationMinutes` lengthens the session (`addOnsMinutes`, the minutes added): `days` reloads
+  and the chosen slot is dropped.
+- `planRows` (a service that `hasPricingPlans`, once a time is picked): payment rows beside the
+  service's own. `kind` "owned": "Pay with {label}" for a plan the member owns, `detail` ("7/10
+  sessions left - Exp. Jan 4, 2027") and `cost` (the credits it takes); `kind` "buy": a plan to buy,
+  `detail` (what it includes) and `cost` (its price). A `disabled` row shows its `disabledReason`
+  and can't be picked. A row's `plan` (owned: `name`, `creditsLeft`, null when unlimited,
+  `expiresAt`) or `planToBuy` (`name`, `description`, `price`) holds the raw figures behind
+  `detail`. `setPlanChoice(id)` picks one, `setPlanChoice(null)` or
+  `setPaymentOption(option)` goes back to the service's own payment; `planChoice` is the pick (the
+  first usable owned plan until the visitor picks). The button reads "Buy plan & book" when
+  `planCta` is "buyPlanAndBook" and "Buy plan" when it is "buyPlan" (`book()` opens the plan's own
+  checkout, books nothing, and the visitor comes back to this page with the day, time, staff,
+  location and `?participants=` in its URL). For a visitor who isn't signed in that route is
+  `planCta` "logInToBuyPlan": the button reads "Log in to buy plan" and goes to
+  `login.html?returnTo=` + `planLoginReturnTo` (this page with the picks and `?plan=`, so the same
+  plan is picked again after the login), because Wix's checkout
+  signs the buyer in on its own pages only. `summary.plan`
+  names the plan paying. On the picked row (primary background) keep `detail` in the
+  primary-foreground colour, never the muted grey. `service.planOnly`: sold only through plans, it books only through a plan
+  row; while `planRows` is empty, say it is booked with a pricing plan. Plans to buy appear only once
+  the member and their own plans are known, so a member is never offered a plan they own.
+- The member: with the members layer installed (`deploy.mjs members bookings --stack static`), its
+  login puts member tokens in `/js/wix/client.js`, so `fetchMember` and the plan reads run as the
+  member; with a visitor's tokens `fetchMember` answers null without asking Wix (no 403 in the console). `member` (`{ memberId, contactId }` or null) and `memberChecked` say who it is; call
+  `store.refreshMember()` after a login or logout (`subscribeMember` of `/js/wix/member-store.js`).
+- `alreadyBooked` (a class session or course the visitor already holds): when `confirm` (a member),
+  a step with `title` ("Book this again?"), `message`, "Book Anyways" calling
+  `dismissAlreadyBooked()` and "Go Back" calling `goBackFromAlreadyBooked()` — the button stays
+  disabled until one is clicked; otherwise show `message` near the button. For a member, `canBook`
+  also stays false while the check for the picked session is in flight.
+- `reschedule` (the page opened with `?bookingId=`, a member's booking, or
+  `createBookingFlowStore(service, { rescheduleBookingId })`): show the slot picker and
+  one "Reschedule" button calling `confirmReschedule()`, gated on `canReschedule`
+  (`rescheduling` in flight); no form, payment or cart. Show `reschedule.message` when it is set:
+  the reason it can't go on (`status` "loginRequired" with a link to the login page and back,
+  "notFound", "accessDenied", "wrongService", "notReschedulable") or "Your booking has been
+  rescheduled" once `done`. `reschedule.booking` is the booking being moved (`kind`, `startDate`,
+  `participants`, `durationMinutes`, `validUntil`: a booking paid with a plan can't move to a time
+  after the plan ends, and such a time can't be picked). An appointment keeps its booked length: on
+  a service priced by duration the booked duration's choice is picked and can't be changed.
 - A course: `service.type` is "COURSE", `days` stays `[]`; show `service.course` (the span and
-  `ended`), `offeredDays`, `course.spotsLeft` and `course.full`, the `sessions` with
+  `ended`; `courseEnded` is the same by the visitor's clock), `offeredDays`, `course.spotsLeft` and `course.full`, the `sessions` with
   `loadMoreSessions()` while `hasMoreSessions`, the form and one button.
 - `formFields`: the booking form as given, each with `target`, `label`, `type` ("STRING",
   "EMAIL", "PHONE", "NUMBER", "URL", "BOOLEAN", "ARRAY", "DATE", "ADDRESS"), `options` (each
@@ -176,6 +268,29 @@ On `createBookingFlowStore(service)`. From the state, and the action each contro
 - `book()` navigates the whole document to the hosted checkout for a service paid online; for a
   free service or one paid in person it sets `confirmed`, the only success signal. A visitor returning from
   checkout is not one. Render the confirmed state from `confirmed` alone.
+- `addToCart()` books the same selection into the visitor's current cart instead of checking out:
+  offer it beside the button, gated on `canAddToCart` (`addingToCart` in flight). Once it resolves,
+  `addedToCart` is set: let the visitor choose between `checkoutCart()` (the Wix checkout for the
+  whole cart; the document navigates) and keeping on browsing (a link to the services). Picking
+  another time clears it. A cart holds one business location's bookings: a booking at another one
+  is refused before anything is made, with `errorCode` "CART_IS_ALREADY_ASSOCIATED_WITH_DIFFERENT_LOCATION"
+  and `error` saying what to do. `cart` is `{ count, bookings, totals, loaded }` (`totals`: Wix's
+  calculation of the cart once it holds bookings). `cartNotice` ("We'll use the info you provided for
+  existing bookings in your cart.") goes near the form when it isn't "".
+- `cartConflict`: the selection clashes with the cart (the same named staff member at an overlapping
+  time, or a class session the cart's seats already fill). Show the sentence as it is; both buttons
+  stay disabled while it is set.
+- `promoCodeOffered` (a priced service paid in person, no plan row picked, no bookings in the cart,
+  no cancellation-fee or save-card policy): show an "I have a promo code" checkbox (`wantsPromoCode`,
+  `setWantsPromoCode(bool)`); ticked, say "You'll be able to add your promo code on the checkout
+  page." and `book()` goes through the Wix checkout page, where the code is entered.
+- `summary` is the booking summary to show beside the form (below it when the form's column is too
+  narrow for both: decide by the column's width, not the viewport's): `serviceName`, `dateTime`, `location`,
+  `staff`, `duration`, `price` (with `priceFrom`, `priceCovers`, `participants`), `basePrice` struck
+  through, `discountName` (`discountAtCheckout`: the final price is calculated at checkout),
+  `addOns` (`[{ label, price }]`), `subtotal`, `payNow`, `payLater` ("" when unknown; tax is added at
+  checkout when `taxAtCheckout`), and `cartTotals` (`{ subtotal, discount, discountNames, tax, total,
+  payNow, payLater }`, null until the cart holds bookings).
 
 A sketch of the binding, fields in, markup yours:
 
@@ -184,13 +299,17 @@ root.addEventListener("click", function (e) {
   var b = e.target.closest("button");
   if (!b) return;
   var d = b.dataset;
-  if (d.day) { activeDay = d.day; render(store.getState()); }
+  if (d.day) store.pickDay(d.day);
   else if (d.week === "next") store.nextWeek();
   else if (d.week === "prev") store.prevWeek();
   else if (d.slot) store.setSelectedSlot(slotByKey(store.getState(), d.slot));
   else if (d.staff !== undefined) store.setStaffId(d.staff || undefined);
+  else if (d.gender !== undefined) store.setRequestedGender(d.gender || null);
   else if (d.choice) store.setPriceChoice(d.choice);
   else if (d.pay) store.setPaymentOption(d.pay);
+  else if (d.plan !== undefined) store.setPlanChoice(d.plan || null);
+  else if (d.already === "book") store.dismissAlreadyBooked();
+  else if (d.already === "back") store.goBackFromAlreadyBooked();
   else if (d.addon) store.toggleAddOn(d.addon);
 });
 root.addEventListener("input", function (e) {
@@ -201,29 +320,92 @@ root.addEventListener("input", function (e) {
   else if (d.field && t.type === "checkbox") store.setValue(d.field, t.checked ? "true" : ""); // a BOOLEAN
   else if (d.field) store.setValue(d.field, t.value);
 });
-form.addEventListener("submit", function (e) { e.preventDefault(); store.book().catch(function () {}); });
+form.addEventListener("submit", function (e) {
+  e.preventDefault();
+  var s = store.getState();
+  // A plan sold through its own checkout: a visitor logs in first and comes back to this page, picks kept.
+  if (s.planCta === "logInToBuyPlan") { location.href = "/login.html?returnTo=" + encodeURIComponent(s.planLoginReturnTo); return; }
+  store.book().catch(function () {});
+});
+addToCartEl.addEventListener("click", function () { store.addToCart().catch(function () {}); });
+checkoutEl.addEventListener("click", function () { store.checkoutCart().catch(function () {}); });
 
 function render(s) {
-  var day = (s.days || []).find(function (x) { return x.dayKey === activeDay; });
+  var day = (s.days || []).find(function (x) { return x.dayKey === s.activeDayKey; }) || (s.days || [])[0];
   var html = "";
   (day ? day.slots : []).forEach(function (sl) {
     html += '<button type="button" data-slot="' + sl.key + '"' + (sl.bookable ? "" : " disabled")
       + ' aria-pressed="' + (s.selectedSlot && s.selectedSlot.key === sl.key) + '">' + esc(sl.label) + "</button>";
   });
   slotsEl.innerHTML = html;
-  // Sold only through a plan, not bookable online, or not open yet: say so instead of the picker, form and button.
-  var closed = service.planOnly || s.ctaState === "notBookableOnline" || s.ctaState === "bookingNotOpenYet";
+  // Not bookable online, or not open yet: say so instead of the picker, form and button.
+  var closed = s.ctaState === "notBookableOnline" || s.ctaState === "bookingNotOpenYet";
   slotsEl.hidden = form.hidden = ctaEl.hidden = closed;
-  ctaEl.disabled = !s.canBook || s.booking;
-  ctaEl.textContent = s.booking ? "Booking…" : (s.ctaState === "requestToBook" ? "Request to book" : s.ctaState === "viewCourse" ? "Not available" : "Book")
-    + (s.price ? " · " + (s.priceFrom ? "from " : "") + s.price + (service.pricePer ? " / " + service.pricePer : "") : "");
-  errorEl.textContent = s.error || "";
+  ctaEl.disabled = s.planCta === "logInToBuyPlan" ? false : !s.canBook || s.booking;
+  ctaEl.textContent = s.booking ? "Booking…" : s.planCta === "buyPlanAndBook" ? "Buy plan & book" : s.planCta === "buyPlan" ? "Buy plan"
+    : s.planCta === "logInToBuyPlan" ? "Log in to buy plan"
+    : (s.ctaState === "requestToBook" ? "Request to book" : s.ctaState === "viewCourse" ? "Not available" : "Book")
+    + (s.price && !s.planChoice ? " · " + (s.priceFrom ? "from " : "") + s.price + (service.pricePer ? " / " + service.pricePer : "") : "");
+  addToCartEl.hidden = closed || !!s.addedToCart;
+  addToCartEl.disabled = !s.canAddToCart;
+  addedEl.hidden = !s.addedToCart;                        // "Added to your cart" + checkoutEl + a "Continue browsing" link
+  errorEl.textContent = s.cartConflict || s.error || "";
   doneEl.hidden = !s.confirmed;
 }
 ```
 
 `slotByKey` finds the slot object in `s.days` by its `key`; `esc` escapes `&`, `<`, `>` and `"`
 in anything that came from the site.
+
+## The timetable
+
+An optional `timetable.html` on `createTimetableStore({ view, serviceHref })` lists every class
+session of a week (`view` "week", the default) or a day ("day"). `serviceHref` turns a slug into the
+service page, `function (slug) { return "/service.html?slug=" + encodeURIComponent(slug); }`; each
+session's `href` adds its date, time and location, so the service page opens with it picked. The
+state: `days` (null while loading, then every day of the window with its `sessions`, [] on a free
+day), `view`, `windowStart`, `locations` and `locationId`, `staff` and `staffId`,
+`timeZone`, `timeZoneLabel`, `error`. The actions: `next()`, `prev()` (never before today), `jumpTo(dayKey)`,
+`setView("day" | "week")`, `setLocationId(id | null)`, `setStaffId(id | null)`. A session carries
+`serviceName`, `label` and `endLabel`, `staff`, `location`, `bookable` ("Full" when false, "Full,
+waitlist" with `waitlistCapacity`), `remainingCapacity` and `href`. Show a location filter only with
+two or more `locations`, a staff filter only with two or more `staff`.
+
+```js
+import { createTimetableStore } from "/js/wix/timetable-store.js";
+
+var timetable = createTimetableStore({ serviceHref: function (slug) { return "/service.html?slug=" + encodeURIComponent(slug); } });
+timetable.subscribe(render);
+render(timetable.getState());
+timetable.start();
+```
+
+## Several services in one booking
+
+When the brief wants it (back-to-back treatments, several services in one visit), a page lets the
+visitor book up to five appointment services back to back at one location, in one go.
+`createMultiServiceStore({ maxServices? })` works as soon as the page mounts it: mounting it is the
+owner's wish. The owner's Bookings setting (multi-service appointments) is no gate — no public call
+switches it on, and the visitor's calls answer without it; `start()` reads it into `ownerSettingOn`
+(true, false, null while loading) as information. The state: `ownerSettingOn`, `services` (in booking order), `maxServices`,
+`locations` (the business locations they all share; `[]` when they are held without one: a site
+without business locations, or all at the customer's place) and `locationId` (the first by default),
+`staffIds` (by index, null = anyone), `days` (null while loading, `[]` until two services are
+picked; each `{ dayKey, dayLabel, slots }`, a slot `{ key, label, bookable, startLocal, endLocal,
+location, parts: [{ serviceId, startLocal, endLocal, staff }] }`), `windowStart`, `selectedSlot`,
+`timeZone`, `timeZoneLabel`, `payments` (by index), the booking form like the flow store's (`formFields`,
+`values`, `lists`, `addresses`, `phoneCountries`, `fieldErrors`; the first service's form: when
+that service changes, `canBook` waits for its form and answers to fields it lacks are dropped), `canBook`, `booking`,
+`confirmed`, `error`, `errorCode`. The actions: `refusalFor(service)` (why a service can't join:
+not an appointment, a group appointment, one that needs the business's approval, a price set by a
+choice, the limit, no shared location;
+null when it can — disable its "Add" button with that text), `addService(service)`,
+`removeService(index)`, `setLocationId(id)`, `setStaffId(index, id | null)`, `nextWeek()`,
+`prevWeek()`, `setSelectedSlot(slot)`, `setPaymentOption(index, "ONLINE" | "OFFLINE")` (only for a
+service whose `paymentOptions` has both), `setValue`, `toggleListValue`, `setAddressPart`,
+`setPhoneCountry`, and `book()`: every booking at once, all or none, then one checkout (or the
+order placed when nothing is due online). Add-ons are not offered here; a service with add-ons books without them.
+The candidates are `ServiceDetail`s: `fetchServiceBySlug` per service (a listing's `ServiceSummary` lacks the form and the payment options).
 
 ## The phone field
 
@@ -350,4 +532,7 @@ its waits (a fresh install provisions the owner's staff resource asynchronously,
 polls for it). Seed three or four services that exercise the surface: an appointment with a
 duration and a price, a free one, a class with weekly sessions, a course when it fits the
 business, a price by option, an add-on, a service paid in person, a deposit or a manual-approval
-service where the brief allows, and an image per service.
+service where the brief allows, and an image per service. The brief's group appointments, prices by
+group size, month or date range, plans (members-only: `"payment": "plan"`), service discounts, staff
+genders and timetable classes have plan keys too (`SEED.md`); multi-service appointments and the
+staff-gender choice work without the owner's dashboard settings (turning them on is optional advice).

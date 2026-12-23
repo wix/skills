@@ -1,10 +1,12 @@
 ---
 // Services listing — the first page fetched SERVER-SIDE (SEO) with the URL's filter (`?category=`,
 // `?location=`) and handed to the island as DTO props; the island pages and re-filters from there.
-// Keep this frontmatter; swap the island import to YOUR listing component.
+// The services on the page are also an ItemList in JSON-LD (structured data for search engines).
+// Keep this frontmatter and the JSON-LD script; swap the island import to YOUR listing component.
 import SiteLayout from "../layouts/SiteLayout.astro";
 import ServicesView from "../components/bookings/ServicesView";
 import { fetchServices, fetchBookingCategories, fetchLocations } from "../wix/bookings/services";
+import { jsonLdText, servicesJsonLd } from "../wix/bookings/services-core";
 import type { BookingCategory, LocationOption, ServiceSummary } from "../wix/bookings/types";
 import { readFailureResponse } from "../wix/bookings/errors";
 
@@ -24,9 +26,17 @@ try {
 } catch (e) {
   return readFailureResponse(e, "The services listing");
 }
+
+// Behind Wix's proxy the request URL is internal — the public page URL arrives on x-wix-forwarded-url;
+// the structured data needs the public service URLs.
+const forwarded = Astro.request.headers.get("x-wix-forwarded-url");
+const pageUrl =
+  forwarded && URL.canParse(forwarded) && /^https?:$/.test(new URL(forwarded).protocol) ? forwarded : Astro.url.href;
+const jsonLd = jsonLdText(servicesJsonLd(services, (slug) => new URL(`/services/${encodeURIComponent(slug)}`, pageUrl).href));
 ---
 
 <SiteLayout>
+  <script type="application/ld+json" is:inline slot="seo-tags" set:html={jsonLd} />
   <h1 class="mb-8 text-2xl font-semibold tracking-tight">Services</h1>
   <ServicesView
     client:load

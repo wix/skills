@@ -6,6 +6,9 @@ import { readFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import test from 'node:test';
 
+// The flow store's member calls (booking.ts): a visitor with no plans, bookings or reschedule.
+const MEMBER_CALLS = { fetchMember: async () => null, fetchOwnedPlans: async () => [], fetchPlansToBuy: async () => [], fetchExistingBooking: async () => null, fetchRescheduledBooking: async () => null, rescheduleBooking: async () => {}, startPlanCheckout: async () => '' };
+
 // Both files import types only, so the stripped source is a module with no imports.
 const load = async (path) => {
   const source = stripTypeScriptTypes(await readFile(new URL(path, import.meta.url), 'utf8'));
@@ -242,11 +245,11 @@ const loadStore = async (root, fetchServicePricing, overrides = {}) => {
   const real = async (file) => { const m = await load(`${root}/${file}`); return stub({ ...m }); };
   const booking = stub({
     bookService: async () => ({ kind: 'confirmed', bookingId: 'b', orderId: null }), fetchAddOnGroups: async () => [], fetchBookingForm: async () => [{ target: 'email', label: 'Email', type: 'EMAIL', required: false }],
-    fetchBusinessCountry: async () => null,
+    fetchBusinessCountry: async () => null, fetchGenderSelection: async () => false, fetchStaffGenders: async () => ({}), fetchCurrentCart: async () => ({ cartId: null, count: 0, bookingIds: [], locationId: null, bookings: [] }), fetchCartTotals: async () => null, addBookingToCart: async () => ({ bookingIds: ['b'], cartId: 'c' }), checkoutCurrentCart: async () => ({ kind: 'redirect', url: 'https://checkout' }), previewParticipantsPrice: async () => null,
     fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null, fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }),
     fetchOfferedDays: async () => ({}), fetchServicePricing, fetchSessions: async () => ({ sessions: [], nextCursor: null }),
     fetchSlots: async () => ({ slots: [{ key: 'k', startLocal: '2027-01-04T10:00:00', endLocal: '2027-01-04T10:45:00', dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1, staff: [], location: null }], timeZone: 'UTC' }),
-    resolveDisplayTimeZone: () => undefined,
+    ...MEMBER_CALLS, resolveDisplayTimeZone: () => undefined,
     ...overrides,
   });
   const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ fieldComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }) };
@@ -340,8 +343,10 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     assert.equal(at('2027-01-08T23:00:00'), 'Late Friday'); // Friday evening: 150 beats 120
     assert.equal(at('2027-01-09T01:00:00'), 'Late Friday'); // past midnight belongs to Friday: 150 beats 140
     assert.equal(at('2027-12-06T10:00:00'), 'December');
-    assert.equal(core.toPriceRule(variants({ id: OPTION, type: 'NUMBER_OF_PARTICIPANTS' }, [])), null);
-    // A variant with no numeric price is no price (bookings-uou date-time-rule.ts skips it).
+    // A price by group size is a rule too, but no slot prices it: Wix's preview of the count does (participants.test.mjs).
+    const byGroup = core.toPriceRule(variants({ id: OPTION, type: 'NUMBER_OF_PARTICIPANTS' }, []));
+    assert.deepEqual([byGroup.type, core.rulePriceFor(byGroup, SLOT)], ['NUMBER_OF_PARTICIPANTS', null]);
+    // A variant with no numeric price is no price (Wix's own rule resolver skips it).
     const blank = core.toPriceRule(variants({ id: OPTION, type: 'DATE_TIME' }, [
       { choices: [{ id: 'v-none', optionId: OPTION, dateTime: { name: 'Any day', hoursAndDaysRule: { days: ['MONDAY'] } } }], price: { value: '', currency: 'USD' } },
       { choices: [{ id: 'v-week', optionId: OPTION, dateTime: { name: 'Weekdays', hoursAndDaysRule: { days: ['MONDAY'] } } }], price: usd(120) },
@@ -416,7 +421,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     assert.deepEqual(cls.getState().sessions, []);
 
     const rule = { type: 'DATE_TIME', choices: [{ id: 'v-mon', label: 'Mondays', price: '$120', priceAmount: 120, currency: 'USD', locationId: null, dateTime: { hoursAndDaysRule: { days: ['MONDAY'] } } }] };
-    const zones = { fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: true }), resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined) };
+    const zones = { fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: true }), ...MEMBER_CALLS, resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined) };
     const court = (await loadStore(root, async () => ({ option: null, rule }), zones)).createBookingFlowStore({ ...VARIED, onlineBookingEnabled: true });
     court.start();
     await settle();
@@ -468,7 +473,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     const zones = {
       fetchSessions,
       fetchBookingsSettings: () => new Promise((resolve) => { settingsArrive = resolve; }),
-      resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined),
+      ...MEMBER_CALLS, resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined),
     };
     const yoga = { ...VARIED, type: 'CLASS', locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true };
     const cls = (await loadStore(root, async () => ({ option: null, rule: null }), zones)).createBookingFlowStore(yoga);

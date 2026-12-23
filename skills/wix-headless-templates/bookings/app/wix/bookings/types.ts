@@ -57,6 +57,13 @@ export interface ServiceSummary {
   price: string;
   /** True for VARIED pricing — `price` is the minimum, prefix it ("From €30"). */
   priceFrom: boolean;
+  /**
+   * `price` as a number with its currency, for totals (a booking summary); never render these.
+   * FIXED: the price (after a discount `price` shows); VARIED: the lowest; SUBSCRIPTION: per month;
+   * 0 for a free service; null for CUSTOM and when the site sent no amount. `currency` "" then.
+   */
+  priceAmount: number | null;
+  currency: string;
   /** The pre-discount price when a discount applies to a FIXED price ("" otherwise) — render struck through. */
   basePrice: string;
   /** The discount's name when one applies ("" otherwise). */
@@ -107,6 +114,20 @@ export interface ServiceSummary {
   defaultCapacity: number | null;
   /** Policy cap on participants per booking; null when the policy sets none. */
   maxParticipantsPerBooking: number | null;
+  /**
+   * How many people one session takes, to show on the card ("Up to 12 people"): a class's or a
+   * course's capacity (`defaultCapacity`), a group appointment's largest group; null for a one-to-one
+   * appointment and when unknown. Seats LEFT on a session are the slot's `remainingCapacity`.
+   */
+  groupSize: number | null;
+  /**
+   * APPOINTMENT only: one session takes a group (`multipleParticipants`), so the visitor says how
+   * many people come; Wix prices it per session, not per person. False for a one-to-one
+   * appointment, a class and a course.
+   */
+  groupAppointment: boolean;
+  /** The fewest people one booking may hold: a group appointment's smallest group (`minGroupSize`); 1 otherwise. */
+  minParticipants: number;
   deposit: Deposit | null;
   /** Weekly days a class/course meets (from its recurring sessions) — filled by the listing store, [] until then. */
   offeredDays: Weekday[];
@@ -125,16 +146,27 @@ export interface CourseSpan {
 export interface ServiceDetail extends ServiceSummary {
   /** Description HTML/text as stored. */
   description: string;
+  /**
+   * The service's gallery (`media.items`), in the owner's order, as https URLs; [] when it has none.
+   * `alt` is the service's name (Wix stores no alt text for these). `imageUrl` stays the main image.
+   */
+  images: ServiceImage[];
   /** The @wix/forms booking-form id (null → the contact-basics fallback form). */
   formId: string | null;
   /** The payment option a booking sends when the visitor makes no choice ("ONLINE" | "OFFLINE"). */
   paymentOption: PaymentChoice;
   /** The ways the visitor may pay: both when the service takes online and in-person payment, else the one it takes; one for a free service and for a SUBSCRIPTION course (ONLINE). */
   paymentOptions: PaymentChoice[];
-  /** The service is sold only through a pricing plan (`hasPricingPlans`, no online or in-person payment), so this layer cannot book it. */
+  /**
+   * The service is sold only through a pricing plan (`hasPricingPlans`, no online or in-person
+   * payment): it books only with a plan row of the booking flow (`planRows` — a plan the member
+   * owns, or "Buy plan & book").
+   */
   planOnly: boolean;
   /** True → checkout is always required regardless of price (cancellation-fee policy). */
   cancellationFeeEnabled: boolean;
+  /** True → checkout is always required regardless of price (save-credit-card policy: the card goes on file there). */
+  saveCreditCardEnabled: boolean;
   /** COURSE only; null for appointments and classes. */
   course: CourseSpan | null;
   /** The owner's policy text for this service ("Cancel at least 24 hours ahead…"); "" when none. Show it near the CTA. */
@@ -144,6 +176,12 @@ export interface ServiceDetail extends ServiceSummary {
    * Wix refuses the booking until the visitor has a valid submission; otherwise it is optional.
    */
   waiver: Waiver | null;
+}
+
+/** One gallery image of a service. */
+export interface ServiceImage {
+  url: string;
+  alt: string;
 }
 
 /** A waiver or intake form a service asks for before booking. */
@@ -186,10 +224,14 @@ export interface PriceOption {
   choices: PriceChoice[];
 }
 
-/** One price of a service priced by rule: the location or the time it applies to, and the price. */
+/** One price of a service priced by rule: the location, the time or the group size it applies to, and the price. */
 export interface PriceRuleChoice {
   id: string;
-  /** LOCATION: the location's name; DATE_TIME: the owner's name for the rule ("Weekends"), else the rule in short ("Sat–Sun", "Fri 18:00–22:00", "Dec"). */
+  /**
+   * LOCATION: the location's name; DATE_TIME: the owner's name for the rule ("Weekends"), else the
+   * rule in short ("Sat–Sun", "Fri 18:00–22:00", "Dec"); NUMBER_OF_PARTICIPANTS: the range's name
+   * ("Small group"), else its bounds ("1–3 people", "4+ people").
+   */
   label: string;
   /** Formatted price ("" when the site sent no currency). */
   price: string;
@@ -199,16 +241,23 @@ export interface PriceRuleChoice {
   locationId: string | null;
   /** DATE_TIME only: the rule as Wix returns it (`hoursAndDaysRule`, `monthsRule` or `dateRangeRule`), read by `rulePriceFor`; null otherwise. */
   dateTime: Record<string, any> | null;
+  /** NUMBER_OF_PARTICIPANTS only: the group sizes the price applies to, inclusive (`max` null = no upper bound); null otherwise. */
+  participants: { min: number; max: number | null } | null;
 }
 
 /**
  * How a VARIED-price service is priced when the visitor picks nothing: by the business location the
- * slot is at (LOCATION) or by when the slot starts (DATE_TIME). The booking sends no choice; Wix
- * prices it from the booked slot. The flow shows the price the selected slot gets.
+ * slot is at (LOCATION), by when the slot starts (DATE_TIME), or by how many people come
+ * (NUMBER_OF_PARTICIPANTS). LOCATION and DATE_TIME: the booking sends no choice, Wix prices it from
+ * the booked slot, and the flow shows the price the selected slot gets. NUMBER_OF_PARTICIPANTS: the
+ * flow asks Wix's Preview Price for the picked count and slot, shows that total, and books the range
+ * Wix chose.
  */
 export interface PriceRule {
-  type: "LOCATION" | "DATE_TIME";
+  type: "LOCATION" | "DATE_TIME" | "NUMBER_OF_PARTICIPANTS";
   choices: PriceRuleChoice[];
+  /** NUMBER_OF_PARTICIPANTS only: the service also has a DATE_TIME option, so the preview sends the slot's local times with the count. */
+  withDateTime?: boolean;
 }
 
 /** What the price-option read returns: the option the visitor picks from, or the rule Wix prices by. At most one is set. */
@@ -234,6 +283,8 @@ export interface BookingsSettings {
   displayTimeZone: "BUSINESS" | "CUSTOMER";
   /** The owner lets visitors switch between the two. */
   customerCanChange: boolean;
+  /** The owner lets visitors book several appointments back to back in one visit (multi-service appointments); absent = off. */
+  multiServiceAppointments?: boolean;
 }
 
 /** One time slot, appointment or class session. */
@@ -254,6 +305,8 @@ export interface Slot {
   remainingCapacity: number | null;
   /** Waitlist seats left when the class has a waitlist and the session is full; null otherwise. */
   waitlistCapacity: number | null;
+  /** The service the slot belongs to (a timetable lists several services' sessions). */
+  serviceId: string | null;
   /** APPOINTMENT slots carry their own scheduleId; CLASS slots carry an eventId (+ title) instead. */
   scheduleId: string | null;
   eventId: string | null;
@@ -268,6 +321,51 @@ export interface SlotsPage {
   slots: Slot[];
   /** The zone the server computed in — the one requested, or the business zone when none was sent. */
   timeZone: string | null;
+  /**
+   * True when the request asked for a staff gender and Wix refused it (REQUESTED_GENDER_NOT_ALLOWED):
+   * the slots are the ones without the gender. The flow stops sending it for the visit and narrows the
+   * times to the staff of that gender itself (staffOfGender), booking one of them by name.
+   */
+  genderRejected?: boolean;
+}
+
+/** "Any female staff member" / "any male staff member" — narrows ANY_RESOURCE by gender (appointments). */
+export type RequestedGender = "ANY_FEMALE" | "ANY_MALE";
+
+/** One class session on the timetable: a Slot of any service, with the service it books. */
+export interface TimetableSession {
+  /** Unique per session (the event id when there is one) — React keys go here. */
+  key: string;
+  eventId: string | null;
+  serviceId: string;
+  /** The service's name (the session's own title when they differ is `title`). */
+  serviceName: string;
+  serviceSlug: string;
+  title: string;
+  /** Local wall-clock "YYYY-MM-DDThh:mm:ss" in the timetable's `timeZone`. */
+  startLocal: string;
+  endLocal: string;
+  dayKey: string;
+  /** "9:00 AM" — the start; `endLabel` the end. */
+  label: string;
+  endLabel: string;
+  durationMinutes: number;
+  /** False for a full or policy-blocked session ("Full"). */
+  bookable: boolean;
+  totalCapacity: number | null;
+  remainingCapacity: number | null;
+  waitlistCapacity: number | null;
+  location: ServiceLocation | null;
+  staff: { id: string; name: string }[];
+  /** The service page with this session picked (`?date=&time=`, `&location=` at a business location). */
+  href: string;
+}
+
+/** One day of the timetable — every day of the window, [] sessions on a day without any. */
+export interface TimetableDay {
+  dayKey: string;
+  dayLabel: string;
+  sessions: TimetableSession[];
 }
 
 /** One upcoming session of a class or course (informational — booking goes through a Slot / the course). */
@@ -379,7 +477,242 @@ export interface AddressOverrides {
   allowedCountries: string[];
 }
 
+/**
+ * What a calculated cart comes to (Calculate Current Cart), every amount formatted in the cart's
+ * currency; "" when Wix sent none (and `discount` when nothing is off).
+ */
+export interface CartTotals {
+  subtotal: string;
+  /** Off the subtotal ("" when no discount applies); `discountNames` names them. */
+  discount: string;
+  discountNames: string[];
+  tax: string;
+  total: string;
+  /** Due at checkout, and left to pay in person or later ("" when nothing is). */
+  payNow: string;
+  payLater: string;
+}
+
+/** One line of a booking summary: an add-on ("+ Scalp massage × 2") with its price ("" when free). */
+export interface BookingSummaryLine {
+  label: string;
+  price: string;
+}
+
+/**
+ * What the visitor is about to book, as a summary beside the form renders it. Built from the
+ * selection; the totals are the selection's sum where every amount is known, and Wix's own
+ * calculation (`cartTotals`) of the visitor's current cart once it holds bookings.
+ */
+export interface BookingSummary {
+  serviceName: string;
+  /** "Mon, Jan 4 · 10:00 AM" for the selected slot, the course's first day for a course; "" until picked. */
+  dateTime: string;
+  /** The slot's location name (else the service's one location); "" when none. */
+  location: string;
+  /** The named staff member, else the slot's one staff member; "" for anyone. */
+  staff: string;
+  /** "1 hr 30 min": the chosen length, plus the minutes add-ons add; "" when unknown. */
+  duration: string;
+  participants: number;
+  /** The price as the CTA shows it (per person or for the booking, `priceCovers`). */
+  price: string;
+  priceFrom: boolean;
+  priceCovers: "person" | "booking";
+  /** The pre-discount price to show struck through ("" when no discount applies to `price`). */
+  basePrice: string;
+  /** The discount's name ("" when none); `discountAtCheckout`: its amount is only known at checkout. */
+  discountName: string;
+  discountAtCheckout: boolean;
+  /** The selected add-ons, one line each. */
+  addOns: BookingSummaryLine[];
+  /** The selection's total (price × participants when per person, plus add-ons); "" when an amount is unknown. */
+  subtotal: string;
+  /** Pay now and later for the selection: online — all of it (or the deposit) now; in person — all of it later. "" when unknown. */
+  payNow: string;
+  payLater: string;
+  /** Tax is added at checkout (Wix calculates it on the cart). */
+  taxAtCheckout: boolean;
+  /** The visitor's current cart as Wix calculated it (subtotal, tax, pay now / later); null while it holds no bookings or can't be read. */
+  cartTotals: CartTotals | null;
+  /**
+   * The plan paying for the booking (the picked plan row: its name, and what is left or what it
+   * includes); null/absent when none. While a plan pays, the selection's amounts are "" (Wix prices
+   * the add-ons and the plan at checkout).
+   */
+  plan?: { name: string; detail: string; kind: "owned" | "buy" } | null;
+}
+
+/** The visitor's current cart as the booking flow uses it. */
+export interface CartState {
+  /** Lines in the cart, of any app (0 when there is no cart). */
+  count: number;
+  /** How many of them are bookings. */
+  bookings: number;
+  /** Calculated totals once it holds bookings; null otherwise or until read. */
+  totals: CartTotals | null;
+  /** The cart has been read (false until then: wait before offering a promo code). */
+  loaded: boolean;
+}
+
+/** What addToCart() leaves: the bookings it created and the cart they are in. */
+export interface AddedToCart {
+  bookingIds: string[];
+  cartId: string | null;
+}
+
+/** One part of a multi-service slot: a service's appointment in the sequence. */
+export interface MultiServiceSlotPart {
+  serviceId: string;
+  scheduleId: string | null;
+  startLocal: string;
+  endLocal: string;
+  /** Staff able to take this part (may be empty: any staff member still books). */
+  staff: { id: string; name: string }[];
+}
+
+/** A time that fits every service back to back at one location (multi-service appointments). */
+export interface MultiServiceSlot {
+  /** Identity: start|end|location. */
+  key: string;
+  /** The first service's start and the last one's end, local "YYYY-MM-DDThh:mm:ss". */
+  startLocal: string;
+  endLocal: string;
+  dayKey: string;
+  label: string;
+  bookable: boolean;
+  location: ServiceLocation | null;
+  /** One per service, in the visitor's order. */
+  parts: MultiServiceSlotPart[];
+}
+
 /** The outcome of book(): either the browser is being redirected, or it's done. */
 export type BookingResult =
   | { kind: "redirect"; url: string }
   | { kind: "confirmed"; bookingId: string; orderId: string | null };
+
+/** The signed-in member as the booking flow needs them; the flow holds null for a visitor. */
+export interface BookingMember {
+  memberId: string;
+  /** The member's contact: the key Wix matches their existing bookings by. */
+  contactId: string;
+}
+
+/** A pricing plan the member owns that covers the service (one eCommerce existing membership). */
+export interface OwnedPlan {
+  /** The membership the cart line pays with (List Existing Memberships' opaque id). */
+  id: string;
+  /** The app that provides the membership (Wix Pricing Plans). */
+  appId: string;
+  name: string;
+  /** Credits or sessions left; null for an unlimited plan. */
+  creditsLeft: number | null;
+  /** What the plan started with; null for an unlimited plan or when unknown. */
+  creditsTotal: number | null;
+  /** Credits one booking of this service costs; null when Wix prices it at one (sessions, or unknown). */
+  creditCost: number | null;
+  /** The balance counts sessions (a punch card), not credits. */
+  sessionBased: boolean;
+  /** ISO instant the plan ends; null when it doesn't or it couldn't be read. */
+  expiresAt: string | null;
+}
+
+/** A pricing plan the visitor could buy to book the service with. */
+export interface PlanToBuy {
+  planId: string;
+  /** The plan's pricing variant (its cart line carries it); null for a plan with one price. */
+  pricingVariantId: string | null;
+  name: string;
+  description: string;
+  /** The plan's price, formatted ("$120", "Free"); "" when unknown. */
+  price: string;
+  /**
+   * The eCommerce benefit id that pays for the service once the plan is bought (List Purchasable
+   * Plans): the booking's cart line names it. "" when eCommerce gave none: the plan is sold through its
+   * own checkout.
+   */
+  benefitId: string;
+  /** What the plan grants for the service; null for an unlimited plan. */
+  included: { total: number | null; sessionBased: boolean; creditCost: number | null } | null;
+  /** The buyer picks a start date or fills a form at purchase: only the plan's own checkout can sell it. */
+  needsDetails: boolean;
+}
+
+/**
+ * A payment row a plan makes, beside "Pay online" / "Pay in person": "owned" — "Pay with <plan>"
+ * (`detail`: sessions or credits left and the end date; `cost`: what this booking takes); "buy" —
+ * a plan to buy (`detail`: what it includes; `cost`: its price). A disabled row is rendered with
+ * `disabledReason` and can't be picked.
+ */
+export interface PlanPaymentRow {
+  /** `plan:<membership id>` or `buy:<plan id>` — what setPlanChoice takes. */
+  id: string;
+  kind: "owned" | "buy";
+  label: string;
+  detail: string;
+  cost: string;
+  disabled: boolean;
+  disabledReason: string;
+  plan: OwnedPlan | null;
+  planToBuy: PlanToBuy | null;
+}
+
+/**
+ * The visitor already holds a confirmed booking of this class session or course. `confirm`: a
+ * member — show `title` and `message` as a step with "Book Anyways" (dismissAlreadyBooked) and "Go
+ * Back" (goBackFromAlreadyBooked); booking waits for it. A visitor: show `message` as a notice.
+ */
+export interface AlreadyBooked {
+  bookingId: string;
+  /** "9:00 am"; "" when unknown. */
+  startTime: string;
+  confirm: boolean;
+  title: string;
+  message: string;
+}
+
+/** A member's booking being moved to another time. */
+export interface RescheduledBooking {
+  bookingId: string;
+  /** The booking's revision, which the move sends; null when it has none. */
+  revision: string | null;
+  serviceId: string | null;
+  /** Only an appointment or a class session can move online. */
+  kind: "appointment" | "class" | "other";
+  /** The booked start (ISO); null when unreadable. */
+  startDate: string | null;
+  /** How long the booking runs (minutes, add-ons included): an appointment moves at this length; null when unreadable. */
+  durationMinutes?: number | null;
+  participants: number;
+  /** Add-ons booked with it: they stay, so the times listed fit them. */
+  addOnIds: string[];
+  /** The booked business location; the times open there. */
+  locationId: string | null;
+  /** A customer's own address the booking keeps; null when the location isn't one. */
+  customAddress: string | null;
+  /** When the pricing plan that paid for it ends (ISO): it can't move to a time that starts after. null when no plan paid, the plan never ends, or it couldn't be read. */
+  validUntil: string | null;
+  /**
+   * Wix's answer to whether the customer may move it: false when the policy doesn't allow it, or the
+   * service's price varies (by option, length, location, date or group size, or a "From" price), an add-on the service dropped, a service offered
+   * at several durations, or a back-to-back booking. null when unknown.
+   */
+  allowed?: boolean | null;
+}
+
+/**
+ * Where a reschedule stands: `loading`, `ready` (pick a time, then confirmReschedule()); the rest stop it
+ * with `reschedule.message`: `loginRequired`, `notFound`, `accessDenied`, `failed`, `wrongService`
+ * (the booking is another service's), `notReschedulable` (not an appointment or a class, or Wix doesn't allow it).
+ */
+export type RescheduleStatus = "loading" | "ready" | "loginRequired" | "notFound" | "accessDenied" | "failed" | "wrongService" | "notReschedulable";
+
+/** The reschedule state of a booking surface opened with `?bookingId=`. */
+export interface RescheduleState {
+  status: RescheduleStatus;
+  booking: RescheduledBooking | null;
+  /** The sentence for the status ("Log in to reschedule your booking."); after a move, "Your booking has been rescheduled"; "" while loading or ready. */
+  message: string;
+  /** The move went through. */
+  done: boolean;
+}

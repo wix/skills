@@ -19,11 +19,11 @@ async function loadTransport(path, respond) {
     for (const [name, value] of Object.entries(exports)) this.setExport(name, value);
   });
   const mocks = {
-    '@wix/bookings': stub(Object.fromEntries(['availabilityTimeSlots', 'eventTimeSlots', 'bookings', 'bookingsSettings', 'services'].map((name) => [name, {}]))),
+    '@wix/bookings': stub(Object.fromEntries(['availabilityTimeSlots', 'eventTimeSlots', 'bookings', 'bookingsSettings', 'services', 'timeSlotsConfiguration'].map((name) => [name, {}]))),
     '@wix/auto_sdk_ecom_cart-v-2': stub({ createCart() {}, calculateCart() {}, placeOrder() {} }),
     '@wix/redirects': stub({ redirects: {} }),
-    sdk: stub({ wixModule: (module) => module, wixFetch: async (path) => ({ ok: true, json: () => request(path) }) }),
-    client: stub({ wixRequest: request }),
+    sdk: stub({ wixAuth: () => null, wixModule: (module) => module, wixFetch: async (path) => ({ ok: true, json: () => request(path) }) }),
+    client: stub({ loadTokens: () => ({ role: 'member' }), wixRequest: request }),
   };
   const modules = new Map();
   async function load(url) {

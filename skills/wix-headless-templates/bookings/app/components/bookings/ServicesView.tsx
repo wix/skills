@@ -1,9 +1,11 @@
-// REFERENCE listing surface: category + location filters, services grid, load-more, on the @theme
-// tokens. Correct and complete; per the skill's model you design and build your own on useServices.
+// REFERENCE listing surface: category + location filters, services grid (group size, and each card's
+// next available time when `showNextAvailable`), load-more, on the @theme tokens. Correct and complete;
+// per the skill's model you design and build your own on useServices.
 import type { ComponentType, ReactNode } from "react";
 import { useServices } from "../../hooks/bookings/useServices";
 import { OTHER_LOCATIONS_ID } from "../../wix/bookings/services-store";
-import type { BookingCategory, LocationOption, ServiceSummary, Weekday } from "../../wix/bookings/types";
+import { dayLabel, withSlotParams } from "../../wix/bookings/booking-core";
+import type { BookingCategory, LocationOption, ServiceSummary, Slot, Weekday } from "../../wix/bookings/types";
 
 export interface LinkLikeProps {
   href: string;
@@ -37,42 +39,54 @@ export function PriceLine({ service }: { service: ServiceSummary }) {
 
 export interface ServiceCardProps {
   service: ServiceSummary;
+  /** The card's next bookable time (useServices' `nextAvailable[service.id]`): a Slot, null for none, undefined while loading / not shown. */
+  nextAvailable?: Slot | null;
   serviceHref?: (slug: string) => string;
   LinkComponent?: ComponentType<LinkLikeProps>;
 }
 
 export function ServiceCard({
   service,
+  nextAvailable,
   serviceHref = (slug) => `/services/${slug}`,
   LinkComponent = PlainLink,
 }: ServiceCardProps) {
   return (
-    <LinkComponent href={serviceHref(service.slug)} className="group block no-underline">
-      <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-secondary">
-        {service.imageUrl && (
-          <img
-            src={service.imageUrl}
-            alt={service.name}
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
+    <div>
+      <LinkComponent href={serviceHref(service.slug)} className="group block no-underline">
+        <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-secondary">
+          {service.imageUrl && (
+            <img
+              src={service.imageUrl}
+              alt={service.name}
+              loading="lazy"
+              className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
+            />
+          )}
+          <span className="absolute left-3 top-3 flex gap-1">
+            <span className="rounded-control bg-background/90 px-3 py-1 text-xs font-semibold text-foreground backdrop-blur">{TYPE_LABEL[service.type]}</span>
+            {service.conferencing && <span className="rounded-control bg-background/90 px-3 py-1 text-xs font-semibold text-foreground backdrop-blur">Online</span>}
+          </span>
+        </div>
+        <p className="mt-3 text-sm font-medium text-foreground">{service.name}</p>
+        {service.tagLine && <p className="mt-0.5 text-xs text-muted-foreground">{service.tagLine}</p>}
+        <p className="mt-1 text-sm text-muted-foreground">
+          {service.durationLabel ? `${service.durationLabel} · ` : ""}
+          <PriceLine service={service} />
+        </p>
+        {service.offeredDays.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">{service.offeredDays.map((d) => DAY_SHORT[d]).join(", ")}</p>}
+        {service.groupSize != null && <p className="mt-0.5 text-xs text-muted-foreground">Up to {service.groupSize} {service.groupSize === 1 ? "person" : "people"}</p>}
+        {service.locations.length > 0 && service.locations[0].name && (
+          <p className="mt-0.5 text-xs text-muted-foreground">{service.locations.map((l) => l.name).filter(Boolean).join(" · ")}</p>
         )}
-        <span className="absolute left-3 top-3 flex gap-1">
-          <span className="rounded-control bg-background/90 px-3 py-1 text-xs font-semibold text-foreground backdrop-blur">{TYPE_LABEL[service.type]}</span>
-          {service.conferencing && <span className="rounded-control bg-background/90 px-3 py-1 text-xs font-semibold text-foreground backdrop-blur">Online</span>}
-        </span>
-      </div>
-      <p className="mt-3 text-sm font-medium text-foreground">{service.name}</p>
-      {service.tagLine && <p className="mt-0.5 text-xs text-muted-foreground">{service.tagLine}</p>}
-      <p className="mt-1 text-sm text-muted-foreground">
-        {service.durationLabel ? `${service.durationLabel} · ` : ""}
-        <PriceLine service={service} />
-      </p>
-      {service.offeredDays.length > 0 && <p className="mt-0.5 text-xs text-muted-foreground">{service.offeredDays.map((d) => DAY_SHORT[d]).join(", ")}</p>}
-      {service.locations.length > 0 && service.locations[0].name && (
-        <p className="mt-0.5 text-xs text-muted-foreground">{service.locations.map((l) => l.name).filter(Boolean).join(" · ")}</p>
+      </LinkComponent>
+      {/* Its own link (a link can't sit inside the card's): the service page opens with this time picked. */}
+      {nextAvailable && (
+        <a href={withSlotParams(serviceHref(service.slug), nextAvailable)} className="mt-1 inline-block text-xs text-foreground underline">
+          Next available: {dayLabel(nextAvailable.dayKey)} · {nextAvailable.label}
+        </a>
       )}
-    </LinkComponent>
+    </div>
   );
 }
 
@@ -84,6 +98,8 @@ export interface ServicesViewProps {
   initialCategoryId?: string | null;
   initialLocationId?: string | null;
   emptyMessage?: string;
+  /** Ask for each eligible card's next available time (one call per service, a few at a time). Default false. */
+  showNextAvailable?: boolean;
   serviceHref?: ServiceCardProps["serviceHref"];
   LinkComponent?: ComponentType<LinkLikeProps>;
   CardComponent?: ComponentType<ServiceCardProps>;
@@ -104,6 +120,7 @@ export default function ServicesView({
   initialCategoryId,
   initialLocationId,
   emptyMessage = "No services yet — check back soon.",
+  showNextAvailable = false,
   serviceHref,
   LinkComponent,
   CardComponent = ServiceCard,
@@ -120,8 +137,9 @@ export default function ServicesView({
     hasMore,
     loadingMore,
     loadMore,
+    nextAvailable,
     error,
-  } = useServices({ initialServices, initialHasMore, initialCategories, initialLocations, initialCategoryId, initialLocationId });
+  } = useServices({ initialServices, initialHasMore, initialCategories, initialLocations, initialCategoryId, initialLocationId, nextAvailable: showNextAvailable });
 
   const locationOptions = locations.length + (hasOtherLocations ? 1 : 0);
   // A chosen business location carries into the service page (`?location=`), which opens on its times.
@@ -176,7 +194,7 @@ export default function ServicesView({
         <>
           <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
             {services.map((s) => (
-              <CardComponent key={s.id} service={s} serviceHref={hrefFor} LinkComponent={LinkComponent} />
+              <CardComponent key={s.id} service={s} nextAvailable={nextAvailable[s.id]} serviceHref={hrefFor} LinkComponent={LinkComponent} />
             ))}
           </div>
           {hasMore && (

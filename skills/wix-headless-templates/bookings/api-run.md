@@ -49,19 +49,47 @@ async function run() {
   const NS = '@wix/pricing-plans';
   const plans = plan.plans || [];
 
-  // A price by option: `choices` with a `name`, `minutes` (by length), `location` (by business location)
-  // or `days` (by day and time, with both `from` and `to` "HH:mm" or neither) each.
-  const choicesOf = (s) => ((s.price && s.price.choices) || []).filter((c) => c.price != null && (c.name || c.minutes || c.location || (c.days || []).length));
+  // A price by option: `choices` with a `name`, `minutes` (by length), `location` (by business location),
+  // `days` (by day and time, with both `from` and `to` "HH:mm" or neither), `months` (1 to 12), `dates`
+  // ({ start, end, everyYear? }, "YYYY-MM-DD") or `minParticipants` (by group size, with an optional
+  // `maxParticipants`) each.
+  const whenKinds = (c) => [(c.days || []).length > 0, (c.months || []).length > 0, c.dates != null].filter(Boolean).length;
+  const choicesOf = (s) => ((s.price && s.price.choices) || []).filter((c) => c.price != null && (c.name || c.minutes || c.location || whenKinds(c) || c.minParticipants != null));
   const every = (s, ok) => choicesOf(s).length > 0 && choicesOf(s).every(ok);
   const byLength = (s) => every(s, (c) => c.minutes != null);
   const byLocation = (s) => every(s, (c) => c.location);
-  const byTime = (s) => every(s, (c) => (c.days || []).length);
+  const byTime = (s) => every(s, (c) => whenKinds(c) > 0);
+  const byGroup = (s) => every(s, (c) => c.minParticipants != null);
+  // A group appointment: one booking holds groupSize.min (default 1) to groupSize.max people.
+  const isGroup = (s) => s.type === 'APPOINTMENT' && s.groupSize != null;
+  // "YYYY-MM-DD" (or with a time) → local "YYYY-MM-DDThh:mm:ss"; null for a date that doesn't exist.
+  const localDate = (v, time) => {
+    const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2})(:\d{2})?)?$/.exec(String(v || ''));
+    const day = m && new Date(`${m[1]}T00:00:00Z`);
+    if (!m || isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== m[1]) return null;
+    return `${m[1]}T${m[2] ? m[2] + (m[3] || ':00') : time}`;
+  };
+  // The rate a service gets (the same precedence as `payment` below).
+  const rateOf = (s) => (s.price != null && typeof s.price === 'object' ? (s.price.monthly != null ? 'SUBSCRIPTION' : 'VARIED')
+    : s.priceText ? 'CUSTOM' : s.free || s.price == null ? 'NO_FEE' : 'FIXED');
+  // A discount rule's name and dates ("YYYY-MM-DD" is UTC midnight; an end date runs to the end of the day).
+  const discountName = (s) => String(s.discount.name || `${s.name} offer`).slice(0, 50);
+  const iso = (v, end) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? `${v}T${end ? '23:59:59' : '00:00:00'}.000Z` : String(v));
+  const staffList = (plan.staff || []).map((e) => (typeof e === 'string' ? { name: e } : { name: e.name, gender: e.gender && String(e.gender).toUpperCase() }));
   // The business locations a service is offered at: `location`, `locations` and a price by location's.
   const placesOf = (s) => [...new Set([...list(s.locations), ...list(s.location), ...(byLocation(s) ? choicesOf(s).map((c) => c.location) : [])])];
 
   // Plan mistakes stop the run before any write. The seed script (seed-bookings.mjs) has the keys this
   // function leaves out: run it instead for those.
   for (const key of ['formFields']) if (plan[key]) throw new Error(`plan key "${key}" is not supported here; run seed-bookings.mjs instead`);
+  // Wix has no public call for these: the owner turns them on in the dashboard.
+  if (plan.multiServiceAppointments != null) throw new Error('plan key "multiServiceAppointments": multi-service appointments are turned on in the dashboard (Booking Settings); Wix has no public call to set them, and the multi-service page doesn\'t need the setting. Drop this key (turning it on is optional advice for the owner)');
+  for (const key of ['genderSelection', 'allowGenderSelection']) if (plan[key] != null) throw new Error(`plan key "${key}": the owner's "any female / any male staff member" setting is turned on in the dashboard; Wix has no public call to set it, and the booking page doesn't need it. Give staff a "gender" in "staff" and drop this key`);
+  for (const e of staffList) {
+    if (!e.name) throw new Error('staff: every staff member needs a name');
+    if (e.gender && !['FEMALE', 'MALE', 'NON_BINARY'].includes(e.gender)) throw new Error(`staff "${e.name}": gender must be one of FEMALE, MALE, NON_BINARY`);
+  }
+  const inPlans = new Set(plans.flatMap((p) => list(p.services)));
   for (const s of plan.services) {
     for (const key of ['waiver']) if (s[key] != null) throw new Error(`service "${s.name}": "${key}" is not supported here; run seed-bookings.mjs instead`);
     if (Array.isArray(s.weekly) || [...list(s.sessions), ...list(s.weekly)].some((e) => e.location)) throw new Error(`service "${s.name}": a list of "weekly" entries or a session "location" is not supported here; run seed-bookings.mjs instead`);
@@ -70,7 +98,40 @@ async function run() {
     if (s.type === 'COURSE' && placesOf(s).length > 1) throw new Error(`service "${s.name}": a COURSE is held at one location; give it one "location"`);
     if (s.policyText != null && !(typeof s.policyText === 'string' && s.policyText.trim() && s.policyText.length <= 2500)) throw new Error(`service "${s.name}": policyText must be text of at most 2500 characters`);
     if (s.bookingOpensDaysBefore != null && !(Number.isInteger(Number(s.bookingOpensDaysBefore)) && Number(s.bookingOpensDaysBefore) > 0)) throw new Error(`service "${s.name}": bookingOpensDaysBefore must be a positive whole number of days`);
+    if (s.reschedule != null && typeof s.reschedule !== 'boolean') throw new Error(`service "${s.name}": reschedule is true (clients may move their booking online) or false`);
     if (byTime(s) && choicesOf(s).some((c) => (c.from == null) !== (c.to == null))) throw new Error(`service "${s.name}": a price by day and time needs both "from" and "to" on a choice, or neither for the whole day`);
+    if (byTime(s) && choicesOf(s).some((c) => whenKinds(c) !== 1 || ((c.from != null || c.to != null) && !(c.days || []).length))) throw new Error(`service "${s.name}": a price by when needs one of "days" (with "from" / "to"), "months" or "dates" on each choice`);
+    if (byTime(s) && choicesOf(s).some((c) => c.months && (c.months.some((m) => !(Number.isInteger(m) && m >= 1 && m <= 12)) || new Set(c.months).size !== c.months.length))) throw new Error(`service "${s.name}": a price by month needs "months" as different whole numbers from 1 to 12`);
+    if (byTime(s) && choicesOf(s).some((c) => c.dates && (!localDate(c.dates.start, '00:00:00') || !localDate(c.dates.end, '23:59:59') || localDate(c.dates.start, '00:00:00') > localDate(c.dates.end, '23:59:59')))) throw new Error(`service "${s.name}": a price by date range needs "dates" as { "start", "end" } real dates "YYYY-MM-DD", the end not before the start`);
+    const whole = (n) => Number.isInteger(Number(n)) && Number(n) >= 1 && Number(n) <= 999;
+    if (byGroup(s) && choicesOf(s).some((c) => !whole(c.minParticipants) || (c.maxParticipants != null && (!whole(c.maxParticipants) || c.maxParticipants < c.minParticipants)))) throw new Error(`service "${s.name}": a price by group size needs minParticipants (and maxParticipants, not below it) as whole numbers from 1 to 999`);
+    if (byGroup(s) && isGroup(s) && Number(s.groupSize.max) > 999) throw new Error(`service "${s.name}": a price by group size reaches 999 people, so groupSize.max can be 999 at most`);
+    if (byGroup(s) && s.type === 'APPOINTMENT' && !isGroup(s)) throw new Error(`service "${s.name}": a price by group size is for a CLASS or a COURSE, or an APPOINTMENT with "groupSize" (more than one person per booking)`);
+    if (s.type === 'APPOINTMENT' && s.capacity != null && Number(s.capacity) !== 1) throw new Error(`service "${s.name}": an appointment holds one booking per time (Wix: capacity 1); for several people in one booking give it "groupSize": { "min", "max" }`);
+    if (s.groupSize != null) {
+      const min = Number(s.groupSize.min ?? 1);
+      const max = Number(s.groupSize.max);
+      if (s.type !== 'APPOINTMENT') throw new Error(`service "${s.name}": groupSize is for an APPOINTMENT (a group appointment); a class or a course takes "capacity"`);
+      if (!(Number.isInteger(min) && min >= 1) || !(Number.isInteger(max) && max >= 2 && max <= 1000) || min > max) throw new Error(`service "${s.name}": groupSize needs "max" as a whole number from 2 to 1000 and "min" (default 1) from 1 up to "max"`);
+      if (s.maxParticipants != null && Number(s.maxParticipants) < min) throw new Error(`service "${s.name}": maxParticipants (${s.maxParticipants}) is below groupSize.min (${min}), so no group could book; raise it to at least ${min} or leave it out`);
+    }
+    if (s.waitlist != null && (!(Number.isInteger(Number(s.waitlist)) && Number(s.waitlist) >= 1) || s.type === 'APPOINTMENT')) throw new Error(`service "${s.name}": waitlist is a positive whole number of spots on a CLASS or a COURSE`);
+    if (s.payment != null && !['online', 'inPerson', 'both', 'plan'].includes(s.payment)) throw new Error(`service "${s.name}": payment must be one of "online", "inPerson", "both", "plan"`);
+    if (s.payment === 'plan') {
+      // Wix takes no plan for manual approval or a group appointment; a deposit and a monthly price are paid online.
+      if (s.requireManualApproval || isGroup(s) || s.deposit || rateOf(s) === 'SUBSCRIPTION' || s.onlineBooking === false) throw new Error(`service "${s.name}": payment "plan" can't go with requireManualApproval, groupSize, a deposit, a monthly price or onlineBooking: false`);
+      if (!inPlans.has(s.name)) throw new Error(`service "${s.name}": payment "plan" needs a plan in "plans" whose "services" names it`);
+    }
+    if (s.discount != null) {
+      const d = s.discount;
+      if ((d.percent == null) === (d.amount == null)) throw new Error(`service "${s.name}": discount needs one of "percent" or "amount"`);
+      if (d.percent != null && !(d.percent >= 0.1 && d.percent <= 100)) throw new Error(`service "${s.name}": discount percent must be from 0.1 to 100`);
+      if (d.amount != null && !(d.amount > 0 && (typeof s.price !== 'number' || d.amount < s.price))) throw new Error(`service "${s.name}": discount amount must be above 0 and below the price`);
+      if (d.name != null && !(String(d.name).trim() && String(d.name).length <= 50)) throw new Error(`service "${s.name}": discount name must be text of at most 50 characters`);
+      if ((d.start != null && isNaN(new Date(iso(d.start)).getTime())) || (d.end != null && isNaN(new Date(iso(d.end, true)).getTime())) || (d.start != null && d.end != null && new Date(iso(d.start)) >= new Date(iso(d.end, true)))) throw new Error(`service "${s.name}": discount start / end must be "YYYY-MM-DD" dates, the end after the start`);
+      if (!['FIXED', 'VARIED'].includes(rateOf(s))) throw new Error(`service "${s.name}": discount needs a fixed or varied price (a free, quoted or monthly price has nothing the checkout discounts)`);
+      if (s.payment === 'inPerson' || s.onlineBooking === false) throw new Error(`service "${s.name}": discount is taken off at the Wix checkout, so the service must be paid online`);
+    }
     if (s.onlineBooking === false && (s.deposit || (s.price && s.price.monthly != null))) throw new Error(`service "${s.name}": a service not booked online is paid in person, so it can't take a deposit or a monthly price`);
   }
   for (const p of plans) {
@@ -84,6 +145,7 @@ async function run() {
       const s = plan.services.find((x) => x.name === n);
       if (!s) throw new Error(`plan "${p.name}" names service "${n}", which is not in the plan's "services"`);
       if (s.requireManualApproval) throw new Error(`plan "${p.name}": service "${n}" requires manual approval, and Wix can't take a plan for such a service`);
+      if (isGroup(s)) throw new Error(`plan "${p.name}": service "${n}" is a group appointment (groupSize), and Wix can't take a plan for one`);
     }
   }
 
@@ -95,7 +157,8 @@ async function run() {
   const currency = plan.currency || (await api('GET', '/site-properties/v4/properties')).properties.paymentCurrency;
   const money = (n) => ({ value: String(n), currency });
 
-  // Staff: a new install makes the first staff member in the background. The plan's names are added.
+  // Staff: a new install makes the first staff member in the background. The plan's names are added, with
+  // their gender; one the site has with no gender gets it (a gender already set is kept).
   const readStaff = async () => (await api('POST', '/bookings/v1/staff-members/query',
     { query: {}, fields: ['RESOURCE_DETAILS'] })).staffMembers || [];
   let staff = [];
@@ -104,10 +167,14 @@ async function run() {
     if (!staff.length) await wait(2000);
   }
   const firstStaff = staff[0].resourceId;
-  const wantedStaff = [...new Set([...(plan.staff || []), ...plan.services.flatMap((s) => list(s.staff))])];
+  const wantedStaff = [...new Set([...staffList.map((e) => e.name), ...plan.services.flatMap((s) => list(s.staff))])];
   for (const name of wantedStaff) {
-    if (!staff.some((m) => m.name === name)) {
-      await api('POST', '/bookings/v1/staff-members', { staffMember: { name }, fields: ['RESOURCE_DETAILS'] });
+    const gender = (staffList.find((e) => e.name === name) || {}).gender;
+    const have = staff.find((m) => m.name === name);
+    if (!have) {
+      await api('POST', '/bookings/v1/staff-members', { staffMember: { name, ...(gender ? { gender } : {}) }, fields: ['RESOURCE_DETAILS'] });
+    } else if (gender && !['FEMALE', 'MALE', 'NON_BINARY'].includes(have.gender)) {
+      await api('PATCH', `/bookings/v1/staff-members/${have.id}`, { staffMember: { id: have.id, revision: have.revision, gender } });
     }
   }
   for (let i = 0; i < 10 && wantedStaff.some((n) => !staff.find((m) => m.name === n)?.resourceId); i++) {
@@ -175,12 +242,13 @@ async function run() {
   // A waitlist, a limit of seats in one booking, policy text or how far ahead booking opens is a booking
   // policy of the service, made only for a service being created.
   const policyId = {};
-  for (const s of wanted.filter((x) => x.waitlist != null || x.maxParticipants != null || x.policyText || x.bookingOpensDaysBefore)) {
+  for (const s of wanted.filter((x) => x.waitlist != null || x.maxParticipants != null || x.groupSize != null || x.policyText || x.bookingOpensDaysBefore || x.reschedule === true)) {
     policyId[s.name] = (await api('POST', '/bookings/v1/booking-policies', { bookingPolicy: { name: `${s.name} policy`,
       ...(s.waitlist != null ? { waitlistPolicy: { enabled: true, capacity: s.waitlist, reservationTimeInMinutes: 10 } } : {}),
-      ...(s.maxParticipants != null ? { participantsPolicy: { enabled: true, maxParticipantsPerBooking: s.maxParticipants } } : {}),
+      ...(s.maxParticipants != null || s.groupSize != null ? { participantsPolicy: { enabled: true, maxParticipantsPerBooking: s.maxParticipants ?? s.groupSize.max } } : {}),
       ...(s.policyText ? { customPolicyDescription: { enabled: true, description: s.policyText } } : {}),
-      ...(s.bookingOpensDaysBefore ? { limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: s.bookingOpensDaysBefore * 1440 } } : {}) } })).bookingPolicy.id;
+      ...(s.bookingOpensDaysBefore ? { limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: s.bookingOpensDaysBefore * 1440 } } : {}),
+      ...(s.reschedule === true ? { reschedulePolicy: { enabled: true, limitLatestReschedule: false, latestRescheduleInMinutes: 1440 } } : {}) } })).bookingPolicy.id;
   }
   const services = wanted.map((s) => ({
     type: s.type, name: s.name, description: s.description, tagLine: s.tagLine,
@@ -194,7 +262,9 @@ async function run() {
     ...(policyId[s.name] ? { bookingPolicy: { id: policyId[s.name] } } : {}),
     ...(s.type === 'APPOINTMENT'
       ? { schedule: { availabilityConstraints: { sessionDurations: byLength(s) ? choicesOf(s).map((c) => c.minutes) : [s.duration || 60] } },
-          staffMemberIds: staffIds(s) }
+          staffMemberIds: staffIds(s),
+          // A group appointment: one booking holds min to max people; the capacity stays 1.
+          ...(isGroup(s) ? { multipleParticipants: { enabled: true, minGroupSize: s.groupSize.min || 1, maxGroupSize: s.groupSize.max } } : {}) }
       : {})
   }));
   const created = services.length ? await api('POST', '/bookings/v2/bulk/services/create', { services, returnEntity: true }) : { results: [] };
@@ -215,7 +285,7 @@ async function run() {
   }
 
   // A price by option: one option, and one variant for each choice with its price. Wix does not
-  // derive the variants. A choice by length needs a name; by location or by time, the option has no data.
+  // derive the variants. A choice by length needs a name; by location, by time or by group size, the option has no data.
   const uuid = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
   const lengthName = (m) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} hr` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
   let priceOptions = 0;
@@ -224,11 +294,18 @@ async function run() {
     const optionId = uuid();
     const option = byLocation(s) ? { id: optionId, type: 'LOCATION' }
       : byTime(s) ? { id: optionId, type: 'DATE_TIME' }
+      : byGroup(s) ? { id: optionId, type: 'NUMBER_OF_PARTICIPANTS' }
       : byLength(s) ? { id: optionId, type: 'DURATION', durationData: { name: s.price.option || 'Duration' } }
       : { id: optionId, type: 'CUSTOM', customData: { name: s.price.option || 'Option', choices: choicesOf(s).map((c) => c.name) } };
     const choice = (c) => byLocation(s) ? { optionId, businessLocationId: locationId[c.location] }
-      : byTime(s) ? { optionId, dateTime: { ruleType: 'HOURS_AND_DAYS', ...(c.name ? { name: c.name } : {}),
-          hoursAndDaysRule: { days: c.days.map((d) => d.toUpperCase()), ...(c.from ? { startTime: c.from } : {}), ...(c.to ? { endTime: c.to } : {}) } } }
+      : byTime(s) ? { optionId, dateTime: { ...(c.name ? { name: c.name } : {}),
+          ...((c.months || []).length ? { ruleType: 'MONTHS', monthsRule: { months: c.months } }
+            : c.dates ? { ruleType: 'DATE_RANGE', dateRangeRule: { localStartDate: localDate(c.dates.start, '00:00:00'),
+                localEndDate: localDate(c.dates.end, '23:59:59'), ...(c.dates.everyYear ? { repeatsAnnually: true } : {}) } }
+            : { ruleType: 'HOURS_AND_DAYS', hoursAndDaysRule: { days: c.days.map((d) => d.toUpperCase()),
+                ...(c.from ? { startTime: c.from } : {}), ...(c.to ? { endTime: c.to } : {}) } }) } }
+      : byGroup(s) ? { optionId, participantRange: { minParticipants: Number(c.minParticipants),
+          maxParticipants: Number(c.maxParticipants != null ? c.maxParticipants : 999), ...(c.name ? { name: c.name } : {}) } }
       : byLength(s) ? { optionId, duration: { minutes: c.minutes, name: c.name || lengthName(c.minutes) } } : { optionId, custom: c.name };
     try {
       await api('POST', '/bookings/v1/serviceOptionsAndVariants', { serviceOptionsAndVariants: { serviceId: m.item.id,
@@ -375,6 +452,65 @@ async function run() {
     }
   }
 
+  // Paid only with a plan (payment 'plan'): once a plan links it, online and in person go off. Create
+  // Service needs one of them on, so this waits for the link. pricingPlanIds is read-only: not sent back.
+  const planOnly = [];
+  for (const m of made.filter((x) => x.plan.payment === 'plan')) {
+    const result = { name: m.plan.name, done: false, error: null };
+    planOnly.push(result);
+    try {
+      if (!planResults.some((r) => r.linked.includes(m.plan.name) || r.pending.includes(m.plan.name))) throw new Error('no plan linked it, so it stays payable online');
+      const { service } = await api('GET', `/bookings/v2/services/${m.item.id}`);
+      const { pricingPlanIds, discountInfo, ...pay } = service.payment || {};
+      await api('PATCH', `/bookings/v2/services/${m.item.id}`, { service: { id: m.item.id, revision: service.revision,
+        payment: { ...pay, options: { ...(pay.options || {}), online: false, inPerson: false, deposit: false, pricingPlan: true } } } });
+      result.done = true;
+    } catch (e) {
+      result.error = String(e.message).slice(0, 200);
+    }
+  }
+
+  // Automatic discounts: one eCommerce discount rule per service that asks for one, on that service only
+  // (a Bookings catalog item: the service id). A rule with the same name is reused. `shown` says whether
+  // the service lists it (payment.discountInfo).
+  const discounts = [];
+  const wantDiscount = made.filter((x) => x.plan.discount);
+  if (wantDiscount.length) {
+    let haveRules = null;
+    try {
+      haveRules = (await api('POST', '/ecom/v1/discount-rules/query', { query: { filter: { name: { $in: wantDiscount.map((m) => discountName(m.plan)) } }, cursorPaging: { limit: 100 } } })).discountRules || [];
+    } catch (e) {
+      for (const m of wantDiscount) discounts.push({ service: m.plan.name, name: discountName(m.plan), id: null, existing: false, shown: false, error: `the discount rules couldn't be read: ${String(e.message).slice(0, 200)}` });
+    }
+    for (const m of haveRules ? wantDiscount : []) {
+      const d = m.plan.discount;
+      const result = { service: m.plan.name, name: discountName(m.plan), id: null, existing: false, shown: false, error: null };
+      discounts.push(result);
+      try {
+        const found = haveRules.find((r) => r.name === result.name);
+        result.existing = !!found;
+        result.id = found ? found.id : (await api('POST', '/ecom/v1/discount-rules', { discountRule: { name: result.name, active: true,
+          ...(d.start || d.end ? { activeTimeInfo: { ...(d.start ? { start: iso(d.start) } : {}), ...(d.end ? { end: iso(d.end, true) } : {}) } } : {}),
+          discounts: { values: [{ targetType: 'SPECIFIC_ITEMS',
+            specificItemsInfo: { scopes: [{ id: `specific_${BOOKINGS_APP}`, type: 'CATALOG_ITEM', catalogItemFilter: { catalogAppId: BOOKINGS_APP, catalogItemIds: [m.item.id] } }] },
+            ...(d.percent != null ? { discountType: 'PERCENTAGE', percentage: d.percent } : { discountType: 'FIXED_AMOUNT', fixedAmount: String(d.amount) }) }] } } })).discountRule.id;
+      } catch (e) {
+        result.error = String(e.message).slice(0, 200);
+      }
+    }
+    const withRule = discounts.filter((r) => r.id);
+    if (withRule.length) {
+      const ids = withRule.map((r) => made.find((m) => m.plan.name === r.service).item.id);
+      const read = await api('POST', '/bookings/v2/services/query', { query: { filter: { id: { $in: ids } }, paging: { limit: 100 } },
+        conditionalFields: ['DISCOUNT_INFO_DETAILS'] }).catch(() => ({}));
+      for (const r of withRule) {
+        const id = made.find((m) => m.plan.name === r.service).item.id;
+        const sv = (read.services || []).find((x) => x.id === id);
+        r.shown = !!(sv && sv.payment && sv.payment.discountInfo && sv.payment.discountInfo.discountName);
+      }
+    }
+  }
+
   // Images: imageUrl or imageMediaId on a service. The revision is read just before the change: the
   // price option and the add-on groups have moved it on since the create.
   let images = 0;
@@ -396,7 +532,7 @@ async function run() {
 
   return { services: [...made, ...reused].map((m) => ({ id: m.item.id, name: m.item.name || m.plan.name, slug: (m.item.mainSlug || {}).name, type: m.item.type || m.plan.type })),
     staff: staff.map((m) => m.name), categories: Object.keys(categoryId), locations: Object.keys(locationId),
-    priceOptions, addOnGroups, sessions, images, plans: planResults, failed,
+    priceOptions, addOnGroups, sessions, images, plans: planResults, planOnly, discounts, failed,
     // Already on the site under that name: reused, not changed.
     preexisting: reused.map((m) => m.plan.name),
     // Services left without their price option: they book at the default price.
@@ -404,21 +540,30 @@ async function run() {
 }
 ```
 
-The plan accepts `currency`, `staff` names and `locations` at the top. A service has a `type` of
+The plan accepts `currency`, `staff` (names, or `{ name, gender }` with `FEMALE`, `MALE` or `NON_BINARY`) and `locations` at the top. A service has a `type` of
 `APPOINTMENT`, `CLASS` or `COURSE`, a `category`, and one price form: `price` as a number, `price: { from }`,
 `price: { option, choices }` (a price for each choice: `name` and `price`, or `minutes` and `price` for a price
-by length), `price: { monthly, payments }` (a course paid each month from `firstPayment` or `weekly.start`,
+by length, `location` for a price by location, `days` for a price by day and time, `months` (1 to 12) for a price by
+month, `dates: { start, end, everyYear }` ("YYYY-MM-DD") for a price by date range, or `minParticipants`,
+an optional `maxParticipants` and an optional `name` for a price by group size on a class, a course or a group appointment), `price: { monthly, payments }` (a course paid each month from `firstPayment` or `weekly.start`,
 "YYYY-MM-DD"), `priceText`, or `free: true`. A service
-with a price can have `payment`: `online` (the default), `inPerson` or `both`. `addOns` is a list of groups,
+with a price can have `payment`: `online` (the default), `inPerson`, `both`, or `plan` (paid only with a pricing plan
+that names it; switched once the plan is linked, reported in `planOnly`). `discount: { name, percent | amount, start, end }`
+on a service paid online is an automatic discount on that service (an eCommerce discount rule; `discounts[].shown`
+says whether the service lists it). `addOns` is a list of groups,
 each with `group`, `prompt`, `max` and `items` (`name`, `price`, and `minutes` for an add-on that adds time).
 It can also have `tagLine`, `deposit` (paid online, so the service is paid online only) with `payInFull`, `duration` in minutes,
-`capacity`, `waitlist`, `maxParticipants`, `requireManualApproval`, `staff`, `location`, and an
+`capacity`, `waitlist` (a class or a course), `maxParticipants`, `requireManualApproval`, `staff`, `location`, and an
 image as `imageUrl` or as `imageMediaId`, the id of a file in the Media Manager of the site.
-`atCustomer: true` puts an appointment at the customer's place (the booking form asks for their
+`groupSize: { min, max }` makes an appointment a group appointment: one booking holds `min` (default 1) to
+`max` people (2 to 1000) and fills the time; it can't be paid with a plan. `atCustomer: true` puts an appointment at the customer's place (the booking form asks for their
 address). A business that serves both at its own address and at the customer's gets two services:
 one with `location`, one with `atCustomer` (one service with both shows each time twice and asks every
 visitor for an address). A class or a
 course gets its sessions from `weekly`; a class also from `sessions`. The times are local times, in the future.
+The owner's settings for multi-service appointments and for "any female / any male staff" have no public call: the plan keys stop the
+run. The pages don't need them (the multi-service page works once mounted; the gender choice follows the staff's genders); turning them on in the dashboard is optional advice for the owner. The keys this function leaves out (`formFields`, `waiver`,
+weekly lists and session locations) and the test-only member plan are in `seed-bookings.mjs` (`SEED.md`).
 
 `plans` at the top are pricing plans, each linked to the services it pays for: `name`, `price`,
 `services` (names from `services`, none with `requireManualApproval`), `sessions` per period (omit
@@ -429,9 +574,16 @@ result's `plans[]` says per plan which services show the plan (`linked`), which 
 
 ## Step 5: what the pages import
 
-- The list of services: `createServicesStore(options)` in `/js/wix/services-store.js`.
-- The booking of one service: `createBookingFlowStore(service)` in `/js/wix/booking-flow-store.js`.
+What each step of booking must let the visitor do is in `FLOW.md`; these are the names that do it.
+
+- The list of services: `createServicesStore(options)` and `OTHER_LOCATIONS_ID` in `/js/wix/services-store.js`.
+- The booking of one service, from the time to the plan, the cart and a reschedule (`?bookingId=`):
+  `createBookingFlowStore(service)` in `/js/wix/booking-flow-store.js`.
+- A class timetable across every service (optional): `createTimetableStore(options)` in `/js/wix/timetable-store.js`.
+- Several appointments booked back to back (optional): `createMultiServiceStore(options)` in `/js/wix/multi-service-store.js`.
 - The reads: `fetchServices` and `fetchServiceBySlug` in `/js/wix/services.js`.
+- A link that opens a service with a time picked: `withSlotParams(href, slot)` in `/js/wix/booking-core.js`.
+- The listing's JSON-LD: `servicesJsonLd(services, urlOf)` and `jsonLdText(data)` in `/js/wix/services-core.js`.
 - The phone field's picker: `phoneCountryOptions(allowed)` and `phoneCountryLabel(iso2)` in `/js/wix/phone-core.js`.
 - A failed booking as the visitor's sentence: the flow store's `error` already is one;
   `toBookingFailure(e)` in `/js/wix/booking-errors-core.js` maps an error from a direct `bookService` call.

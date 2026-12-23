@@ -10,7 +10,8 @@ export interface BookingFailure {
    * SESSION_CAPACITY_EXCEEDED, SCHEDULE_CAPACITY_EXCEEDED, EXCEEDED_ALLOWED_MAX_NUMBER_OF_PARTICIPANTS,
    * BOOKING_POLICY_VIOLATION, VIOLATIONS_WITH_ERROR_SEVERITY, INVALID_CHOICES, NON_SUFFICIENT_FUNDS,
    * PREMIUM_REQUIRED, SITE_NOT_ACCEPTING_PAYMENTS (the site can't take bookings online yet),
-   * NO_VALID_INTAKE_FORM_SUBMISSION (a required waiver isn't signed).
+   * NO_VALID_INTAKE_FORM_SUBMISSION (a required waiver isn't signed), CART_IS_ALREADY_ASSOCIATED_WITH_DIFFERENT_LOCATION
+   * (add to cart: the cart holds bookings at another business location).
    */
   code: string;
   /** The sentence for the visitor. Render it as-is. */
@@ -47,6 +48,9 @@ const MESSAGES: Record<string, string> = {
   SITE_NOT_ACCEPTING_PAYMENTS: NOT_AVAILABLE_ONLINE,
   // A waiver or intake form the service requires before booking has no valid submission for this client.
   NO_VALID_INTAKE_FORM_SUBMISSION: "This service needs a signed waiver before booking. Contact us to complete it, then book again.",
+  // Add to cart: the visitor's cart already holds bookings at another business location (one cart, one location).
+  CART_IS_ALREADY_ASSOCIATED_WITH_DIFFERENT_LOCATION:
+    "This service is in a different location from other services in your cart. You can book it separately while your existing cart is saved, or proceed to your cart without this service.",
 };
 
 type Wrapped = {
