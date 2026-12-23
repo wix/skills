@@ -10,9 +10,10 @@ a page.
 - One `<h1>`, and `alt` text on each picture.
 - The Open Graph tags `og:title`, `og:description` and `og:image`.
 
-On managed Astro, a page at a fixed address takes its title, description and social tags from Wix:
-"Main pages on managed Astro" below. On a static site the tags are in the files, and the owner
-changes them through you, not in the dashboard. Say so when you close.
+On managed Astro, Wix supplies the title, description and social tags of a page at a fixed address
+("Main pages on managed Astro" below) and of an item page with a Wix SEO item type ("Item pages"
+below). On a static site the tags are in the files, and the owner changes them through you, not in
+the dashboard. Say so when you close.
 
 ## Main pages on managed Astro
 
@@ -27,12 +28,25 @@ List Item SEO Tags returns one entry for each main page of the released site. Us
 returned: `{siteId}_HOME` for the home page, `{siteId}_{name}` for another page. A page with
 nothing set shows the name of the page and the name of the site.
 
-## Item pages: a product, a post, a service, an event
+## Item pages: a product, a post, a service, an event, a program
 
-- **Managed Astro.** The shipped item pages render the owner's SEO settings on the server. Keep
-  their SEO pieces as the vertical's `INSTRUCTIONS.md` says. A page you create for one item passes
-  the `title` and `description` of the item to the site layout. A page of one CMS item is the
-  exception: "CMS item pages on managed Astro" below.
+- **Managed Astro, an item with a Wix SEO item type** (a product, a store category, a post, a blog
+  category, a service, a rental, an event, a program, a CMS item). The page exports `wixMetadata`
+  and renders `<SEO.Tags>` in the layout's `seo-tags` slot from `loadSEOTagsServiceConfig`. Keep
+  these SEO pieces as the vertical's `INSTRUCTIONS.md` says, and wire a page you create the same
+  way. `<SEO.Tags>` writes the `<title>`, the description and the social tags from the owner's SEO
+  settings. The page writes none of its own next to them: it would carry two titles, and its own
+  comes first and hides the owner's. The item's own title goes to the site layout only as the
+  fallback, when the service returns no tags (`seoTagsServiceConfig?.tags?.length` is 0 or
+  missing). The storefront pages always pass `title`; the storefront layout leaves it out when the
+  `seo-tags` slot is filled.
+  - A program (Online Programs) has the item type `CHALLENGES_PAGE` and the page metadata
+    `WIX_APPS.onlinePrograms.programPageMetadata`, which needs `@wix/essentials` at `1.0.16` or
+    later. The shipped program page writes the values out, so it also works with an earlier version.
+  - A CMS item needs its collection too: "CMS item pages on managed Astro" below.
+- **Managed Astro, an item with no Wix SEO item type** (a pricing plan, a portfolio project or
+  collection, a donation campaign, a blog tag). The page renders no `<SEO.Tags>`. It passes the
+  `title` of the item, and the `description` when there is one, to the site layout.
 - **A static or reference-mode site.** One file serves every item, so the tags come from the item
   when it loads. Set the title, the description and the Open Graph tags from the fields the
   vertical's `static.md` names. Add a `<link rel="canonical">` with the address of the page, and
