@@ -42,7 +42,7 @@ Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only 
 - **"Add X to my cart"** → STEP 2 → STEP 4 (resolve `variantId`) → STEP 5 → STEP 6 (totals).
 - **"Change quantity / remove"** → STEP 6 with the line `id`s from the last cart response.
 - **"I'm ready to pay" / "buy it for me"** → STEP 7 (buyer and address) → STEP 8 (delivery) → STEP 9 (calculate) → STEP 9a (confirmed free order only) or STEP 10 (checkout URL). Send the URL the API returns; never build one yourself, and do not create a redirect session (Common errors #7).
-- **"Do you ship or can I pick up?" / "How much is shipping?"** → STEP 8a: ask only where they want it delivered, set the country (and city if they give it), then list the methods. Don't ask for a name, email or phone for this question.
+- **"Do you ship or can I pick up?" / "How much is shipping?"** → STEP 8a. Don't ask which product: if the cart is empty, put any in-stock product in it to check, then take it out. Ask only where they want it delivered if they didn't say, set the country (and city if they give it), then list the methods. Don't ask for a name, email or phone for this question.
 
 All calls below run with the **visitor token** through `CallWixSiteAPI` / `ExecuteWixAPI`. Both return the API's real status and message on a failure (verified 2026-12-22: a rejected query came back as `400` with the field message, and a refused read as `403` with its error code, through each tool).
 
@@ -257,6 +257,16 @@ curl -X POST 'https://www.wixapis.com/ecom/v1/carts/current/add-to-cart' \
 - **A line can be dropped.** If `lineItems` is missing a product you added (for example a product with options sent without its `variantId` or `options`), add it again with the right options before going on (Common errors #8).
 - **A sold-out item is accepted.** Its line comes back `"availability": { "status": "NOT_AVAILABLE", "quantityAvailable": 0 }` with no error (verified 2026-12-14): that line cannot be bought. Remove it (STEP 6) and tell the visitor.
 
+**Mark the cart as an agent sale, once, right after the first add.** A cart made through the current cart is stamped `WEB`, so without this the order looks like a storefront order to the owner. Use `cart.id` from the response:
+
+```bash
+curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>' \
+-H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
+-d '{ "cart": { "id": "<CART_ID>", "source": { "channelType": "UCP_AGENTIC_CHECKOUT" } } }'
+```
+
+The response's `cart.source.channelType` is `UCP_AGENTIC_CHECKOUT`, and it stays through later adds, an address update, the delivery list and the checkout (verified 18 Dec 2026 with a visitor token; the `PATCH` and the address update again 2026-12-22). If this call fails, carry on: the purchase still works. Skip it for a cart you fill only to check delivery (STEP 8a).
+
 Same call works for Restaurants dishes with the Orders app id — a visitor can hold shop and café items in **one** cart (verified: Flat White + planner, ₪105).
 
 ---
@@ -312,7 +322,7 @@ The cart needs an address before it lists or accepts a delivery method, pickup i
 
 ### STEP 8a: Only asking about delivery
 
-Delivery methods belong to a cart, so the visitor needs one with at least one item. If they don't have one yet, ask which product they're interested in, add it (STEP 5), and say you added it to check delivery. Then set only the country, without any buyer details:
+Delivery methods belong to a cart, so the check needs a cart with at least one item. **Don't ask the visitor which product.** Shipping and pickup are set per region, so any in-stock physical product shows which methods a country gets. If the visitor named a product, use it. If the cart is empty, take the first product from STEP 2 that is physical and in stock: `productType` `PHYSICAL` and `inventory.availabilityStatus` `IN_STOCK` on Catalog V3 (verified 2026-12-22), `productType` `physical` and `stock.inStock` `true` on Catalog V1. Don't use a digital product: it has nothing to deliver. Resolve the product's `variantId` as in STEP 4 and add one (STEP 5). Nothing is ordered. Then set only the country, without any buyer details:
 
 ```bash
 curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>' \
@@ -320,7 +330,7 @@ curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>' \
 -d '{ "cart": { "id": "<CART_ID>", "deliveryInfo": { "address": { "country": "IL" } } } }'
 ```
 
-A country is enough to list the methods (verified in review, 16 Dec 2026). Then list them as below.
+A country is enough to list the methods (verified in review, 16 Dec 2026, and again 2026-12-22 with a visitor token). Then list them as below. If you added a product only to check, remove its line afterwards (STEP 6) unless the visitor wants it, and say the costs are for a sample item: prices can still depend on the order's weight or total.
 
 ```bash
 # list
