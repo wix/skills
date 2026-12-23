@@ -5,27 +5,34 @@
 //
 // It mints its own site token via the Wix CLI, installs the Wix Bookings app if needed,
 // resolves the staff resources (polling — a fresh install provisions the owner async; extra staff
-// named in the plan are created), creates extra business locations and booking policies the plan
-// asks for, creates categories (idempotent by name) and services (bulk; APPOINTMENT + CLASS +
-// COURSE mixed; FIXED / VARIED / CUSTOM / NO_FEE / SUBSCRIPTION pricing, online and in-person
-// payment, deposits, manual approval), the price option of a service priced by choice (its options
-// and variants), add-ons and their groups, schedules CLASS sessions and the weekly recurring
+// named in the plan are created), creates extra business locations, waiver (intake) forms, the
+// booking form fields and booking policies the plan asks for, creates categories (idempotent by name)
+// and services (bulk; APPOINTMENT + CLASS + COURSE mixed; one or several locations; FIXED / VARIED /
+// CUSTOM / NO_FEE / SUBSCRIPTION pricing, online and in-person payment, deposits, manual approval,
+// not bookable online), the price option of a service priced by choice, length, location or day and
+// time (its options and variants), add-ons and their groups, schedules CLASS sessions and the weekly recurring
 // sessions of classes and courses, imports+attaches images, and creates the pricing plans the plan
 // lists and links each to the services it covers. Prints a JSON result to stdout.
 //
 // Plan shape (see SEED.md):
 //   { "currency"?, "staff"?: ["Name"], "locations"?: [{ "name", "timeZone", "address"? }],
 //     "plans"?: [{ "name", "price", "services": [names], "sessions"?, "period"? ("WEEK"|"MONTH"|"YEAR"), "recurring"?, "description"? }],
+//     "formFields"?: [{ "label", "type": "text"|"longtext"|"number"|"date"|"checkbox"|"dropdown"|"radio"|"multiselect",
+//                      "required"?, "options"? (dropdown / radio / multiselect) }],   // added to the booking form of the created services
 //     "services": [{ "type": "APPOINTMENT"|"CLASS"|"COURSE", "name", "description", "tagLine"?,
 //                    "price"? (number | { "from": number } | { "option": "Hair length", "choices": [{ "name", "price" }] }
-//                              | { "option": "Duration", "choices": [{ "minutes", "price" }] } | { "monthly": number, "payments": number, "firstPayment"? }),
+//                              | { "option": "Duration", "choices": [{ "minutes", "price" }] }
+//                              | { "option": "Location", "choices": [{ "location", "price" }] }
+//                              | { "option": "Weekday or weekend", "choices": [{ "name", "days": ["MONDAY"], "from"?: "18:00", "to"?: "22:00", "price" }] }
+//                              | { "monthly": number, "payments": number, "firstPayment"? }),
 //                    "priceText"?, "free"?, "payment"? ("online" | "inPerson" | "both"), "deposit"?, "payInFull"?,
 //                    "addOns"?: [{ "group"?, "prompt"?, "max"?, "items": [{ "name", "price", "minutes"? | "maxQuantity"? }] }],
 //                    "duration"? (APPOINTMENT, minutes), "capacity"?, "waitlist"?, "maxParticipants"?,
-//                    "requireManualApproval"?, "conferencing"?, "staff"? (name | [names]), "location"? (name), "atCustomer"? (APPOINTMENT),
+//                    "requireManualApproval"?, "conferencing"?, "staff"? (name | [names]), "location"? (name) | "locations"? ([names]), "atCustomer"? (APPOINTMENT),
+//                    "policyText"?, "bookingOpensDaysBefore"?, "onlineBooking"? (false), "waiver"?: { "name", "required"? },
 //                    "category"? (name), "imageMediaId"? | "imageUrl"? | "imagePath"? | "imagePrompt"?,
-//                    "sessions"?: [{ "start", "end", "capacity"? }],            // CLASS: one-off sessions, local "YYYY-MM-DDThh:mm:ss"
-//                    "weekly"?: { "days": ["MONDAY"], "time": "18:00", "duration": 60, "start", "end" } }] }  // CLASS or COURSE: recurring
+//                    "sessions"?: [{ "start", "end", "capacity"?, "location"? }],  // CLASS: one-off sessions, local "YYYY-MM-DDThh:mm:ss"
+//                    "weekly"?: { "days": ["MONDAY"], "time": "18:00", "duration": 60, "start", "end", "location"? } | [those] }] }  // CLASS or COURSE: recurring
 //
 // Seeding is ADDITIVE — never deletes or overwrites existing content. Unexpected shapes →
 // read the live API reference; every call below carries a docs: line with its reference page.
@@ -62,7 +69,13 @@ async function req(ctx, path, { method = "POST", body } = {}) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const json = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(`${method} ${path} -> ${res.status}: ${JSON.stringify(json).slice(0, 400)}`);
+  if (!res.ok) {
+    // The message is cut short; the status and the whole body stay on the error for a caller that reads them.
+    const err = new Error(`${method} ${path} -> ${res.status}: ${JSON.stringify(json).slice(0, 400)}`);
+    err.status = res.status;
+    err.body = json;
+    throw err;
+  }
   return json;
 }
 
@@ -77,9 +90,11 @@ const money = (n, currency) => ({ value: String(n), currency: currency ?? "USD" 
 // "1 hr 30 min": the name a duration choice gets when the plan gives none (Wix requires one).
 const minutesLabel = (m) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} hr` : "", m % 60 ? `${m % 60} min` : ""].filter(Boolean).join(" ");
 
-// The choices of a price given as { option, choices }: [{ name | minutes, price }] with a price each.
-const priceChoices = (s) => (Array.isArray(s.price?.choices) ? s.price.choices.filter((c) => c && c.price != null && (c.name || c.minutes)) : []);
+// The choices of a price given as { option, choices }: [{ name | minutes | location, price }] with a price each.
+const priceChoices = (s) => (Array.isArray(s.price?.choices) ? s.price.choices.filter((c) => c && c.price != null && (c.name || c.minutes || c.location || (Array.isArray(c.days) && c.days.length))) : []);
 const isDurationOption = (s) => priceChoices(s).length > 0 && priceChoices(s).every((c) => c.minutes != null);
+const isLocationOption = (s) => priceChoices(s).length > 0 && priceChoices(s).every((c) => c.location);
+const isDateTimeOption = (s) => priceChoices(s).length > 0 && priceChoices(s).every((c) => Array.isArray(c.days) && c.days.length > 0);
 
 // plain service -> flat Services V2 create object.
 //   price: number -> FIXED; { from } -> VARIED (defaultPrice); { option, choices } -> VARIED with the
@@ -98,8 +113,12 @@ export function buildService(s) {
   const custom = !varied && !monthly && typeof s.priceText === "string" && s.priceText.trim();
   const free = !varied && !monthly && !custom && (s.free === true || s.price == null);
   const deposit = s.deposit != null && Number(s.deposit) > 0 ? { deposit: money(s.deposit, s.currency), fullUpfrontPaymentAllowed: s.payInFull === true } : {};
-  // How a priced service is paid: the plan's `payment`; only online for a deposit and for a subscription.
-  const paid = monthly || deposit.deposit ? { online: true, inPerson: false } : { online: s.payment !== "inPerson", inPerson: s.payment === "inPerson" || s.payment === "both" };
+  // How a priced service is paid: the plan's `payment`; only online for a deposit and for a subscription;
+  // only in person for a service not booked online (Services V2: onlineBooking.enabled false → paid in person).
+  const offline = s.onlineBooking === false;
+  if (offline && (monthly || deposit.deposit)) throw new Error(`service "${s.name}": a service not booked online is paid in person, so it can't take a deposit or a monthly price`);
+  const paid = offline ? { online: false, inPerson: true }
+    : monthly || deposit.deposit ? { online: true, inPerson: false } : { online: s.payment !== "inPerson", inPerson: s.payment === "inPerson" || s.payment === "both" };
   const choices = priceChoices(s);
   const amounts = choices.map((c) => Number(c.price));
   let payment;
@@ -109,7 +128,7 @@ export function buildService(s) {
     if (s.type !== "COURSE") throw new Error(`service "${s.name}": a monthly price is for a COURSE`);
     // A calendar date, read as UTC midnight so the date stays the same in any time zone; one that
     // doesn't exist (2027-02-30) would roll over, so it must read back as written.
-    const day = s.price.firstPayment ?? s.weekly?.start;
+    const day = s.price.firstPayment ?? weeklyList(s)[0]?.start;
     const recurringStart = new Date(`${day}T00:00:00Z`);
     if (Number.isNaN(recurringStart.getTime()) || recurringStart.toISOString().slice(0, 10) !== day) throw new Error(`service "${s.name}": a monthly price needs price.firstPayment or weekly.start as "YYYY-MM-DD"`);
     payment = { rateType: "SUBSCRIPTION", subscription: {
@@ -127,12 +146,13 @@ export function buildService(s) {
     description: s.description,
     tagLine: s.tagLine,
     defaultCapacity: s.capacity ?? (isAppointment ? 1 : undefined),
-    onlineBooking: { enabled: true, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
+    onlineBooking: { enabled: !offline, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
     payment,
     category: { id: s.categoryId }, // mandatory for live-site visibility
     locations: serviceLocations(s),
     ...(s.conferencing === true ? { conferencing: { enabled: true } } : {}),
     ...(s.bookingPolicyId ? { bookingPolicy: { id: s.bookingPolicyId } } : {}),
+    ...(s.formId ? { form: { id: s.formId } } : {}), // the booking form with the plan's formFields
   };
   if (isAppointment) {
     // classes and courses: no sessionDurations. Priced by duration: every choice's length is a session duration.
@@ -142,20 +162,243 @@ export function buildService(s) {
   return out;
 }
 
-// A named business location by id; otherwise the default business location. Never OWNER_BUSINESS on the
-// services endpoint. atCustomer: the customer gives the address when booking ({ type: "CUSTOMER" }, no
-// options object; appointments only), alone or beside the named business location.
+//   onlineBooking: false → not bookable online (onlineBooking.enabled false), so paid in person.
+//   formId → form.id: the booking form that carries the plan's formFields.
+
+// The named business locations by id (`locationIds`, or one `locationId`), one BUSINESS entry each;
+// otherwise the default business location. Never OWNER_BUSINESS on the services endpoint. atCustomer:
+// the customer gives the address when booking ({ type: "CUSTOMER" }, no options object; appointments
+// only), alone or beside the named business locations.
 function serviceLocations(s) {
-  const business = s.locationId ? { type: "BUSINESS", business: { id: s.locationId } } : { type: "BUSINESS" };
-  if (s.atCustomer !== true) return [business];
+  const ids = Array.isArray(s.locationIds) && s.locationIds.length ? s.locationIds : s.locationId ? [s.locationId] : [];
+  const business = ids.length ? ids.map((id) => ({ type: "BUSINESS", business: { id } })) : [{ type: "BUSINESS" }];
+  if (s.atCustomer !== true) return business;
   atCustomerError(s);
-  return s.location || s.locationId ? [business, { type: "CUSTOMER" }] : [{ type: "CUSTOMER" }];
+  return ids.length || s.location || serviceLocationNames(s).length ? [...business, { type: "CUSTOMER" }] : [{ type: "CUSTOMER" }];
+}
+
+// `weekly` as a list: one entry, or several (a class that meets at one location on some days, another on others).
+const weeklyList = (s) => (Array.isArray(s.weekly) ? s.weekly : s.weekly ? [s.weekly] : []);
+
+// The business locations a service is offered at, by name: `locations`, or the one `location`, plus the
+// locations of a price by location (a price applies only where the service is offered) and of its
+// sessions and weekly entries (a session is held where the service is offered).
+export function serviceLocationNames(s) {
+  const named = Array.isArray(s.locations) ? s.locations : s.location ? [s.location] : [];
+  const priced = isLocationOption(s) ? priceChoices(s).map((c) => c.location) : [];
+  const held = [...weeklyList(s), ...(Array.isArray(s.sessions) ? s.sessions : [])].map((e) => e?.location);
+  return [...new Set([...named, ...priced, ...held].filter(Boolean).map(String))];
 }
 
 // Why a service can't be at the customer's place, thrown; nothing for one that can.
 function atCustomerError(s) {
   if (s.atCustomer !== true) return;
   if (s.type !== "APPOINTMENT") throw new Error(`service "${s.name}": atCustomer is for an APPOINTMENT (Wix supports the customer's place for appointments only)`);
+}
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+// A service's plan mistakes in the keys below, thrown before any write.
+export function validateService(s) {
+  atCustomerError(s);
+  const monthly = s.price != null && typeof s.price === "object" && s.price.monthly != null;
+  if (s.onlineBooking === false && (monthly || Number(s.deposit) > 0)) throw new Error(`service "${s.name}": a service not booked online is paid in person, so it can't take a deposit or a monthly price`);
+  if (isDateTimeOption(s)) {
+    for (const c of priceChoices(s)) {
+      for (const d of c.days) if (!WEEKDAYS.includes(String(d).toUpperCase())) throw new Error(`service "${s.name}": price choice "${c.name}" has an unknown day "${d}"`);
+      for (const t of [c.from, c.to]) if (t != null && !HHMM.test(String(t))) throw new Error(`service "${s.name}": price choice "${c.name}" needs from/to as "HH:mm", got "${t}"`);
+      // Wix prices a window with one bound as the whole day: give both or neither.
+      if ((c.from == null) !== (c.to == null)) throw new Error(`service "${s.name}": price choice "${c.name}" needs both "from" and "to", or neither for the whole day`);
+    }
+  }
+  if (s.policyText != null && !(typeof s.policyText === "string" && s.policyText.trim() && s.policyText.length <= 2500)) throw new Error(`service "${s.name}": policyText must be text of at most 2500 characters`);
+  if (s.bookingOpensDaysBefore != null && !(Number.isInteger(Number(s.bookingOpensDaysBefore)) && Number(s.bookingOpensDaysBefore) > 0)) throw new Error(`service "${s.name}": bookingOpensDaysBefore must be a positive whole number of days`);
+  if (s.waiver != null && !s.waiver?.name) throw new Error(`service "${s.name}": waiver needs a name`);
+  // Every session of a course is at the one location the course is booked for.
+  if (s.type === "COURSE" && serviceLocationNames(s).length > 1) throw new Error(`service "${s.name}": a COURSE is held at one location; give it one "location"`);
+}
+
+// ---- price options: body ------------------------------------------------------------------------
+// The Create Service Options And Variants body for a service priced { option, choices }: one option and
+// one variant per choice (Wix does not derive variants). Which option, by the choices' shape:
+//   { location, price }        → LOCATION, the choice names the business location (businessLocationId);
+//   { name, days, from?, to? } → DATE_TIME, an HOURS_AND_DAYS rule (days, optional HH:mm window);
+//   { minutes, price }         → DURATION;  { name, price } → CUSTOM.
+// LOCATION and DATE_TIME options carry no option data (no customData / durationData), only the type.
+export function buildPriceOption(serviceId, s, currency, { locationIdByName = new Map(), optionId = crypto.randomUUID() } = {}) {
+  const choices = priceChoices(s);
+  if (!choices.length) return null;
+  let option;
+  let choiceOf;
+  if (isLocationOption(s)) {
+    option = { id: optionId, type: "LOCATION" };
+    choiceOf = (c) => {
+      const id = locationIdByName.get(c.location);
+      if (!id) throw new Error(`service "${s.name}": price location "${c.location}" is not a business location — add it to the plan's "locations"`);
+      return { optionId, businessLocationId: id };
+    };
+  } else if (isDateTimeOption(s)) {
+    option = { id: optionId, type: "DATE_TIME" };
+    choiceOf = (c) => ({ optionId, dateTime: { ruleType: "HOURS_AND_DAYS", ...(c.name ? { name: String(c.name) } : {}), hoursAndDaysRule: {
+      days: c.days.map((d) => String(d).toUpperCase()), ...(c.from ? { startTime: String(c.from) } : {}), ...(c.to ? { endTime: String(c.to) } : {}),
+    } } });
+  } else if (isDurationOption(s)) {
+    option = { id: optionId, type: "DURATION", durationData: { name: s.price.option || "Duration" } };
+    choiceOf = (c) => ({ optionId, duration: { minutes: Number(c.minutes), name: String(c.name ?? minutesLabel(Number(c.minutes))) } });
+  } else {
+    option = { id: optionId, type: "CUSTOM", customData: { name: s.price.option || "Option", choices: choices.map((c) => String(c.name)) } };
+    choiceOf = (c) => ({ optionId, custom: String(c.name) });
+  }
+  return { serviceOptionsAndVariants: {
+    serviceId,
+    options: { values: [option] },
+    variants: { values: choices.map((c) => ({ choices: [choiceOf(c)], price: money(c.price, currency) })) },
+  } };
+}
+
+// ---- booking policy: body -----------------------------------------------------------------------
+// A service gets its own booking policy when it asks for any of these; the service references it by id.
+export const needsOwnPolicy = (s) => s.waitlist != null || s.maxParticipants != null || s.policyText != null || s.bookingOpensDaysBefore != null || s.waiver != null;
+
+// waitlist / maxParticipants; policyText → the policy text shown to clients (customPolicyDescription);
+// bookingOpensDaysBefore: N → booking opens N days ahead (limitEarlyBookingPolicy, in minutes);
+// a waiver's intake form → intakeFormPolicy, filled in before booking, required unless waiver.required is false.
+export function buildBookingPolicy(s, { intakeFormId } = {}) {
+  return {
+    name: `${s.name} policy`,
+    ...(s.waitlist != null ? { waitlistPolicy: { enabled: true, capacity: Number(s.waitlist) } } : {}),
+    ...(s.maxParticipants != null ? { participantsPolicy: { maxParticipantsPerBooking: Number(s.maxParticipants) } } : {}),
+    ...(s.policyText ? { customPolicyDescription: { enabled: true, description: String(s.policyText) } } : {}),
+    ...(s.bookingOpensDaysBefore != null ? { limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: Number(s.bookingOpensDaysBefore) * 1440 } } : {}),
+    ...(intakeFormId ? { intakeFormPolicy: {
+      enabled: true, formId: intakeFormId, timing: "BEFORE_BOOKING",
+      completionRequirement: s.waiver?.required === false ? "OPTIONAL" : "REQUIRED_BEFORE_BOOKING",
+    } } : {}),
+  };
+}
+
+// ---- forms: bodies (Wix Forms form schemas) -----------------------------------------------------
+export const BOOKINGS_FORM_NAMESPACE = "wix.bookings.v2.bookings";
+export const WAIVER_FORM_NAMESPACE = "wix.waivers.forms";
+export const DEFAULT_BOOKING_FORM_ID = "00000000-0000-0000-0000-000000000000"; // the standard booking form, cloned for a custom one
+export const BOOKING_FORM_NAME = "Booking form (custom fields)";
+
+// Plan field type → identifier / inputType / componentType, as "About Form Fields" lists them.
+const FORM_FIELD_TYPES = {
+  text: { identifier: "TEXT_INPUT", inputType: "STRING", componentType: "TEXT_INPUT" },
+  longtext: { identifier: "TEXT_AREA", inputType: "STRING", componentType: "TEXT_INPUT" },
+  number: { identifier: "NUMBER_INPUT", inputType: "NUMBER", componentType: "NUMBER_INPUT" },
+  date: { identifier: "DATE_INPUT", inputType: "STRING", componentType: "DATE_INPUT", format: "DATE" },
+  checkbox: { identifier: "CHECKBOX", inputType: "BOOLEAN", componentType: "CHECKBOX" },
+  dropdown: { identifier: "DROPDOWN", inputType: "STRING", componentType: "DROPDOWN", choices: true },
+  radio: { identifier: "RADIO_GROUP", inputType: "STRING", componentType: "RADIO_GROUP", choices: true },
+  multiselect: { identifier: "CHECKBOX_GROUP", inputType: "ARRAY", componentType: "CHECKBOX_GROUP", choices: true },
+};
+export const FORM_FIELD_TYPE_NAMES = Object.keys(FORM_FIELD_TYPES);
+
+// ENUM_VALUE → enumValueOptions, the nesting rule of a form field.
+const optionsKey = (v) => `${v.toLowerCase().replace(/_([a-z])/g, (_, ch) => ch.toUpperCase())}Options`;
+const shortId = () => Math.random().toString(36).slice(2, 9);
+const richText = (text) => ({ nodes: [{ type: "PARAGRAPH", id: shortId(), nodes: [{ type: "TEXT", id: "", nodes: [], textData: { text, decorations: [] } }], paragraphData: { textStyle: { textAlignment: "AUTO" } } }] });
+// A target starts with a letter and has no "__" (Wix rejects both); the suffix keeps two labels apart.
+const fieldTarget = (label) => `${(slugify(label).replace(/-/g, "_").replace(/^(?=\d)/, "f_").slice(0, 40).replace(/_+$/, "") || "field")}_${crypto.randomUUID().slice(0, 4)}`;
+
+// formFields entries checked before any write: a label, a known type, options for a choice field, no repeated label.
+export function validateFormFields(fields) {
+  const seen = new Set();
+  for (const f of fields) {
+    if (!f?.label) throw new Error("formFields: every field needs a label");
+    if (!FORM_FIELD_TYPES[f.type]) throw new Error(`formFields "${f.label}": type must be one of ${FORM_FIELD_TYPE_NAMES.join(", ")}`);
+    if (FORM_FIELD_TYPES[f.type].choices && !(Array.isArray(f.options) && f.options.length)) throw new Error(`formFields "${f.label}": a ${f.type} needs "options"`);
+    if (seen.has(f.label)) throw new Error(`formFields: "${f.label}" is listed twice`);
+    seen.add(f.label);
+  }
+}
+
+// One plan field → a form schema field. A checkbox's label is rich content; choice fields list their
+// options twice (the component's options and the validation's accepted values), which must agree.
+export function buildFormField(f, { newId = () => crypto.randomUUID() } = {}) {
+  const t = FORM_FIELD_TYPES[f.type];
+  if (!t) throw new Error(`formFields "${f.label}": type must be one of ${FORM_FIELD_TYPE_NAMES.join(", ")}`);
+  const values = t.choices ? f.options.map(String) : [];
+  const options = values.map((v) => ({ id: newId(), label: v, value: v }));
+  const validation = t.inputType === "ARRAY" ? { items: { itemType: "STRING", stringOptions: { enum: values } } }
+    : t.choices ? { enum: values } : t.format ? { format: t.format }
+    : t.inputType === "BOOLEAN" && f.required === true ? { enum: [true] } : {}; // "must be ticked"; `required` alone accepts false
+  const component = t.componentType === "CHECKBOX" ? { label: richText(String(f.label)) }
+    : { label: String(f.label), showLabel: true, ...(t.choices && t.componentType !== "DROPDOWN" ? { numberOfColumns: "ONE" } : {}), ...(options.length ? { options } : {}) };
+  return {
+    id: newId(),
+    identifier: t.identifier,
+    fieldType: "INPUT",
+    inputOptions: {
+      target: fieldTarget(f.label),
+      ...(f.required === true ? { required: true } : {}),
+      inputType: t.inputType,
+      [optionsKey(t.inputType)]: { validation, componentType: t.componentType, [optionsKey(t.componentType)]: component },
+    },
+  };
+}
+
+// The label a form field shows: the component's plain label, or the text of a checkbox's rich label.
+export function formFieldLabel(field) {
+  const input = field?.inputOptions ?? {};
+  const typed = input[optionsKey(String(input.inputType ?? ""))] ?? {};
+  const component = typed[optionsKey(String(typed.componentType ?? ""))] ?? {};
+  const label = component.label;
+  if (typeof label === "string") return label;
+  const texts = [];
+  const walk = (n) => { if (n?.textData?.text) texts.push(n.textData.text); (n?.nodes ?? []).forEach(walk); };
+  (label?.nodes ?? []).forEach(walk);
+  return texts.join("");
+}
+
+// The Update Form body that adds the plan's fields a form doesn't have yet (by label) — or null when it
+// has them all. Update Form replaces formFields whole, so every existing field is sent back; every field
+// must also be placed in the layout, so each new one gets a full-width row in each breakpoint of the step
+// holding the submit button (or the first step), above that button.
+export function buildBookingFormUpdate(form, fields, { name = BOOKING_FORM_NAME, newId = () => crypto.randomUUID() } = {}) {
+  const have = new Set((form.formFields ?? []).map(formFieldLabel));
+  const fresh = fields.filter((f) => !have.has(f.label)).map((f) => buildFormField(f, { newId }));
+  if (!fresh.length && form.name === name) return null;
+  const steps = structuredClone(form.steps?.length ? form.steps : [{ id: newId(), name: "Page 1", layout: { large: { items: [] } } }]);
+  const submitId = (form.formFields ?? []).find((f) => f.identifier === "SUBMIT_BUTTON")?.id;
+  const step = steps.find((st) => Object.values(st.layout ?? {}).some((bp) => (bp?.items ?? []).some((it) => it.fieldId === submitId))) ?? steps[0];
+  step.layout = step.layout ?? { large: { items: [] } };
+  for (const bp of Object.values(step.layout)) {
+    if (!bp) continue;
+    bp.items = bp.items ?? [];
+    const submit = bp.items.find((it) => submitId && it.fieldId === submitId);
+    const at = submit ? submit.row : bp.items.reduce((m, it) => Math.max(m, (it.row ?? 0) + (it.height ?? 1)), 0);
+    for (const it of bp.items) if (it.row >= at) it.row += fresh.length;
+    fresh.forEach((f, k) => bp.items.push({ fieldId: f.id, row: at + k, column: 0, width: bp.columns ?? 12, height: 1 }));
+  }
+  // Only the writable v4 keys: Get Form also returns the legacy `fields` / `deletedFields`, and with
+  // those in the body the server rebuilds formFields from them and drops the new fields.
+  return { form: { id: form.id, revision: form.revision, name, formFields: [...(form.formFields ?? []), ...fresh], steps }, added: fresh.map(formFieldLabel) };
+}
+
+// A waiver → the Create Form body of an intake form: first name, email and signature (each pii and
+// required, per the Bookings intake form flow) and a submit button, one per row.
+export function buildWaiverForm(w, { newId = () => crypto.randomUUID() } = {}) {
+  const text = (identifier, target, label, contactMapping, format) => ({
+    id: newId(), identifier, fieldType: "INPUT",
+    inputOptions: { target, pii: true, required: true, contactMapping, inputType: "STRING",
+      stringOptions: { validation: format ? { format } : {}, componentType: "TEXT_INPUT", textInputOptions: { label, showLabel: true } } },
+  });
+  const formFields = [
+    text("CONTACTS_FIRST_NAME", "first_name", "First name", { contactField: "FIRST_NAME" }),
+    text("CONTACTS_EMAIL", "email", "Email", { contactField: "EMAIL", emailInfo: { tag: "UNTAGGED" } }, "EMAIL"),
+    { id: newId(), identifier: "SIGNATURE", fieldType: "INPUT", inputOptions: { target: "signature", pii: true, required: true, inputType: "WIX_FILE",
+      wixFileOptions: { componentType: "SIGNATURE", validation: { uploadFileFormats: ["IMAGE"], fileLimit: 1 }, signatureOptions: { label: "Signature", showLabel: true, imageUploadEnabled: false } } } },
+    { id: newId(), identifier: "SUBMIT_BUTTON", fieldType: "DISPLAY", displayOptions: { displayFieldType: "PAGE_NAVIGATION", pageNavigationOptions: { submitText: "Sign and submit" } } },
+  ];
+  return { form: {
+    name: String(w.name),
+    namespace: WAIVER_FORM_NAMESPACE,
+    formFields,
+    steps: [{ id: newId(), name: "Page 1", layout: { large: { items: formFields.map((f, row) => ({ fieldId: f.id, row, column: 0, width: 12, height: 1 })) } } }],
+  } };
 }
 
 // ---- pricing plans: bodies ------------------------------------------------------------------------
@@ -299,25 +542,57 @@ export async function createStaff(ctx, names, existing) {
 // docs: https://dev.wix.com/docs/api-reference/business-management/locations/create-location.md
 export async function createLocations(ctx, locations) {
   const existing = await req(ctx, "/locations/v1/locations", { method: "GET" });
-  const byName = new Map((existing.locations ?? []).map((l) => [l.name, { id: l.id, name: l.name, default: l.default === true }]));
+  const byName = new Map((existing.locations ?? []).map((l) => [l.name, { id: l.id, name: l.name, default: l.default === true, timeZone: l.timeZone }]));
   for (const loc of locations) {
     if (!loc?.name || byName.has(loc.name)) continue;
     if (!loc.timeZone) throw new Error(`location "${loc.name}" needs a timeZone (IANA, e.g. "Europe/Berlin")`);
     const r = await req(ctx, "/locations/v1/locations", { body: { location: { name: loc.name, timeZone: loc.timeZone, address: loc.address ?? { formattedAddress: loc.name } } } });
-    byName.set(loc.name, { id: r.location?.id, name: loc.name, default: false });
+    byName.set(loc.name, { id: r.location?.id, name: loc.name, default: false, timeZone: loc.timeZone });
   }
   return [...byName.values()];
 }
 
-// A booking policy per service that asks for a waitlist or a participants cap; the service references it by id.
+// A booking policy per service that asks for one (needsOwnPolicy: a waitlist, a participants cap, policy
+// text, an early-booking limit, a waiver); the service references it by id. buildBookingPolicy has the body.
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/policies/booking-policies/create-booking-policy.md
-export async function createBookingPolicy(ctx, s) {
-  const r = await req(ctx, "/bookings/v1/booking-policies", { body: { bookingPolicy: {
-    name: `${s.name} policy`,
-    ...(s.waitlist != null ? { waitlistPolicy: { enabled: true, capacity: Number(s.waitlist) } } : {}),
-    ...(s.maxParticipants != null ? { participantsPolicy: { maxParticipantsPerBooking: Number(s.maxParticipants) } } : {}),
-  } } });
+export async function createBookingPolicy(ctx, s, { intakeFormId } = {}) {
+  const r = await req(ctx, "/bookings/v1/booking-policies", { body: { bookingPolicy: buildBookingPolicy(s, { intakeFormId }) } });
   return r.bookingPolicy?.id;
+}
+
+// A form of a namespace by its exact name, or null. Names are unique in a namespace.
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/query-forms.md
+async function findForm(ctx, namespace, name) {
+  const r = await req(ctx, "/form-schema-service/v4/forms/query", { body: { namespace, query: { filter: { name: { $eq: name } }, cursorPaging: { limit: 10 } } } });
+  return (r.forms ?? []).find((f) => f.name === name) ?? null;
+}
+
+// The booking form that carries the plan's formFields, which every service the seed creates uses
+// (service.form.id). Reused by name (BOOKING_FORM_NAME) on a later run; otherwise the standard booking
+// form is cloned (the clone keeps the Bookings namespace). The fields it lacks (by label) are appended.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/wix-forms-integration.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/clone-form.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/update-form.md
+export async function ensureBookingForm(ctx, fields) {
+  const found = await findForm(ctx, BOOKINGS_FORM_NAMESPACE, BOOKING_FORM_NAME);
+  const id = found?.id ?? (await req(ctx, `/form-schema-service/v4/forms/${DEFAULT_BOOKING_FORM_ID}/clone`, { body: {} })).form?.id;
+  if (!id) throw new Error("Clone Form returned no form id");
+  const { form } = await req(ctx, `/form-schema-service/v4/forms/${id}`, { method: "GET" });
+  const update = buildBookingFormUpdate(form ?? { id }, fields);
+  if (update) await req(ctx, `/form-schema-service/v4/forms/${id}`, { method: "PATCH", body: { form: update.form } });
+  return { id, added: update?.added ?? [] };
+}
+
+// One intake form per waiver name (reused by name), for a service's intakeFormPolicy.
+// docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/wix-forms-integration.md
+// docs: https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/create-form.md
+export async function createWaiverForm(ctx, waiver) {
+  const found = await findForm(ctx, WAIVER_FORM_NAMESPACE, String(waiver.name));
+  if (found?.id) return found.id;
+  const r = await req(ctx, "/form-schema-service/v4/forms", { body: buildWaiverForm(waiver) });
+  if (!r.form?.id) throw new Error("Create Form returned no form id");
+  return r.form.id;
 }
 
 // Every service needs a category.id or it's invisible on the live site. Idempotent by name.
@@ -380,25 +655,13 @@ export async function createServices(ctx, services) {
 }
 
 // The price option of a service whose plan price is { option, choices }: one option, one variant per
-// choice with its price. Choices named by text make a CUSTOM option; choices given in minutes make a
-// DURATION option. Every variant is listed by hand: Wix does not derive them from the option.
+// choice with its price — CUSTOM, DURATION, LOCATION or DATE_TIME by the choices' shape (buildPriceOption).
+// `locationIdByName` resolves a price by location's names to business location ids.
 // docs: https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/create-service-options-and-variants.md
-export async function createPriceOption(ctx, serviceId, s, currency) {
-  const choices = priceChoices(s);
-  if (!choices.length) return null;
-  const optionId = crypto.randomUUID();
-  const byDuration = isDurationOption(s);
-  const option = byDuration
-    ? { id: optionId, type: "DURATION", durationData: { name: s.price.option || "Duration" } }
-    : { id: optionId, type: "CUSTOM", customData: { name: s.price.option || "Option", choices: choices.map((c) => String(c.name)) } };
-  const r = await req(ctx, "/bookings/v1/serviceOptionsAndVariants", { body: { serviceOptionsAndVariants: {
-    serviceId,
-    options: { values: [option] },
-    variants: { values: choices.map((c) => ({
-      choices: [byDuration ? { optionId, duration: { minutes: Number(c.minutes), name: String(c.name ?? minutesLabel(Number(c.minutes))) } } : { optionId, custom: String(c.name) }],
-      price: money(c.price, currency),
-    })) },
-  } } });
+export async function createPriceOption(ctx, serviceId, s, currency, locationIdByName = new Map()) {
+  const body = buildPriceOption(serviceId, s, currency, { locationIdByName });
+  if (!body) return null;
+  const r = await req(ctx, "/bookings/v1/serviceOptionsAndVariants", { body });
   return r.serviceOptionsAndVariants?.id ?? null;
 }
 
@@ -439,7 +702,8 @@ export async function createAddOnGroups(ctx, serviceId, groups, currency, byName
 }
 
 // Calendar Events V3, bulk: one-off CLASS sessions and the weekly recurring (MASTER) sessions of
-// classes and courses. start/end are LOCAL wall-clock "YYYY-MM-DDThh:mm:ss" (no Z), today-or-future.
+// classes and courses. start/end are LOCAL wall-clock "YYYY-MM-DDThh:mm:ss" (no Z), today-or-future,
+// in `timeZone` (an event at a named location: that location's zone), else in the schedule's zone.
 // A recurring event repeats WEEKLY on ONE weekday (the API takes a single day per event) until `until`.
 // docs: https://dev.wix.com/docs/api-reference/business-management/calendar/events-v3/bulk-create-event.md
 // docs: https://dev.wix.com/docs/api-reference/business-management/calendar/events-v3/create-event.md
@@ -451,8 +715,10 @@ export async function scheduleEvents(ctx, events) {
         type: s.type ?? "CLASS",
         start: { localDate: s.start },
         end: { localDate: s.end },
+        ...(s.timeZone ? { timeZone: s.timeZone } : {}),
         resources: [{ id: s.resourceId, permissionRole: "WRITER" }], // non-empty + WRITER, else UNKNOWN_ROLE
         ...(s.capacity != null ? { totalCapacity: s.capacity } : {}),
+        ...(s.locationId ? { location: { id: s.locationId, type: "BUSINESS" } } : {}), // else the schedule's default location
         ...(s.day ? { recurrenceRule: { frequency: "WEEKLY", interval: 1, days: [s.day], until: { localDate: s.until } } } : {}),
       },
     })),
@@ -469,10 +735,14 @@ export const scheduleClassSessions = scheduleEvents;
 const pad2 = (n) => String(n).padStart(2, "0");
 const localDate = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
 
-// `weekly: { days, time, duration, start, end }` → one MASTER event per weekday, starting on the first
-// such weekday on/after `start`, repeating until the end of `end`.
-export function weeklyEvents(plan, { scheduleId, resourceId, type }) {
-  const w = plan.weekly;
+// `weekly: { days, time, duration, start, end, location? }` (or a list of them) → one MASTER event per
+// weekday, starting on the first such weekday on/after `start`, repeating until the end of `end`, at
+// the entry's `location` (a name, resolved by `locationIdByName`) or the schedule's default one.
+export function weeklyEvents(plan, { scheduleId, resourceId, type, locationIdByName = new Map() }) {
+  return weeklyList(plan).flatMap((w) => weeklyEntryEvents(w, plan, { scheduleId, resourceId, type, locationId: w?.location ? locationIdByName.get(w.location) : undefined }));
+}
+
+function weeklyEntryEvents(w, plan, { scheduleId, resourceId, type, locationId }) {
   if (!w || !Array.isArray(w.days) || !w.days.length || !w.start || !w.end) return [];
   const [hh, mm] = String(w.time ?? "09:00").split(":").map(Number);
   const minutes = Number(w.duration ?? 60);
@@ -484,7 +754,7 @@ export function weeklyEvents(plan, { scheduleId, resourceId, type }) {
     const startAt = new Date(first.getFullYear(), first.getMonth(), first.getDate(), hh || 0, mm || 0);
     const endAt = new Date(startAt.getTime() + minutes * 60_000);
     const fmt = (d) => `${localDate(d)}T${pad2(d.getHours())}:${pad2(d.getMinutes())}:00`;
-    return { scheduleId, resourceId, type, start: fmt(startAt), end: fmt(endAt), day: String(day).toUpperCase(), until: `${w.end}T23:59:59`, capacity: plan.capacity };
+    return { scheduleId, resourceId, type, start: fmt(startAt), end: fmt(endAt), day: String(day).toUpperCase(), until: `${w.end}T23:59:59`, capacity: plan.capacity, locationId };
   });
 }
 
@@ -584,14 +854,15 @@ export async function attachServiceImage(ctx, it) {
 }
 
 /**
- * ONE-CALL seed: install → resolve staff (poll) + extra staff → extra locations → policies →
- * categories → services → CLASS sessions + weekly recurring sessions → images, ids threaded in
- * memory. The default path.
+ * ONE-CALL seed: install → resolve staff (poll) + extra staff → extra locations → waiver forms +
+ * booking form fields → policies → categories → services → CLASS sessions + weekly recurring sessions
+ * → price options + add-ons → plans → images, ids threaded in memory. The default path.
  */
-export async function setupBookings(ctx, { services = [], staff = [], locations = [], plans = [], staffResourceId, currency } = {}, { planPoll } = {}) {
+export async function setupBookings(ctx, { services = [], staff = [], locations = [], plans = [], formFields = [], staffResourceId, currency } = {}, { planPoll } = {}) {
   // Plan mistakes stop the seed before any write.
-  for (const s of services) atCustomerError(s);
+  for (const s of services) validateService(s);
   if (plans.length) validatePlans(plans, services);
+  if (formFields.length) validateFormFields(formFields);
   // Before any service exists: a service's price is stored in the site currency.
   if (currency) await setSiteCurrency(ctx, currency);
   await installBookingsApp(ctx);
@@ -609,29 +880,71 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     return ids.length ? ids : [resourceId];
   };
 
-  const allLocations = locations.length ? await createLocations(ctx, locations) : [];
+  // A named location must be in the plan's `locations` (created) or already on the site (listed).
+  const namedLocations = [...new Set(services.flatMap(serviceLocationNames))];
+  const allLocations = locations.length || namedLocations.length ? await createLocations(ctx, locations) : [];
   const locationByName = new Map(allLocations.map((l) => [l.name, l.id]));
-  for (const s of services) if (s.location && !locationByName.has(s.location)) throw new Error(`service "${s.name}" names location "${s.location}" — add it to the plan's "locations"`);
+  const zoneByLocationId = new Map(allLocations.map((l) => [l.id, l.timeZone]));
+  for (const s of services) {
+    for (const n of serviceLocationNames(s)) if (!locationByName.has(n)) throw new Error(`service "${s.name}" names location "${n}" — add it to the plan's "locations"`);
+  }
+
+  // A service the site already has under the same name is reused as it is: `existing: true`, no second
+  // copy, and none of its policy, sessions, price option, add-ons or image is written again. Only its
+  // plan link is (a link that already exists is skipped by Wix).
+  const have = await existingServices(ctx);
+  const isNew = (s) => !have.has(s.name);
+
+  // Forms: a failure is reported in formErrors, not thrown; the services are created without it.
+  const formErrors = [];
+  const waiverIds = new Map();
+  for (const w of services.filter((s) => isNew(s) && s.waiver?.name).map((s) => s.waiver)) {
+    if (waiverIds.has(w.name)) continue;
+    try {
+      waiverIds.set(w.name, await createWaiverForm(ctx, w));
+    } catch (e) {
+      waiverIds.set(w.name, null);
+      formErrors.push(`waiver "${w.name}": ${e.message}`);
+    }
+  }
+  let bookingForm = null;
+  if (formFields.length) {
+    try {
+      bookingForm = await ensureBookingForm(ctx, formFields);
+    } catch (e) {
+      formErrors.push(`booking form: ${e.message}`);
+    }
+  }
 
   const policyIds = new Map();
-  for (const s of services) if (s.waitlist != null || s.maxParticipants != null) policyIds.set(s.name, await createBookingPolicy(ctx, s));
+  for (const s of services) {
+    if (!isNew(s) || !needsOwnPolicy(s)) continue;
+    const intakeFormId = s.waiver?.name ? waiverIds.get(s.waiver.name) : undefined;
+    try {
+      policyIds.set(s.name, await createBookingPolicy(ctx, s, { intakeFormId }));
+    } catch (e) {
+      // Wix refused the waiver form on the policy (a 400 with an INTAKE_FORM_* code, e.g. the Intake Forms app
+      // is not installed): the service goes on without the waiver. Anything else (a timeout, a 5xx) may
+      // have created the policy already, so it is not made a second time.
+      const code = String(e.body?.details?.applicationError?.code ?? "");
+      if (!intakeFormId || e.status !== 400 || !code.startsWith("INTAKE_FORM_")) throw e;
+      formErrors.push(`waiver "${s.waiver.name}" on "${s.name}": ${e.message}`);
+      policyIds.set(s.name, await createBookingPolicy(ctx, s));
+    }
+  }
 
   const catNames = [...new Set(services.map((s) => s.category).filter(Boolean))];
   const cats = catNames.length ? await createCategories(ctx, catNames) : await createCategories(ctx, ["Services"]);
   const catIdByName = new Map(cats.map((c) => [c.name, c.id]));
   const defaultCatId = cats[0]?.id;
 
-  // A service the site already has under the same name is reused as it is: `existing: true`, no second
-  // copy, and none of its sessions, price option, add-ons or image is written again. Only its plan
-  // link is (a link that already exists is skipped by Wix).
-  const have = await existingServices(ctx);
-  const isNew = (s) => !have.has(s.name);
   const fresh = await createServices(ctx, services.filter(isNew).map((s) => ({
     ...s,
     currency: s.currency,
     categoryId: (s.category ? catIdByName.get(s.category) : undefined) ?? defaultCatId,
-    locationId: s.location ? locationByName.get(s.location) : undefined,
+    locationIds: serviceLocationNames(s).map((n) => locationByName.get(n)),
     bookingPolicyId: policyIds.get(s.name),
+    formId: bookingForm?.id,
     staffMemberIds: s.staffMemberIds ?? (s.type === "APPOINTMENT" ? staffIdsFor(s) : undefined),
   })));
   const created = services.map((s) => {
@@ -646,12 +959,16 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     const plan = services[i];
     if (!c.scheduleId || !plan || c.existing) return;
     const staffResource = staffIdsFor(plan)[0];
+    // A service at one named location (every course has one) holds every session there, in its zone.
+    const own = serviceLocationNames(plan);
+    const onlyLocationId = own.length === 1 ? locationByName.get(own[0]) : undefined;
     if (c.type === "CLASS" && Array.isArray(plan.sessions)) {
-      for (const ses of plan.sessions) events.push({ scheduleId: c.scheduleId, resourceId: staffResource, type: "CLASS", start: ses.start, end: ses.end, capacity: ses.capacity ?? plan.capacity });
+      for (const ses of plan.sessions) events.push({ scheduleId: c.scheduleId, resourceId: staffResource, type: "CLASS", start: ses.start, end: ses.end, capacity: ses.capacity ?? plan.capacity, locationId: ses.location ? locationByName.get(ses.location) : onlyLocationId });
     }
-    if (c.type === "CLASS" || c.type === "COURSE") events.push(...weeklyEvents(plan, { scheduleId: c.scheduleId, resourceId: staffResource, type: c.type }));
+    if (c.type === "CLASS" || c.type === "COURSE") events.push(...weeklyEvents(plan, { scheduleId: c.scheduleId, resourceId: staffResource, type: c.type, locationIdByName: locationByName }).map((e) => ({ ...e, locationId: e.locationId ?? onlyLocationId })));
   });
-  const scheduled = events.length ? await scheduleEvents(ctx, events) : [];
+  // An event at a named location runs in that location's zone.
+  const scheduled = events.length ? await scheduleEvents(ctx, events.map((e) => ({ ...e, timeZone: e.locationId ? zoneByLocationId.get(e.locationId) : undefined }))) : [];
 
   // The price option and the add-ons hang on a created service, each tried on its own. A failure is
   // reported, not thrown; a service left without its price option books at its default price and is
@@ -663,7 +980,7 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     const plan = services[i];
     if (!created[i]?.id || !plan || created[i].existing) continue;
     try {
-      if (await createPriceOption(ctx, created[i].id, plan, plan.currency ?? siteCurrency)) extras.priceOptions++;
+      if (await createPriceOption(ctx, created[i].id, plan, plan.currency ?? siteCurrency, locationByName)) extras.priceOptions++;
     } catch (e) {
       extras.errors.push(`${plan.name}: ${e.message}`);
       extras.incomplete.push(plan.name);
@@ -714,6 +1031,9 @@ export async function setupBookings(ctx, { services = [], staff = [], locations 
     optionErrors: extras.errors,
     incomplete: extras.incomplete, // services left without their price option: bookable at the default price
     plans: planResults,
+    bookingForm, // { id, added: [labels] } of the booking form with the plan's formFields; null without formFields or on failure
+    waivers: [...waiverIds].map(([name, id]) => ({ name, id })),
+    formErrors, // a waiver or booking form Wix refused: the services were created without it
     preexisting: services.filter((s) => have.has(s.name)).map((s) => s.name), // already on the site under that name: reused, not changed
     imagesAttached,
   };

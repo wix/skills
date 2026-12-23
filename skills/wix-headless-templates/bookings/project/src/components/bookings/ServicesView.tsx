@@ -124,6 +124,10 @@ export default function ServicesView({
   } = useServices({ initialServices, initialHasMore, initialCategories, initialLocations, initialCategoryId, initialLocationId });
 
   const locationOptions = locations.length + (hasOtherLocations ? 1 : 0);
+  // A chosen business location carries into the service page (`?location=`), which opens on its times.
+  const baseHref = serviceHref ?? ((slug: string) => `/services/${slug}`);
+  const hrefFor = (slug: string) =>
+    activeLocationId && activeLocationId !== OTHER_LOCATIONS_ID ? `${baseHref(slug)}${baseHref(slug).includes("?") ? "&" : "?"}location=${encodeURIComponent(activeLocationId)}` : baseHref(slug);
 
   return (
     <div>
@@ -172,7 +176,7 @@ export default function ServicesView({
         <>
           <div className="grid grid-cols-1 gap-8 sm:grid-cols-2 lg:grid-cols-3">
             {services.map((s) => (
-              <CardComponent key={s.id} service={s} serviceHref={serviceHref} LinkComponent={LinkComponent} />
+              <CardComponent key={s.id} service={s} serviceHref={hrefFor} LinkComponent={LinkComponent} />
             ))}
           </div>
           {hasMore && (

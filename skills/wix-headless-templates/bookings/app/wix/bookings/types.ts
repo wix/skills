@@ -9,8 +9,13 @@ export type ServiceType = "APPOINTMENT" | "CLASS" | "COURSE";
 /** How the service is priced (Services V2 `payment.rateType`). */
 export type RateType = "FIXED" | "VARIED" | "CUSTOM" | "NO_FEE" | "SUBSCRIPTION";
 
-/** What the one CTA does: book now, send a request the owner approves, or (a full/ended course) only view. */
-export type CtaState = "book" | "requestToBook" | "viewCourse";
+/**
+ * What the one CTA does: book now, send a request the owner approves, or nothing to book —
+ * a full or ended course is only viewable (`viewCourse`), a course whose booking hasn't opened
+ * yet waits (`bookingNotOpenYet`, see `bookingOpensAt`), and a service the owner turned online
+ * booking off for is shown but never booked (`notBookableOnline`).
+ */
+export type CtaState = "book" | "requestToBook" | "viewCourse" | "bookingNotOpenYet" | "notBookableOnline";
 
 export type Weekday = "MONDAY" | "TUESDAY" | "WEDNESDAY" | "THURSDAY" | "FRIDAY" | "SATURDAY" | "SUNDAY";
 
@@ -84,7 +89,14 @@ export interface ServiceSummary {
   hasAddOns: boolean;
   /** The owner approves each booking by hand: the CTA is "Request to book", and success is a sent request. */
   requiresManualApproval: boolean;
+  /** False: the owner turned online booking off; the service is shown, `ctaState` is "notBookableOnline". */
   onlineBookingEnabled: boolean;
+  /**
+   * COURSE only: ISO instant booking opens (the first session's start less the early-booking limit);
+   * null when there is no limit or no session. Before it, `ctaState` is "bookingNotOpenYet": show
+   * "Booking opens <date>".
+   */
+  bookingOpensAt: string | null;
   /** ISO instant the late/after-start booking policy stops booking (courses: start or end); null = never. */
   bookingClosesAt: string | null;
   /** `bookingClosesAt` had passed when this was read — a snapshot; the booking flow re-checks it against the visitor's clock. */
@@ -125,6 +137,19 @@ export interface ServiceDetail extends ServiceSummary {
   cancellationFeeEnabled: boolean;
   /** COURSE only; null for appointments and classes. */
   course: CourseSpan | null;
+  /** The owner's policy text for this service ("Cancel at least 24 hours ahead…"); "" when none. Show it near the CTA. */
+  policyText: string;
+  /**
+   * A form (a waiver or intake form) the owner asks for before booking; null when none. `required`:
+   * Wix refuses the booking until the visitor has a valid submission; otherwise it is optional.
+   */
+  waiver: Waiver | null;
+}
+
+/** A waiver or intake form a service asks for before booking. */
+export interface Waiver {
+  formId: string;
+  required: boolean;
 }
 
 /** How a booking is paid: at Wix checkout, or in person. */
@@ -151,7 +176,7 @@ export interface PriceChoice {
 /**
  * The option a VARIED-price service is priced by: the visitor picks one choice, and the booking
  * carries it. A service has at most one. Options Wix prices by rule (date and time, number of
- * participants, location) have no choice to pick and never become one of these.
+ * participants, location) have no choice to pick and never become one of these (see PriceRule).
  */
 export interface PriceOption {
   id: string;
@@ -159,6 +184,37 @@ export interface PriceOption {
   name: string;
   type: "CUSTOM" | "STAFF_MEMBER" | "DURATION";
   choices: PriceChoice[];
+}
+
+/** One price of a service priced by rule: the location or the time it applies to, and the price. */
+export interface PriceRuleChoice {
+  id: string;
+  /** LOCATION: the location's name; DATE_TIME: the owner's name for the rule ("Weekends"), else the rule in short ("Sat–Sun", "Fri 18:00–22:00", "Dec"). */
+  label: string;
+  /** Formatted price ("" when the site sent no currency). */
+  price: string;
+  priceAmount: number;
+  currency: string;
+  /** LOCATION only: the business location this price applies to; null otherwise. */
+  locationId: string | null;
+  /** DATE_TIME only: the rule as Wix returns it (`hoursAndDaysRule`, `monthsRule` or `dateRangeRule`), read by `rulePriceFor`; null otherwise. */
+  dateTime: Record<string, any> | null;
+}
+
+/**
+ * How a VARIED-price service is priced when the visitor picks nothing: by the business location the
+ * slot is at (LOCATION) or by when the slot starts (DATE_TIME). The booking sends no choice; Wix
+ * prices it from the booked slot. The flow shows the price the selected slot gets.
+ */
+export interface PriceRule {
+  type: "LOCATION" | "DATE_TIME";
+  choices: PriceRuleChoice[];
+}
+
+/** What the price-option read returns: the option the visitor picks from, or the rule Wix prices by. At most one is set. */
+export interface ServicePricing {
+  option: PriceOption | null;
+  rule: PriceRule | null;
 }
 
 export interface BookingCategory {
@@ -271,8 +327,16 @@ export interface AddOnGroup {
 export interface BookingFormField {
   target: string;
   label: string;
-  type: "STRING" | "EMAIL" | "PHONE" | "NUMBER" | "URL" | "ADDRESS";
-  options?: string[];
+  /**
+   * STRING: text (`control` says a dropdown or radio buttons); BOOLEAN: one checkbox,
+   * its value "true" or ""; ARRAY: checkboxes, one per option (the values are in the store's
+   * `lists[target]`); DATE: a date input ("YYYY-MM-DD"); the others as their names say.
+   */
+  type: "STRING" | "EMAIL" | "PHONE" | "NUMBER" | "URL" | "BOOLEAN" | "ARRAY" | "DATE" | "ADDRESS";
+  /** How a STRING field with `options` is shown: a "dropdown" or "radio" buttons (pick one); absent = text. */
+  control?: "dropdown" | "radio";
+  /** The choices of a dropdown, radio or ARRAY field. Render `label`, store and send `value`. */
+  options?: { label: string; value: string }[];
   /** The form marks it required — the only fields that gate `canBook`; the rest may stay empty. */
   required: boolean;
   /**

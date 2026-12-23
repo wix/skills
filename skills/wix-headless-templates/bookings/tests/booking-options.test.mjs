@@ -236,7 +236,7 @@ const phoneCore = async (root) => {
 };
 
 // The flow store over a stubbed data layer: a VARIED service is not bookable until its option is read.
-const loadStore = async (root, fetchPriceOption) => {
+const loadStore = async (root, fetchServicePricing, overrides = {}) => {
   const { SourceTextModule, SyntheticModule } = await import('node:vm');
   const stub = (exports) => new SyntheticModule(Object.keys(exports), function () { for (const [k, v] of Object.entries(exports)) this.setExport(k, v); });
   const real = async (file) => { const m = await load(`${root}/${file}`); return stub({ ...m }); };
@@ -244,11 +244,12 @@ const loadStore = async (root, fetchPriceOption) => {
     bookService: async () => ({ kind: 'confirmed', bookingId: 'b', orderId: null }), fetchAddOnGroups: async () => [], fetchBookingForm: async () => [{ target: 'email', label: 'Email', type: 'EMAIL', required: false }],
     fetchBusinessCountry: async () => null,
     fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: false }), fetchCourseAvailability: async () => null, fetchNextAvailableSlots: async () => ({ slots: [], timeZone: null }),
-    fetchOfferedDays: async () => ({}), fetchPriceOption, fetchSessions: async () => ({ sessions: [], nextCursor: null }),
+    fetchOfferedDays: async () => ({}), fetchServicePricing, fetchSessions: async () => ({ sessions: [], nextCursor: null }),
     fetchSlots: async () => ({ slots: [{ key: 'k', startLocal: '2027-01-04T10:00:00', endLocal: '2027-01-04T10:45:00', dayKey: '2027-01-04', label: '10:00', bookable: true, remainingCapacity: 1, staff: [], location: null }], timeZone: 'UTC' }),
     resolveDisplayTimeZone: () => undefined,
+    ...overrides,
   });
-  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ addressComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }) };
+  const mocks = { './booking': booking, './services-core': await real('services-core.ts'), './booking-address-core': stub({ fieldComplete: () => true, addressPartsForCountry: () => [], formSubmissionOf: (f, v) => v }), './booking-core': await real('booking-core.ts'), '../phone-core': stub({ ...(await phoneCore(root)) }) };
   const source = stripTypeScriptTypes(await readFile(new URL(`${root}/booking-flow-store.ts`, import.meta.url), 'utf8'));
   const module = new SourceTextModule(source);
   // Any other sibling (booking-errors-core) is the real file.
@@ -271,7 +272,7 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     await assert.rejects(store.book());
 
     const option = { id: OPTION, name: 'Hair length', type: 'CUSTOM', choices: [{ id: 'c-long', label: 'Long', price: '$70', priceAmount: 70, currency: 'USD', staffId: null, durationMinutes: null }] };
-    const ok = (await loadStore(root, async () => option)).createBookingFlowStore(VARIED);
+    const ok = (await loadStore(root, async () => ({ option, rule: null }))).createBookingFlowStore(VARIED);
     ok.start();
     await settle();
     ok.setSelectedSlot(ok.getState().days[0].slots[0]);
@@ -280,11 +281,220 @@ for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
     assert.deepEqual([ok.getState().canBook, ok.getState().price, ok.getState().priceFrom], [true, '$70', false]);
 
     // An option with no usable choice keeps the service unbookable (no default-price booking).
-    const none = (await loadStore(root, async () => ({ ...option, choices: [] }))).createBookingFlowStore(VARIED);
+    const none = (await loadStore(root, async () => ({ option: { ...option, choices: [] }, rule: null }))).createBookingFlowStore(VARIED);
     none.start();
     await settle();
     none.setSelectedSlot(none.getState().days[0].slots[0]);
     assert.equal(none.getState().canBook, false);
     await assert.rejects(none.book(), /Choose an option/);
+  });
+}
+
+// ---- several locations, prices by rule, booking states, policy text and waivers -------------------
+
+const DOWNTOWN = { id: 'loc-down', name: 'Downtown', type: 'BUSINESS' };
+const HARBOR = { id: 'loc-harbor', name: 'Harbor', type: 'BUSINESS' };
+
+for (const root of ['../app/wix/bookings', '../project/src/wix/bookings']) {
+  test(`${root}: a location narrows appointment times, class sessions and next availability`, async () => {
+    const core = await load(`${root}/booking-core.ts`);
+    const appt = core.appointmentSlotsRequest('svc', { from: new Date(2027, 0, 4), locationId: 'loc-down' });
+    assert.deepEqual(appt.locations, [{ id: 'loc-down', locationType: 'BUSINESS' }]);
+    assert.equal('locations' in core.appointmentSlotsRequest('svc', { from: new Date(2027, 0, 4) }), false);
+    const cls = core.classSlotsRequest('svc', { from: new Date(2027, 0, 4), locationId: 'loc-down', staffId: 'res-1' });
+    assert.deepEqual(cls.eventFilter, { 'resources.id': { $hasSome: ['res-1'] }, 'location.id': 'loc-down' });
+    assert.equal('eventFilter' in core.classSlotsRequest('svc', { from: new Date(2027, 0, 4) }), false);
+    assert.deepEqual(core.nextAvailableRequest({ id: 'svc', type: 'APPOINTMENT' }, { locationId: 'loc-harbor' }).locations, [{ id: 'loc-harbor', locationType: 'BUSINESS' }]);
+    assert.deepEqual(core.nextAvailableRequest({ id: 'svc', type: 'CLASS' }, { locationId: 'loc-harbor' }).eventFilter, { 'location.id': 'loc-harbor' });
+    assert.deepEqual(core.sessionsRequest('sch', { locationId: 'loc-down' }).query.filter, { scheduleId: 'sch', 'location.id': 'loc-down' });
+    assert.deepEqual(core.sessionsRequest('sch').query.filter, { scheduleId: 'sch' });
+  });
+
+  test(`${root}: a price by location is no choice to pick; the slot's location picks it`, async () => {
+    const core = await load(`${root}/booking-core.ts`);
+    const res = variants({ id: OPTION, type: 'LOCATION' }, [
+      { choices: [{ id: 'v-down', optionId: OPTION, businessLocationId: 'loc-down' }], price: usd(90) },
+      { choices: [{ id: 'v-harbor', optionId: OPTION, businessLocationId: 'loc-harbor' }], price: usd(110) },
+    ]);
+    const pricing = core.toServicePricing(res, { staff: [], locations: [DOWNTOWN, HARBOR] });
+    assert.equal(pricing.option, null);
+    assert.deepEqual(pricing.rule.choices.map((c) => [c.label, c.priceAmount, c.locationId]), [['Downtown', 90, 'loc-down'], ['Harbor', 110, 'loc-harbor']]);
+    assert.equal(core.rulePriceFor(pricing.rule, { ...SLOT, location: HARBOR }).priceAmount, 110);
+    assert.equal(core.rulePriceFor(pricing.rule, { ...SLOT, location: null }), null);
+    // The booking sends no choice: Wix prices it from the booked slot's location.
+    const body = core.bookingRequest({ ...SERVICE, paymentOption: 'ONLINE' }, { ...SLOT, location: HARBOR }, {});
+    assert.deepEqual([body.totalParticipants, 'participantsChoices' in body, body.bookedEntity.slot.location.id], [1, false, 'loc-harbor']);
+  });
+
+  test(`${root}: a price by date and time follows the slot's start; the highest matching price wins`, async () => {
+    const core = await load(`${root}/booking-core.ts`);
+    const rule = core.toPriceRule(variants({ id: OPTION, type: 'DATE_TIME' }, [
+      { choices: [{ id: 'v-week', optionId: OPTION, dateTime: { name: 'Weekdays', hoursAndDaysRule: { days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY'] } } }], price: usd(120) },
+      { choices: [{ id: 'v-end', optionId: OPTION, dateTime: { name: 'Weekends', hoursAndDaysRule: { days: ['SATURDAY', 'SUNDAY'] } } }], price: usd(140) },
+      { choices: [{ id: 'v-late', optionId: OPTION, dateTime: { name: 'Late Friday', hoursAndDaysRule: { days: ['FRIDAY'], startTime: '22:00', endTime: '02:00' } } }], price: usd(150) },
+      { choices: [{ id: 'v-dec', optionId: OPTION, dateTime: { name: 'December', monthsRule: { months: [12] } } }], price: usd(160) },
+    ]));
+    const at = (startLocal) => core.rulePriceFor(rule, { ...SLOT, startLocal })?.label ?? null;
+    assert.equal(at('2027-01-04T10:00:00'), 'Weekdays'); // a Monday
+    assert.equal(at('2027-01-09T10:00:00'), 'Weekends'); // a Saturday
+    assert.equal(at('2027-01-08T23:00:00'), 'Late Friday'); // Friday evening: 150 beats 120
+    assert.equal(at('2027-01-09T01:00:00'), 'Late Friday'); // past midnight belongs to Friday: 150 beats 140
+    assert.equal(at('2027-12-06T10:00:00'), 'December');
+    assert.equal(core.toPriceRule(variants({ id: OPTION, type: 'NUMBER_OF_PARTICIPANTS' }, [])), null);
+    // A variant with no numeric price is no price (bookings-uou date-time-rule.ts skips it).
+    const blank = core.toPriceRule(variants({ id: OPTION, type: 'DATE_TIME' }, [
+      { choices: [{ id: 'v-none', optionId: OPTION, dateTime: { name: 'Any day', hoursAndDaysRule: { days: ['MONDAY'] } } }], price: { value: '', currency: 'USD' } },
+      { choices: [{ id: 'v-week', optionId: OPTION, dateTime: { name: 'Weekdays', hoursAndDaysRule: { days: ['MONDAY'] } } }], price: usd(120) },
+    ]));
+    assert.deepEqual(blank.choices.map((c) => c.id), ['v-week']);
+    // An unnamed rule is labelled by the rule itself.
+    const unnamed = core.toPriceRule(variants({ id: OPTION, type: 'DATE_TIME' }, [
+      { choices: [{ id: 'u1', optionId: OPTION, dateTime: { hoursAndDaysRule: { days: ['SUNDAY', 'SATURDAY'] } } }], price: usd(20) },
+      { choices: [{ id: 'u2', optionId: OPTION, dateTime: { hoursAndDaysRule: { days: ['MONDAY', 'WEDNESDAY'] } } }], price: usd(25) },
+      { choices: [{ id: 'u3', optionId: OPTION, dateTime: { hoursAndDaysRule: { days: ['MONDAY', 'TUESDAY', 'WEDNESDAY', 'FRIDAY'], startTime: '18:00:00', endTime: '22:00:00' } } }], price: usd(30) },
+      { choices: [{ id: 'u4', optionId: OPTION, dateTime: { monthsRule: { months: [6, 7] } } }], price: usd(35) },
+      { choices: [{ id: 'u5', optionId: OPTION, dateTime: { dateRangeRule: { localStartDate: '2027-12-20T00:00:00', localEndDate: '2028-01-05T23:59:59' } } }], price: usd(40) },
+    ]));
+    assert.deepEqual(unnamed.choices.map((c) => c.label), ['Sat–Sun', 'Mon, Wed', 'Mon–Wed, Fri 18:00–22:00', 'Jun, Jul', 'Dec 20–Jan 5']);
+  });
+
+  test(`${root}: online booking off, a course not open yet, policy text and a waiver`, async () => {
+    const sc = await load(`${root}/services-core.ts`);
+    const base = { type: 'APPOINTMENT', requiresManualApproval: false, tooLateToBook: false };
+    assert.equal(sc.ctaStateOf({ ...base, onlineBookingEnabled: false }), 'notBookableOnline');
+    const raw = { type: 'COURSE', schedule: { firstSessionStart: '2027-02-01T18:00:00Z' }, bookingPolicy: { limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: 14 * 1440 } } };
+    assert.equal(sc.bookingOpensAt(raw), '2027-01-18T18:00:00.000Z');
+    assert.equal(sc.bookingOpensAt({ ...raw, type: 'CLASS' }), null);
+    assert.equal(sc.bookingOpensAt({ ...raw, bookingPolicy: {} }), null);
+    const course = { ...base, type: 'COURSE', bookingOpensAt: '2027-01-18T18:00:00.000Z' };
+    assert.equal(sc.ctaStateOf(course, false, Date.parse('2027-01-10T00:00:00Z')), 'bookingNotOpenYet');
+    assert.equal(sc.ctaStateOf(course, false, Date.parse('2027-01-20T00:00:00Z')), 'book');
+    assert.equal(sc.ctaStateOf(course, true, Date.parse('2027-01-10T00:00:00Z')), 'viewCourse');
+    assert.equal(sc.policyTextOf({ bookingPolicy: { customPolicyDescription: { enabled: true, description: ' Cancel 24h ahead. ' } } }), 'Cancel 24h ahead.');
+    assert.equal(sc.policyTextOf({ bookingPolicy: { customPolicyDescription: { enabled: false, description: 'Hidden' } } }), '');
+    assert.equal(sc.policyTextOf({ bookingPolicy: { customPolicyDescription: { description: 'Not enabled' } } }), ''); // enabled defaults to false
+    const intake = (p) => sc.waiverOf({ bookingPolicy: { intakeFormPolicy: { enabled: true, formId: 'f1', timing: 'BEFORE_BOOKING', ...p } } });
+    assert.deepEqual(intake({ completionRequirement: 'REQUIRED_BEFORE_BOOKING' }), { formId: 'f1', required: true });
+    assert.deepEqual(intake({ completionRequirement: 'OPTIONAL' }), { formId: 'f1', required: false });
+    assert.equal(intake({ completionRequirement: 'REQUIRED_BEFORE_BOOKING', timing: 'AFTER_BOOKING' }), null);
+  });
+
+  test(`${root}: the store picks a location, prices the slot by rule, and books nothing it can't`, async () => {
+    const rule = { type: 'LOCATION', choices: [{ id: 'v-down', label: 'Downtown', price: '$90', priceAmount: 90, currency: 'USD', locationId: 'loc-down', dateTime: null }, { id: 'v-harbor', label: 'Harbor', price: '$110', priceAmount: 110, currency: 'USD', locationId: 'loc-harbor', dateTime: null }] };
+    const spa = { ...VARIED, locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true };
+    const store = (await loadStore(root, async () => ({ option: null, rule }))).createBookingFlowStore(spa);
+    store.start();
+    await settle();
+    assert.deepEqual([store.getState().locations.length, store.getState().locationId, store.getState().price, store.getState().priceFrom], [2, undefined, '$40', true]);
+    store.setLocationId('loc-harbor');
+    await settle();
+    assert.deepEqual([store.getState().locationId, store.getState().price, store.getState().priceFrom], ['loc-harbor', '$110', false]);
+    store.setLocationId('elsewhere'); // not one of the service's locations
+    assert.equal(store.getState().locationId, 'loc-harbor');
+
+    const off = (await loadStore(root, async () => ({ option: null, rule: null }))).createBookingFlowStore({ ...VARIED, onlineBookingEnabled: false });
+    off.start();
+    await settle();
+    off.setSelectedSlot(off.getState().days[0].slots[0]);
+    assert.deepEqual([off.getState().ctaState, off.getState().canBook], ['notBookableOnline', false]);
+    await assert.rejects(off.book(), /can't be booked online/);
+    off.setSelectedSlot(null); // the reason comes before "Pick a time first."
+    await assert.rejects(off.book(), /can't be booked online/);
+  });
+
+  test(`${root}: a class's sessions follow the location; a price by time is not shown in the visitor's zone`, async () => {
+    const sessionCalls = [];
+    const fetchSessions = async (scheduleId, options) => { sessionCalls.push(options); return { sessions: [], nextCursor: null }; };
+    const yoga = { ...VARIED, type: 'CLASS', locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true };
+    const cls = (await loadStore(root, async () => ({ option: null, rule: null }), { fetchSessions })).createBookingFlowStore(yoga);
+    cls.start();
+    await settle();
+    cls.setLocationId('loc-down');
+    assert.equal(cls.getState().sessions, null); // the list starts over
+    await settle();
+    assert.deepEqual(sessionCalls.map((o) => o.locationId), [undefined, 'loc-down']);
+    assert.deepEqual(cls.getState().sessions, []);
+
+    const rule = { type: 'DATE_TIME', choices: [{ id: 'v-mon', label: 'Mondays', price: '$120', priceAmount: 120, currency: 'USD', locationId: null, dateTime: { hoursAndDaysRule: { days: ['MONDAY'] } } }] };
+    const zones = { fetchBookingsSettings: async () => ({ displayTimeZone: 'BUSINESS', customerCanChange: true }), resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined) };
+    const court = (await loadStore(root, async () => ({ option: null, rule }), zones)).createBookingFlowStore({ ...VARIED, onlineBookingEnabled: true });
+    court.start();
+    await settle();
+    court.setSelectedSlot(court.getState().days[0].slots[0]); // a Monday, in the business zone
+    assert.deepEqual([court.getState().price, court.getState().priceFrom], ['$120', false]);
+    court.setDisplayTimeZone('CUSTOMER');
+    await settle();
+    court.setSelectedSlot(court.getState().days[0].slots[0]);
+    assert.deepEqual([court.getState().price, court.getState().priceFrom], ['$40', true]);
+  });
+
+  test(`${root}: a new week keeps the sessions loading; a new location drops the old location's late page`, async () => {
+    // Each fetchSessions call waits until the test resolves it, by its location.
+    const pending = [];
+    const fetchSessions = (scheduleId, options) => new Promise((resolve) => pending.push({ options, resolve }));
+    const answer = (locationId, ids) => {
+      const i = pending.findIndex((p) => p.options.locationId === locationId);
+      pending.splice(i, 1)[0].resolve({ sessions: ids.map((id) => ({ id })), nextCursor: null });
+    };
+    const cls = (await loadStore(root, async () => ({ option: null, rule: null }), { fetchSessions })).createBookingFlowStore({ ...VARIED, type: 'CLASS', locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true });
+    cls.start();
+    await settle();
+    answer(undefined, ['s-any']);
+    cls.setLocationId('loc-down');
+    cls.nextWeek(); // pages the times while the Downtown sessions load
+    answer('loc-down', ['s-down']);
+    await settle();
+    assert.deepEqual(cls.getState().sessions.map((s) => s.id), ['s-down']);
+
+    // A course loads no slots, so only the session generation tells the pages apart.
+    const course = (await loadStore(root, async () => ({ option: null, rule: null }), { fetchSessions })).createBookingFlowStore({ ...VARIED, type: 'COURSE', locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true });
+    course.start();
+    await settle();
+    course.setLocationId('loc-harbor'); // the first page (every location) is still out
+    answer('loc-harbor', ['s-harbor']);
+    answer(undefined, ['s-any']);
+    await settle();
+    assert.deepEqual(course.getState().sessions.map((s) => s.id), ['s-harbor']);
+  });
+
+  test(`${root}: a session page from before the startup zone, or from before a stop, is dropped`, async () => {
+    const pending = [];
+    const fetchSessions = (scheduleId, options) => new Promise((resolve) => pending.push({ options, resolve }));
+    const answer = (match, ids, nextCursor = null) => {
+      const i = pending.findIndex((p) => match(p.options));
+      pending.splice(i, 1)[0].resolve({ sessions: ids.map((id) => ({ id })), nextCursor });
+    };
+    let settingsArrive;
+    const zones = {
+      fetchSessions,
+      fetchBookingsSettings: () => new Promise((resolve) => { settingsArrive = resolve; }),
+      resolveDisplayTimeZone: (s) => (s.displayTimeZone === 'CUSTOMER' ? 'Asia/Tokyo' : undefined),
+    };
+    const yoga = { ...VARIED, type: 'CLASS', locations: [DOWNTOWN, HARBOR], onlineBookingEnabled: true };
+    const cls = (await loadStore(root, async () => ({ option: null, rule: null }), zones)).createBookingFlowStore(yoga);
+    cls.start();
+    cls.setLocationId('loc-down'); // the settings are still out: this page is in the business zone
+    settingsArrive({ displayTimeZone: 'CUSTOMER', customerCanChange: false });
+    await settle();
+    answer((o) => o.timeZone === 'Asia/Tokyo', ['s-tokyo']);
+    answer((o) => o.timeZone === undefined, ['s-business']);
+    await settle();
+    assert.deepEqual(cls.getState().sessions.map((s) => s.id), ['s-tokyo']);
+
+    // StrictMode: stop and start while a "load more" page is out; that page isn't appended.
+    const course = (await loadStore(root, async () => ({ option: null, rule: null }), { fetchSessions })).createBookingFlowStore({ ...VARIED, type: 'COURSE', onlineBookingEnabled: true });
+    course.start();
+    await settle();
+    answer((o) => !o.cursor, ['s-1'], 'c-2');
+    await settle();
+    const more = course.loadMoreSessions();
+    course.stop();
+    course.start();
+    await settle();
+    answer((o) => o.cursor === 'c-2', ['s-2']);
+    answer((o) => !o.cursor, ['s-1']);
+    await more;
+    await settle();
+    assert.deepEqual(course.getState().sessions.map((s) => s.id), ['s-1']);
   });
 }

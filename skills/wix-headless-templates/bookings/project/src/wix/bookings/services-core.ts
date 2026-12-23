@@ -19,6 +19,7 @@ import type {
   ServiceSummary,
   ServiceType,
   StaffSummary,
+  Waiver,
 } from "./types";
 
 /** A raw Services V2 entity as either transport returns it. */
@@ -302,14 +303,66 @@ export function isTooLateToBook(closesAt: string | null, now = Date.now()): bool
 }
 
 /**
- * The CTA state: a course that is full or too late to book is only viewable; manual approval turns
- * "Book" into "Request to book"; otherwise book. `courseFull` comes from the course's sessions
- * (the booking flow supplies it; the listing passes false).
+ * When booking a COURSE opens (Wix's rule): the first session's start less the early-booking limit
+ * (`limitEarlyBookingPolicy.earliestBookingInMinutes`); null for other types, without the limit, or
+ * without a session. An instant, not a flag, like `bookingClosesAt`: the visitor's clock decides
+ * (isBeforeBookingOpens). Appointments and classes need no such date: their too-early times are not
+ * bookable slots.
  */
-export function ctaStateOf(service: Pick<ServiceSummary, "type" | "requiresManualApproval" | "tooLateToBook">, courseFull = false): CtaState {
+export function bookingOpensAt(raw: Raw): string | null {
+  if (raw.type !== "COURSE") return null;
+  const policy: Raw = raw.bookingPolicy?.limitEarlyBookingPolicy ?? {};
+  const minutes = policy.enabled === true ? Number(policy.earliestBookingInMinutes ?? 0) : 0;
+  const first = toIso(raw.schedule?.firstSessionStart);
+  if (!first || !(minutes > 0)) return null;
+  return new Date(new Date(first).getTime() - minutes * 60_000).toISOString();
+}
+
+/** Whether booking hasn't opened yet at `now`: `bookingOpensAt` is still ahead. */
+export function isBeforeBookingOpens(opensAt: string | null, now = Date.now()): boolean {
+  return opensAt !== null && new Date(opensAt).getTime() > now;
+}
+
+/**
+ * The CTA state, in Wix's order: online booking off → "notBookableOnline" (the service is shown, never
+ * booked); a course that is full or too late to book is only viewable; a course whose booking hasn't
+ * opened → "bookingNotOpenYet"; manual approval turns "Book" into "Request to book"; otherwise book.
+ * `courseFull` comes from the course's sessions (the booking flow supplies it; the listing passes
+ * false). `now` decides the opening date (a cached page is shared across time).
+ */
+export function ctaStateOf(
+  service: Pick<ServiceSummary, "type" | "requiresManualApproval" | "tooLateToBook"> & Partial<Pick<ServiceSummary, "onlineBookingEnabled" | "bookingOpensAt">>,
+  courseFull = false,
+  now = Date.now(),
+): CtaState {
+  if (service.onlineBookingEnabled === false) return "notBookableOnline";
   if (service.type === "COURSE" && (courseFull || service.tooLateToBook)) return "viewCourse";
+  if (service.type === "COURSE" && isBeforeBookingOpens(service.bookingOpensAt ?? null, now)) return "bookingNotOpenYet";
   if (service.requiresManualApproval) return "requestToBook";
   return "book";
+}
+
+/**
+ * The owner's policy text (`bookingPolicy.customPolicyDescription`), "" unless it is enabled and has
+ * text: the service page shows it only when `enabled` is true (bookings-uou service-item-fields.ts;
+ * a Booking Policy's `enabled` defaults to false).
+ */
+export function policyTextOf(raw: Raw): string {
+  const custom: Raw = raw.bookingPolicy?.customPolicyDescription ?? {};
+  const text = typeof custom.description === "string" ? custom.description.trim() : "";
+  return custom.enabled === true ? text : "";
+}
+
+/**
+ * The form the service's policy asks for before booking (`bookingPolicy.intakeFormPolicy`, timing
+ * BEFORE_BOOKING), required or optional; null when it is off, has no form, or comes after booking.
+ */
+export function waiverOf(raw: Raw): Waiver | null {
+  const policy: Raw = raw.bookingPolicy?.intakeFormPolicy ?? {};
+  if (policy.enabled !== true || !policy.formId || policy.timing !== "BEFORE_BOOKING") return null;
+  if (policy.completionRequirement === "REQUIRED_BEFORE_BOOKING") return { formId: policy.formId, required: true };
+  if (policy.completionRequirement === "OPTIONAL") return { formId: policy.formId, required: false };
+  return null;
 }
 
 /** Whether a COURSE has ended at `now` (its last session is over, or it has none); false for other types. */
@@ -356,6 +409,8 @@ export function toSummary(raw: Raw, imgSrc: ImgSrc): ServiceSummary {
   const requiresManualApproval = raw.onlineBooking?.requireManualApproval === true;
   const closesAt = bookingClosesAt(raw);
   const tooLateToBook = isTooLateToBook(closesAt);
+  const opensAt = bookingOpensAt(raw);
+  const onlineBookingEnabled = raw.onlineBooking?.enabled !== false;
   return {
     id: rawId(raw),
     slug: raw.mainSlug?.name ?? raw.supportedSlugs?.[0]?.name ?? "",
@@ -374,10 +429,11 @@ export function toSummary(raw: Raw, imgSrc: ImgSrc): ServiceSummary {
     conferencing: raw.conferencing?.enabled === true,
     hasAddOns: hasAddOns(raw),
     requiresManualApproval,
-    onlineBookingEnabled: raw.onlineBooking?.enabled !== false,
+    onlineBookingEnabled,
+    bookingOpensAt: opensAt,
     bookingClosesAt: closesAt,
     tooLateToBook,
-    ctaState: ctaStateOf({ type, requiresManualApproval, tooLateToBook }),
+    ctaState: ctaStateOf({ type, requiresManualApproval, tooLateToBook, onlineBookingEnabled, bookingOpensAt: opensAt }),
     defaultCapacity: raw.defaultCapacity ?? null,
     maxParticipantsPerBooking: raw.bookingPolicy?.participantsPolicy?.maxParticipantsPerBooking ?? null,
     deposit: depositOf(raw),
@@ -405,6 +461,8 @@ export function toDetail(raw: Raw, imgSrc: ImgSrc): ServiceDetail {
     planOnly: !online && !inPerson && summary.hasPricingPlans,
     cancellationFeeEnabled: raw.bookingPolicy?.cancellationFeePolicy?.enabled === true,
     course: courseSpanOf(raw),
+    policyText: policyTextOf(raw),
+    waiver: waiverOf(raw),
   };
 }
 

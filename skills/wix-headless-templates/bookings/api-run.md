@@ -49,10 +49,29 @@ async function run() {
   const NS = '@wix/pricing-plans';
   const plans = plan.plans || [];
 
-  // Plan mistakes stop the run before any write.
+  // A price by option: `choices` with a `name`, `minutes` (by length), `location` (by business location)
+  // or `days` (by day and time, with both `from` and `to` "HH:mm" or neither) each.
+  const choicesOf = (s) => ((s.price && s.price.choices) || []).filter((c) => c.price != null && (c.name || c.minutes || c.location || (c.days || []).length));
+  const every = (s, ok) => choicesOf(s).length > 0 && choicesOf(s).every(ok);
+  const byLength = (s) => every(s, (c) => c.minutes != null);
+  const byLocation = (s) => every(s, (c) => c.location);
+  const byTime = (s) => every(s, (c) => (c.days || []).length);
+  // The business locations a service is offered at: `location`, `locations` and a price by location's.
+  const placesOf = (s) => [...new Set([...list(s.locations), ...list(s.location), ...(byLocation(s) ? choicesOf(s).map((c) => c.location) : [])])];
+
+  // Plan mistakes stop the run before any write. The seed script (seed-bookings.mjs) has the keys this
+  // function leaves out: run it instead for those.
+  for (const key of ['formFields']) if (plan[key]) throw new Error(`plan key "${key}" is not supported here; run seed-bookings.mjs instead`);
   for (const s of plan.services) {
+    for (const key of ['waiver']) if (s[key] != null) throw new Error(`service "${s.name}": "${key}" is not supported here; run seed-bookings.mjs instead`);
+    if (Array.isArray(s.weekly) || [...list(s.sessions), ...list(s.weekly)].some((e) => e.location)) throw new Error(`service "${s.name}": a list of "weekly" entries or a session "location" is not supported here; run seed-bookings.mjs instead`);
     if (s.atCustomer && s.type !== 'APPOINTMENT') throw new Error(`service "${s.name}": atCustomer is for an APPOINTMENT (Wix supports the customer's place for appointments only)`);
-    if (s.location && !(plan.locations || []).some((l) => l.name === s.location)) throw new Error(`service "${s.name}" names location "${s.location}" — add it to the plan's "locations"`);
+    for (const n of placesOf(s)) if (!(plan.locations || []).some((l) => l.name === n)) throw new Error(`service "${s.name}" names location "${n}" — add it to the plan's "locations"`);
+    if (s.type === 'COURSE' && placesOf(s).length > 1) throw new Error(`service "${s.name}": a COURSE is held at one location; give it one "location"`);
+    if (s.policyText != null && !(typeof s.policyText === 'string' && s.policyText.trim() && s.policyText.length <= 2500)) throw new Error(`service "${s.name}": policyText must be text of at most 2500 characters`);
+    if (s.bookingOpensDaysBefore != null && !(Number.isInteger(Number(s.bookingOpensDaysBefore)) && Number(s.bookingOpensDaysBefore) > 0)) throw new Error(`service "${s.name}": bookingOpensDaysBefore must be a positive whole number of days`);
+    if (byTime(s) && choicesOf(s).some((c) => (c.from == null) !== (c.to == null))) throw new Error(`service "${s.name}": a price by day and time needs both "from" and "to" on a choice, or neither for the whole day`);
+    if (s.onlineBooking === false && (s.deposit || (s.price && s.price.monthly != null))) throw new Error(`service "${s.name}": a service not booked online is paid in person, so it can't take a deposit or a monthly price`);
   }
   for (const p of plans) {
     const names = list(p.services);
@@ -116,23 +135,13 @@ async function run() {
       (await api('POST', '/bookings/v2/categories', { category: { name } })).category.id;
   }
 
-  // A waitlist or a limit of seats in one booking is a booking policy of the service.
-  const policyId = {};
-  for (const s of plan.services.filter((x) => x.waitlist != null || x.maxParticipants != null)) {
-    policyId[s.name] = (await api('POST', '/bookings/v1/booking-policies', { bookingPolicy: { name: `${s.name} policy`,
-      ...(s.waitlist != null ? { waitlistPolicy: { enabled: true, capacity: s.waitlist, reservationTimeInMinutes: 10 } } : {}),
-      ...(s.maxParticipants != null ? { participantsPolicy: { enabled: true, maxParticipantsPerBooking: s.maxParticipants } } : {}) } })).bookingPolicy.id;
-  }
-
-  // A price by option: `choices` with a `name` each, or with `minutes` each for a price by length.
-  const choicesOf = (s) => ((s.price && s.price.choices) || []).filter((c) => c.price != null && (c.name || c.minutes));
-  const byLength = (s) => choicesOf(s).length > 0 && choicesOf(s).every((c) => c.minutes != null);
   const payment = (s) => {
     const deposit = s.deposit ? { deposit: money(s.deposit), fullUpfrontPaymentAllowed: s.payInFull === true } : {};
     const monthly = s.price != null && typeof s.price === 'object' && s.price.monthly != null;
     // `payment` says how: online, inPerson or both. A deposit and a monthly price are paid online only
     // (Wix: a deposit needs online on and in person off).
-    const paid = monthly || s.deposit ? { online: true, inPerson: false }
+    // Not booked online: paid in person.
+    const paid = s.onlineBooking === false ? { online: false, inPerson: true } : monthly || s.deposit ? { online: true, inPerson: false }
       : { online: s.payment !== 'inPerson', inPerson: s.payment === 'inPerson' || s.payment === 'both' };
     if (monthly) {
       if (s.type !== 'COURSE') throw new Error(`service "${s.name}": a monthly price is for a COURSE`);
@@ -163,14 +172,24 @@ async function run() {
   }
   const reused = plan.services.filter((s) => haveServices[s.name]).map((s) => ({ plan: s, item: haveServices[s.name] }));
   const wanted = plan.services.filter((s) => !haveServices[s.name]);
+  // A waitlist, a limit of seats in one booking, policy text or how far ahead booking opens is a booking
+  // policy of the service, made only for a service being created.
+  const policyId = {};
+  for (const s of wanted.filter((x) => x.waitlist != null || x.maxParticipants != null || x.policyText || x.bookingOpensDaysBefore)) {
+    policyId[s.name] = (await api('POST', '/bookings/v1/booking-policies', { bookingPolicy: { name: `${s.name} policy`,
+      ...(s.waitlist != null ? { waitlistPolicy: { enabled: true, capacity: s.waitlist, reservationTimeInMinutes: 10 } } : {}),
+      ...(s.maxParticipants != null ? { participantsPolicy: { enabled: true, maxParticipantsPerBooking: s.maxParticipants } } : {}),
+      ...(s.policyText ? { customPolicyDescription: { enabled: true, description: s.policyText } } : {}),
+      ...(s.bookingOpensDaysBefore ? { limitEarlyBookingPolicy: { enabled: true, earliestBookingInMinutes: s.bookingOpensDaysBefore * 1440 } } : {}) } })).bookingPolicy.id;
+  }
   const services = wanted.map((s) => ({
     type: s.type, name: s.name, description: s.description, tagLine: s.tagLine,
     defaultCapacity: s.capacity || (s.type === 'APPOINTMENT' ? 1 : undefined),
-    onlineBooking: { enabled: true, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
+    onlineBooking: { enabled: s.onlineBooking !== false, requireManualApproval: s.requireManualApproval === true, allowMultipleRequests: false },
     payment: payment(s),
     category: { id: categoryId[s.category || 'Services'] },
-    // At the customer's place: alone, or beside the named business location.
-    locations: [...(s.atCustomer && !s.location ? [] : [s.location ? { type: 'BUSINESS', business: { id: locationId[s.location] } } : { type: 'BUSINESS' }]),
+    // Each named business location, else the default one; at the customer's place: alone, or beside them.
+    locations: [...(s.atCustomer && !placesOf(s).length ? [] : placesOf(s).length ? placesOf(s).map((n) => ({ type: 'BUSINESS', business: { id: locationId[n] } })) : [{ type: 'BUSINESS' }]),
       ...(s.atCustomer ? [{ type: 'CUSTOMER' }] : [])],
     ...(policyId[s.name] ? { bookingPolicy: { id: policyId[s.name] } } : {}),
     ...(s.type === 'APPOINTMENT'
@@ -196,21 +215,25 @@ async function run() {
   }
 
   // A price by option: one option, and one variant for each choice with its price. Wix does not
-  // derive the variants. A choice by length needs a name.
+  // derive the variants. A choice by length needs a name; by location or by time, the option has no data.
   const uuid = () => 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
   const lengthName = (m) => [Math.floor(m / 60) ? `${Math.floor(m / 60)} hr` : '', m % 60 ? `${m % 60} min` : ''].filter(Boolean).join(' ');
   let priceOptions = 0;
   for (const m of made.filter((x) => choicesOf(x.plan).length)) {
     const s = m.plan;
     const optionId = uuid();
-    const option = byLength(s)
-      ? { id: optionId, type: 'DURATION', durationData: { name: s.price.option || 'Duration' } }
+    const option = byLocation(s) ? { id: optionId, type: 'LOCATION' }
+      : byTime(s) ? { id: optionId, type: 'DATE_TIME' }
+      : byLength(s) ? { id: optionId, type: 'DURATION', durationData: { name: s.price.option || 'Duration' } }
       : { id: optionId, type: 'CUSTOM', customData: { name: s.price.option || 'Option', choices: choicesOf(s).map((c) => c.name) } };
+    const choice = (c) => byLocation(s) ? { optionId, businessLocationId: locationId[c.location] }
+      : byTime(s) ? { optionId, dateTime: { ruleType: 'HOURS_AND_DAYS', ...(c.name ? { name: c.name } : {}),
+          hoursAndDaysRule: { days: c.days.map((d) => d.toUpperCase()), ...(c.from ? { startTime: c.from } : {}), ...(c.to ? { endTime: c.to } : {}) } } }
+      : byLength(s) ? { optionId, duration: { minutes: c.minutes, name: c.name || lengthName(c.minutes) } } : { optionId, custom: c.name };
     try {
       await api('POST', '/bookings/v1/serviceOptionsAndVariants', { serviceOptionsAndVariants: { serviceId: m.item.id,
         options: { values: [option] },
-        variants: { values: choicesOf(s).map((c) => ({ price: money(c.price),
-          choices: [byLength(s) ? { optionId, duration: { minutes: c.minutes, name: c.name || lengthName(c.minutes) } } : { optionId, custom: c.name }] })) } } });
+        variants: { values: choicesOf(s).map((c) => ({ price: money(c.price), choices: [choice(c)] })) } } });
       priceOptions++;
     } catch (e) {
       failed.push({ name: s.name, priceOption: String(e.message).slice(0, 200) });

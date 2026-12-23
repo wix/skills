@@ -133,6 +133,77 @@ for (const path of ['../app/wix/bookings/booking.ts', '../rest/booking.ts']) {
   });
 }
 
+const CHOICES_SUMMARY = { formSummary: { fields: [
+  { target: 'email', label: 'Email', type: 'EMAIL' },
+  { target: 'dob', label: 'Date of birth', type: 'DATE' },
+  { target: 'first_visit', label: 'First visit?', type: 'BOOLEAN' },
+  { target: 'heard', label: 'How did you hear about us?', type: 'STRING', options: [{ label: 'Instagram', value: 'instagram' }, { label: 'A friend', value: 'friend' }] },
+  { target: 'level', label: 'Level', type: 'STRING', options: [{ label: 'New', value: 'new' }, { label: 'Regular', value: 'regular' }] },
+  { target: 'focus', label: 'Focus areas', type: 'ARRAY', options: [{ label: 'Back', value: 'Back' }, { label: 'Neck', value: 'Neck' }] },
+  { target: 'tags', label: 'Tags', type: 'ARRAY' },
+  { target: 'sign', label: 'Signature', type: 'SIGNATURE' },
+] } };
+const CHOICES_FORM = { form: {
+  fields: ['email', 'dob', 'first_visit', 'heard', 'level', 'focus', 'tags', 'sign'].map((target) => ({ target, validation: { required: ['email', 'first_visit', 'focus'].includes(target) } })),
+  formFields: [{ inputOptions: { target: 'level', stringOptions: { componentType: 'RADIO_GROUP' } } }, { inputOptions: { target: 'heard', stringOptions: { componentType: 'DROPDOWN' } } }],
+} };
+
+for (const path of ['../app/wix/bookings/booking.ts', '../rest/booking.ts', '../project/src/wix/bookings/booking.ts']) {
+  test(`${path}: checkbox, checkbox group, date and choice fields are kept; signatures and option-less lists are not`, async () => {
+    const { api } = await loadTransport(path, (url) => (url.pathname.endsWith('/summary') ? CHOICES_SUMMARY : CHOICES_FORM));
+    const fields = await api.fetchBookingForm('form-id', 'service-1');
+    assert.deepEqual(fields.map((f) => [f.target, f.type, f.control ?? null, f.required]), [
+      ['email', 'EMAIL', null, true], ['dob', 'DATE', null, false], ['first_visit', 'BOOLEAN', null, true],
+      ['heard', 'STRING', 'dropdown', false], ['level', 'STRING', 'radio', false], ['focus', 'ARRAY', null, true],
+    ]);
+    assert.deepEqual(fields.find((f) => f.target === 'heard').options, [{ label: 'Instagram', value: 'instagram' }, { label: 'A friend', value: 'friend' }]);
+  });
+
+  test(`${path}: a checkbox that must be ticked is required, from the legacy or the v4 schema entry`, async () => {
+    const summary = { formSummary: { fields: [{ target: 'a', label: 'A', type: 'BOOLEAN' }, { target: 'b', label: 'B', type: 'BOOLEAN' }, { target: 'c', label: 'C', type: 'BOOLEAN' }] } };
+    const form = { form: {
+      fields: [{ target: 'a', validation: { required: false, boolean: { enum: [true] } } }, { target: 'b', validation: { required: false } }, { target: 'c', validation: { required: false, boolean: { enum: [true, false] } } }],
+      formFields: [{ inputOptions: { target: 'b', booleanOptions: { validation: { enum: [true] } } } }],
+    } };
+    const { api } = await loadTransport(path, (url) => (url.pathname.endsWith('/summary') ? summary : form));
+    assert.deepEqual((await api.fetchBookingForm('form-id', 'service-1')).map((f) => [f.target, f.required]), [['a', true], ['b', true], ['c', false]]);
+  });
+}
+
+test('a checkbox is sent as true or false, a checkbox group as its picks, and required ones gate the form', async () => {
+  const { api: core } = await loadTransport('../app/wix/bookings/booking-address-core.ts', () => ({}));
+  const fields = [
+    { target: 'email', label: 'Email', type: 'EMAIL', required: true },
+    { target: 'first_visit', label: 'First visit?', type: 'BOOLEAN', required: true },
+    { target: 'news', label: 'News', type: 'BOOLEAN', required: false },
+    { target: 'focus', label: 'Focus', type: 'ARRAY', required: true, options: [{ label: 'Back', value: 'Back' }, { label: 'Neck', value: 'Neck' }] },
+    { target: 'dob', label: 'Date of birth', type: 'DATE', required: false },
+  ];
+  const values = { email: 'a@b.co', first_visit: 'true', dob: '' };
+  assert.deepEqual(core.formSubmissionOf(fields, values, {}, { focus: ['Neck', 'Gone'] }), { email: 'a@b.co', first_visit: true, news: false, focus: ['Neck'] });
+  assert.deepEqual(fields.map((f) => core.fieldComplete(f, values, {}, {})), [true, true, true, false, true]);
+  assert.equal(core.fieldComplete(fields[1], { first_visit: '' }), false);
+  assert.equal(core.fieldComplete(fields[3], {}, {}, { focus: ['Back'] }), true);
+});
+
+test('a number is sent as a number; a blank optional value or an optional number that is not a number is left out; a required number must be a number', async () => {
+  const { api: core } = await loadTransport('../app/wix/bookings/booking-address-core.ts', () => ({}));
+  const fields = [
+    { target: 'size', label: 'Shoe size', type: 'NUMBER', required: true },
+    { target: 'site', label: 'Website', type: 'URL', required: false },
+    { target: 'email2', label: 'Other email', type: 'EMAIL', required: false },
+    { target: 'heard', label: 'Heard', type: 'STRING', required: false, options: [{ label: 'A', value: 'a' }] },
+    { target: 'news', label: 'News', type: 'BOOLEAN', required: false },
+  ];
+  assert.deepEqual(core.formSubmissionOf(fields, { size: ' 42.5 ', site: '', email2: '  ', heard: '' }), { size: 42.5, news: false });
+  const age = { target: 'age', label: 'Age', type: 'NUMBER', required: false };
+  assert.deepEqual(core.formSubmissionOf([age], { age: 'about 30' }), {});
+  assert.deepEqual(core.formSubmissionOf([age], { age: '30' }), { age: 30 });
+  assert.equal(core.fieldComplete(fields[0], { size: '42' }), true);
+  assert.equal(core.fieldComplete(fields[0], { size: 'forty' }), false);
+  assert.equal(core.fieldComplete(fields[0], { size: ' ' }), false);
+});
+
 test('address parts follow the country; the submission carries only those parts', async () => {
   const { api: core } = await loadTransport('../app/wix/bookings/booking-address-core.ts', () => ({}));
   const parts = core.addressFieldParts(ADDRESS_SCHEMA, true);

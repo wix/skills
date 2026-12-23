@@ -24,10 +24,10 @@ pages' island imports. Files you **create**: your listing and booking components
 | `wix/config.ts` · `wix/sdk.ts` | shared auth seam (deploy configures it — nothing to set by hand) |
 | `wix/phone-core.ts` · `wix/phone-countries.ts` | the phone field's country-code picker: `phoneCountryOptions(allowed?)` → `[{ iso2, name, dial, flag, dialLabel, label /* "Israel +972" */ }]`, `phoneCountryLabel(iso2)` → "🇮🇱 +972", `toInternationalPhone(iso2, typed)`, `isValidPhone(iso2, typed)`, `defaultPhoneCountry(...)`, `PHONE_ERROR_MESSAGE`. The flow store already uses them; see "The phone field" |
 | `wix/media.ts` · `wix/money.ts` | `imgAttrs(url, sizes)` — every `<img>` attribute for a DTO image (`src`, `srcSet`, `sizes`, lazy): `<img {...imgAttrs(s.imageUrl, "33vw")} alt={s.name} />`; `imgSrc()` / `imgSrcSet()` / `formatMoney()` underneath |
-| `wix/bookings/types.ts` | the DTOs (`ServiceSummary`, `ServiceDetail`, `BookingCategory`, `LocationOption`, `Slot`, `Session`, `CourseAvailability`, `PriceOption`, `AddOnGroup`, `BookingFormField`, `BookingResult`) — contracts below |
+| `wix/bookings/types.ts` | the DTOs (`ServiceSummary`, `ServiceDetail`, `BookingCategory`, `LocationOption`, `Slot`, `Session`, `CourseAvailability`, `PriceOption`, `PriceRule`, `Waiver`, `AddOnGroup`, `BookingFormField`, `BookingResult`) — contracts below |
 | `wix/bookings/services.ts` | `fetchServices` (one page, filtered), `fetchServiceBySlug`, `fetchBookingCategories`, `fetchLocations` — the transport; the rules and DTO mappers (price by rate type, deposits, CTA state, locations) are in `services-core.ts` beside it (shared with the REST layer) |
 | `wix/bookings/errors.ts` | `readFailureResponse(e, what)` — a server page's answer to a read that threw: 404 when `isNotFound(e)` (in `services-core.ts`: `fetchServiceBySlug` throws on a missing or hidden service), 400 when `isInvalidFilter(e)` (a malformed `?category=`/`?location=`), else 500, logged. The readers never catch |
-| `wix/bookings/booking.ts` | `fetchSlots`, `fetchNextAvailableSlots`, `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`, `fetchPriceOption`, `fetchAddOnGroups`, `fetchBookingForm`, `bookService` — the transport; the request bodies, the slot/session/price-option/add-on mappers, and the checkout-or-place rule are in `booking-core.ts` beside it (shared with the REST layer) |
+| `wix/bookings/booking.ts` | `fetchSlots`, `fetchNextAvailableSlots`, `fetchBookingsSettings`, `fetchSessions`, `fetchOfferedDays`, `fetchCourseAvailability`, `fetchPriceOption`, `fetchServicePricing` (the price option and the `PriceRule`), `fetchAddOnGroups`, `fetchBookingForm`, `bookService` — the transport; the request bodies, the slot/session/price-option/add-on mappers, and the checkout-or-place rule are in `booking-core.ts` beside it (shared with the REST layer) |
 | `wix/bookings/booking-errors-core.ts` | `toBookingFailure(e)` → `{ code, message }`: a failed booking or checkout as the visitor's sentence (Wix Bookings' own texts) plus the server's code. `bookService` and the flow store already use it; see "When booking fails" |
 | `wix/bookings/services-store.ts` · `booking-flow-store.ts` | the listing and booking state machines, framework-free (`createServicesStore()`, `createBookingFlowStore(service)` — `getState`/`subscribe` + actions, one instance per surface); the hooks below bind them to React, every other stack uses them directly |
 | `hooks/bookings/useServices.ts` | React binding of `services-store.ts`: listing + category/location filters + paging — contract below |
@@ -77,7 +77,9 @@ for this business, not a stereotype of its category. Then, by default:
   location filter only when there is more than one option (`locations` + "Other locations" when
   `hasOtherLocations`); a "Load more" affordance while `hasMore`; `services === null` → skeleton
   tiles, `[]` → your honest empty state. A filter is a link: `/services?category=<id>`,
-  `/services?location=<id>` (the store reads and writes them).
+  `/services?location=<id>` (the store reads and writes them). While `activeLocationId` is set and
+  isn't `OTHER_LOCATIONS_ID`, a card links to `/services/<slug>?location=<id>`: the booking starts
+  at that location.
 - **Service page (appointment / class):** name, price, and the first bookable day's times in the
   first screen **at 390px wide too** — the image is a bounded band on a phone, not a full-screen
   hero. **One day at a time:** a horizontal strip of the days in `days` (weekday and day number),
@@ -87,7 +89,10 @@ for this business, not a stereotype of its category. Then, by default:
   another day. "Times in {timeZoneLabel}" once known, with a switch only when
   `customerCanChangeTimeZone`; the price option when `priceOption` is set, one control per choice
   with its `label` and `price`, above the day strip (a `STAFF_MEMBER` option takes the staff
-  filter's place); the staff filter only when `service.staff.length > 1` (photos when
+  filter's place); a location picker only when `locations.length > 1` ("Any location" plus each,
+  with its price when `priceRule.type === "LOCATION"`), and a slot chip names its location while
+  none is picked; a `priceRule` of type `DATE_TIME` listed once ("Weekdays: $120 · Weekends:
+  $140"); the staff filter only when `service.staff.length > 1` (photos when
   `imageUrl`); a slot chip keyed by `slot.key`, disabled with "Full" when `!bookable` ("Full, waitlist"
   when `waitlistCapacity`), "N left" when `remainingCapacity` is small; a week with no times says so
   and offers `nextAvailable[0]` through `jumpTo(dayKey)` (`nextAvailable === null` → still looking,
@@ -99,7 +104,15 @@ for this business, not a stereotype of its category. Then, by default:
 - **Service page (course):** the same header, "{price} / month, {subscription.payments} monthly
   payments" when `service.subscription`, then `service.course` dates, the flow's `offeredDays`,
   `course.spotsLeft` ("Full" when `course.full`), the sessions list while it runs, the form, one CTA
-  — there is no slot picker (`days` is `[]`); `ctaState === "viewCourse"` (full or ended) disables it.
+  — there is no slot picker (`days` is `[]`); `ctaState === "viewCourse"` (full or ended) disables it,
+  and `ctaState === "bookingNotOpenYet"` shows "Booking opens {service.bookingOpensAt}" instead of
+  the form.
+- **Not bookable online:** `ctaState === "notBookableOnline"` (the owner turned online booking off):
+  show the service and how to book instead (call, visit), with no picker, form or CTA.
+- **Policy:** `service.policyText` near the CTA when it isn't "" (the owner's cancellation or
+  booking rules, as written), and a line when `service.waiver` is set ("A signed waiver is required
+  before booking"): the waiver is signed on Wix's own form, not on this page; when it is missing,
+  `book()` fails with `errorCode` NO_VALID_INTAKE_FORM_SUBMISSION and the flow's `error` says so.
 - **CTA label:** from `ctaState` — "Book" / "Request to book" / disabled — then the money: "· deposit
   {deposit.amount}" when `payDeposit` and an amount is known, "— free" when `service.free`, else
   the flow's `price` and `priceFrom` (they follow the chosen price choice): "· {price}", "· from
@@ -128,15 +141,18 @@ Everything you need to build on the shipped code; read the source only when some
 //   free, durationMinutes|null, durationLabel /* "1 hr 30 min" | "" */, imageUrl /* https or "" */,
 //   categoryId|null, categoryName, scheduleId|null,
 //   staff: [{ id, name, imageUrl }], locations: [{ id|null, name, type: "BUSINESS"|"CUSTOM"|"CUSTOMER" }],
-//   conferencing, hasAddOns, requiresManualApproval, onlineBookingEnabled,
+//   conferencing, hasAddOns, requiresManualApproval, onlineBookingEnabled /* false → ctaState "notBookableOnline" */,
+//   bookingOpensAt|null /* COURSE: ISO instant booking opens (early-booking limit) */,
 //   bookingClosesAt|null /* ISO instant policy stops booking */, tooLateToBook /* at read time */,
-//   ctaState: "book"|"requestToBook"|"viewCourse" /* at read time; the flow re-checks the clock and adds a course's fullness */,
+//   ctaState: "book"|"requestToBook"|"viewCourse"|"bookingNotOpenYet"|"notBookableOnline" /* at read time; the flow re-checks the clock and adds a course's fullness */,
 //   defaultCapacity|null, maxParticipantsPerBooking|null,
 //   deposit: { amount /* "€20" | "" (percentage) */, fullUpfrontAllowed } | null,
 //   offeredDays: Weekday[] /* "MONDAY"… — classes/courses, filled by the listing store */ }
 // ServiceDetail adds: description, formId, paymentOption, paymentOptions: ("ONLINE"|"OFFLINE")[] /* both → the visitor chooses */,
 //   planOnly /* sold only through a pricing plan: not bookable here */, cancellationFeeEnabled,
-//   course: { startDate|null, endDate|null, ended /* at read time */ } | null   /* ISO instants; COURSE only */.
+//   course: { startDate|null, endDate|null, ended /* at read time */ } | null   /* ISO instants; COURSE only */,
+//   policyText /* the owner's policy text, "" when none */,
+//   waiver: { formId, required } | null   /* a waiver or intake form asked for before booking */.
 // BookingCategory = { id, name }.  LocationOption = { id, name }.
 
 // useServices({ initialServices?, initialHasMore?, initialCategories?, initialLocations?,
@@ -153,6 +169,8 @@ Everything you need to build on the shipped code; read the source only when some
 //   windowStart, nextWeek(), prevWeek(), jumpTo(dayKey),  // 7-day paging on day boundaries (prev clamps to today)
 //   nextAvailable: Slot[] | null,                         // next bookable times beyond the window; null = loading, [] = none / not applicable
 //   staffId, setStaffId(id|undefined),                    // picker only when service.staff.length > 1; seeded from ?resource=
+//   locations: ServiceLocation[], locationId, setLocationId(id|undefined),  // the service's business locations; picker only when
+//                                                         // locations.length > 1 (undefined = any); times and a class's sessions follow it; seeded from ?location=
 //   selectedSlot, setSelectedSlot(slot|null),             // ignores a !bookable slot
 //   // Slot = { key, startLocal, endLocal, dayKey, label, bookable, totalCapacity|null, remainingCapacity|null,
 //   //          waitlistCapacity|null, scheduleId|null, eventId|null, eventTitle, location|null, staff: [{id,name}] }
@@ -169,22 +187,30 @@ Everything you need to build on the shipped code; read the source only when some
 //                  choices: [{ id, label, price, staffId|null, durationMinutes|null }] } | null,   // VARIED services priced by an option
 //   priceChoiceId|null, setPriceChoice(id|null),          // required before booking when priceOption is set; a staff choice sets staffId,
 //                                                         // a duration choice reloads days at that length
-//   price, priceFrom,                                     // the price beside the CTA: the chosen choice's, else the service's
+//   priceRule: { type: "LOCATION"|"DATE_TIME", choices: [{ id, label, price, locationId|null }] } | null,
+//                                                         // VARIED services Wix prices by the slot's location or start: nothing to pick
+//   price, priceFrom,                                     // the price beside the CTA: the chosen choice's, the price the rule gives the
+//                                                         // selected slot (or chosen location), else the service's
 //   paymentOption: "ONLINE"|"OFFLINE", setPaymentOption(option),  // a choice only when service.paymentOptions.length > 1
 //   addOnGroups: [{ id, name, prompt, maxSelectable|null, addOns: [{ id, name, price, durationMinutes|null, maxQuantity|null }] }],
 //   addOns /* { [addOnId]: quantity } */, toggleAddOn(id), setAddOnQuantity(id, n), canSelectMore(groupId),
 //   addOnsTotal /* formatted or "" */, addOnsMinutes,     // sent with the booking; an add-on with minutes reloads days at the longer length
-//   formFields: [{ target, label, type, options?, required, addressParts?, defaultCountry?, allowedCountries? }], // never empty (contact-basics fallback); only required ones gate canBook
-//   values, setValue(target, value),                      // text inputs write here, keyed by target (a phone: the number as typed)
+//   formFields: [{ target, label, type, control?, options?: [{ label, value }], required, addressParts?, defaultCountry?, allowedCountries? }],
+//                                                         // never empty (contact-basics fallback); only required ones gate canBook
+//                                                         // type: STRING (control "dropdown"|"radio" when it has options) | EMAIL | PHONE | NUMBER | URL
+//                                                         //       | BOOLEAN (one checkbox) | ARRAY (a checkbox per option) | DATE | ADDRESS
+//   values, setValue(target, value),                      // text inputs write here, keyed by target (a phone: the number as typed;
+//                                                         // a BOOLEAN "true" or ""; a DATE "YYYY-MM-DD"; a choice its option's value)
+//   lists, toggleListValue(target, value),                // type "ARRAY": the chosen option values by target
 //   phoneCountries, setPhoneCountry(target, iso2),        // type "PHONE": the country-code picker's value by target ("IL"); see "The phone field"
 //   fieldErrors,                                          // { [target]: message } to show under that field ("Enter a valid phone number.")
 //   addresses, setAddressPart(target, sub, value),        // type "ADDRESS": one control per addressParts entry ({ sub, label, required, choices? });
 //                                                         // setting "country" recomputes the parts — re-read them
-//   ctaState, canBook,                                    // label the CTA from ctaState; gate it on canBook
+//   ctaState, canBook,                                    // label the CTA from ctaState; gate it on canBook (false unless book/requestToBook)
 //   book(): Promise<BookingResult>,                       // paid → the browser navigates to the Wix checkout;
 //   booking, confirmed, error,                            // free/offline → confirmed is set (REAL success)
 //   errorCode, bookingFailure }                           // after a failed book(): the server's code; the whole mapped failure
-// A window, staff, zone, duration-choice or timed add-on change clears selectedSlot and sets days to null while the new week loads.
+// A window, staff, location, zone, duration-choice or timed add-on change clears selectedSlot and sets days to null while the new week loads.
 // book() rejects on refusal AND records .error (the visitor's sentence) and .errorCode — render .error beside the CTA as-is.
 // A phone number the check or Wix refuses lands in .fieldErrors[target] instead, with .error null.
 ```
@@ -202,11 +228,11 @@ these first; they are tested code for exactly that behaviour:
    panel (dates, seats), the time-zone line, the staff filter only when there is more than one staff
    member, the day strip with the week pagers at its ends, the active day's slot chips in morning /
    afternoon / evening buckets (disabled "Full"), the empty week pointing at `nextAvailable`,
-   the sessions list, participants, the price option's choices, the payment choice, deposit choice, add-ons, one input per `formFields` entry typed
-   from its `type` (a `<select>` when it has `options`; an ADDRESS field as one control per
+   the location picker, the sessions list, participants, the price option's choices (or a rule's prices), the payment choice, deposit choice, add-ons, one input per `formFields` entry typed
+   from its `type` (a `<select>` or radio buttons when it has `options`, a checkbox for BOOLEAN, a checkbox per option for ARRAY, a date input for DATE; an ADDRESS field as one control per
    `addressParts` entry, a `<select>` when the part has `choices`; a PHONE field as the country-code
-   picker plus the number, with `fieldErrors` under it), the CTA disabled until `canBook` and labelled
-   from `ctaState` + the money, `error` inline, and the confirmed state rendered only from
+   picker plus the number, with `fieldErrors` under it), the policy text, the CTA disabled until `canBook` and labelled
+   from `ctaState` + the money, `error` inline, the not-bookable-online and booking-not-open panels, and the confirmed state rendered only from
    `confirmed` with copy by `ctaState`.
 2. `components/bookings/ServicesView.tsx` — category pills only when `categories.length > 1`, the
    location filter only when there is more than one option, skeleton tiles while `services === null`,
@@ -309,7 +335,13 @@ Routes on Wix hosting: the host serves files only, so a clean route answers 404 
   formSubmission shape. Never re-derive any of it, never call `confirmBooking`, never hand-build a
   checkout URL.
 - **The CTA and the confirmed copy follow `ctaState`** — "Request to book" / "Request sent" for
-  `requestToBook`, no booking CTA for `viewCourse`. A request is not a confirmed seat.
+  `requestToBook`, no booking CTA for `viewCourse`, `bookingNotOpenYet` (say when it opens) or
+  `notBookableOnline` (say how to book instead). A request is not a confirmed seat.
+- **Locations and rule prices come from the flow** — a service offered at several locations gets
+  the flow's `locations` picker (`setLocationId`), never a hand-written list; a price by location
+  or by day and time is `priceRule`, and `price` follows the selected slot (a day-and-time price
+  only while the times show in the business zone, where Wix evaluates it). The booking sends no
+  choice for it: Wix prices the booked slot.
 - **Options, add-ons and the payment choice come from the flow** — render `priceOption`,
   `addOnGroups` and `service.paymentOptions` as the flow gives them and call its actions; `book()`
   sends the picks and the cart prices the booking. A list of options written into the page books
@@ -401,6 +433,7 @@ write your own text.
 | `INVALID_CHOICES` | the selected option isn't available |
 | `NON_SUFFICIENT_FUNDS` | the plan doesn't have enough credits |
 | `PREMIUM_REQUIRED`, `SITE_NOT_ACCEPTING_PAYMENTS` | the service is not yet available for online bookings, contact us |
+| `NO_VALID_INTAKE_FORM_SUBMISSION` | the service needs a signed waiver before booking, contact us |
 | anything else, `UNKNOWN` | there's a problem booking this right now, refresh and try again |
 
 `bookingFailure.formViolations` / `.fieldViolations` carry what the server said about form fields,

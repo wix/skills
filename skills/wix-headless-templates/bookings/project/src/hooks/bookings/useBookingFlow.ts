@@ -1,7 +1,7 @@
 // React binding of the booking-flow store (wix/bookings/booking-flow-store.ts) — the whole booking
 // state machine for one service lives there, framework-free: the display zone, the availability
-// window (day-grouped slots, week paging, staff filter, next availability), a course's seats, a
-// class's sessions, participants, the price choice, the payment choice, deposit choice, add-ons, the schema-driven form, the CTA state,
+// window (day-grouped slots, week paging, staff and location filters, next availability), a course's seats, a
+// class's sessions, participants, the price choice (or the price a rule gives the slot), the payment choice, deposit choice, add-ons, the schema-driven form, the CTA state,
 // and book(). All correctness lives in the data layer; you own how it looks. Mount the surface
 // client-only: availability is timezone/session-specific.
 import { useEffect, useRef, useSyncExternalStore } from "react";
@@ -15,6 +15,7 @@ export type UseBookingFlow = BookingFlowState &
     | "prevWeek"
     | "jumpTo"
     | "setStaffId"
+    | "setLocationId"
     | "setSelectedSlot"
     | "setDisplayTimeZone"
     | "setParticipants"
@@ -26,6 +27,7 @@ export type UseBookingFlow = BookingFlowState &
     | "canSelectMore"
     | "loadMoreSessions"
     | "setValue"
+    | "toggleListValue"
     | "setAddressPart"
     | "setPhoneCountry"
     | "book"
@@ -46,6 +48,7 @@ export function useBookingFlow(service: ServiceDetail): UseBookingFlow {
     prevWeek: store.prevWeek,
     jumpTo: store.jumpTo,
     setStaffId: store.setStaffId,
+    setLocationId: store.setLocationId,
     setSelectedSlot: store.setSelectedSlot,
     setDisplayTimeZone: store.setDisplayTimeZone,
     setParticipants: store.setParticipants,
@@ -57,6 +60,7 @@ export function useBookingFlow(service: ServiceDetail): UseBookingFlow {
     canSelectMore: store.canSelectMore,
     loadMoreSessions: store.loadMoreSessions,
     setValue: store.setValue,
+    toggleListValue: store.toggleListValue,
     setAddressPart: store.setAddressPart,
     setPhoneCountry: store.setPhoneCountry,
     book: store.book,

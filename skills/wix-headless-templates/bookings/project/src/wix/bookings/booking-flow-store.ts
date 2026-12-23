@@ -17,13 +17,13 @@ import {
   fetchCourseAvailability,
   fetchNextAvailableSlots,
   fetchOfferedDays,
-  fetchPriceOption,
+  fetchServicePricing,
   fetchSessions,
   fetchSlots,
   resolveDisplayTimeZone,
 } from "./booking";
 import { ctaStateOf, isCourseEnded, isTooLateToBook } from "./services-core";
-import { addressComplete, addressPartsForCountry, formSubmissionOf } from "./booking-address-core";
+import { addressPartsForCountry, fieldComplete, formSubmissionOf } from "./booking-address-core";
 import { bookingFailedError, phoneViolationTargets, type BookingFailure } from "./booking-errors-core";
 import { PHONE_ERROR_MESSAGE, defaultPhoneCountry, findPhoneCountry, phoneError, toInternationalPhone } from "../phone-core";
 import {
@@ -33,6 +33,7 @@ import {
   durationAddOnIds,
   groupSlotsByDay,
   maxParticipants,
+  rulePriceFor,
   showsNextAvailability,
   startOfDay,
   timeZoneLabel,
@@ -40,12 +41,13 @@ import {
   type AddOnSelection,
   type BookingDay,
 } from "./booking-core";
-import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, CtaState, PaymentChoice, PriceOption, ServiceDetail, Session, Slot, Weekday } from "./types";
+import type { AddOnGroup, BookingFormField, BookingResult, BookingsSettings, CourseAvailability, CtaState, PaymentChoice, PriceOption, PriceRule, ServiceDetail, ServiceLocation, Session, Slot, Weekday } from "./types";
 
 export type { BookingDay, BookingFailure };
 
 const WINDOW_DAYS = 7;
 const RESOURCE_PARAM = "resource";
+const LOCATION_PARAM = "location";
 
 /** Everything a booking surface renders from. Read it with getState() or through a subscription. */
 export interface BookingFlowState {
@@ -57,6 +59,14 @@ export interface BookingFlowState {
   nextAvailable: Slot[] | null;
   /** Staff filter — render a picker only when service.staff.length > 1. Seeded from `?resource=`. */
   staffId: string | undefined;
+  /**
+   * The business locations the service is offered at — render a location picker (with an "Any
+   * location" choice) only when there are two or more. `locationId` is the chosen one (undefined =
+   * every location); the times, next availability and a class's sessions follow it. Seeded from `?location=`
+   * when the service is offered there.
+   */
+  locations: ServiceLocation[];
+  locationId: string | undefined;
   selectedSlot: Slot | null;
   /** The IANA zone the shown times are in (the response's), and its label ("Eastern Time (EDT)"); null/"" until known. */
   timeZone: string | null;
@@ -85,7 +95,18 @@ export interface BookingFlowState {
   priceOption: PriceOption | null;
   /** The chosen choice's id; null until the visitor picks. A service with a priceOption can't be booked without one. */
   priceChoiceId: string | null;
-  /** The price to show beside the CTA: the chosen choice's price, else the service's (`priceFrom` says it is a minimum). */
+  /**
+   * How a VARIED service is priced when there is nothing to pick: by the slot's location (LOCATION)
+   * or by when it starts (DATE_TIME); null otherwise. Its choices are the prices to list ("Downtown
+   * · $90"); `price` follows the selected slot.
+   */
+  priceRule: PriceRule | null;
+  /**
+   * The price to show beside the CTA: the chosen choice's price; for a service priced by rule, the
+   * price the selected slot gets (or, with no slot yet, the chosen location's; a DATE_TIME price only
+   * while the times show in the business zone, where Wix evaluates it); else the service's
+   * (`priceFrom` says it is a minimum).
+   */
   price: string;
   priceFrom: boolean;
   /** How the visitor pays: "ONLINE" (Wix checkout) or "OFFLINE" (in person). Offer the choice only when service.paymentOptions has both. */
@@ -98,7 +119,10 @@ export interface BookingFlowState {
   addOnsMinutes: number;
   /** Schema-driven form fields (never empty — contact basics fallback). */
   formFields: BookingFormField[];
+  /** Text values by target; a BOOLEAN field's is "true" when ticked, else "". */
   values: Record<string, string>;
+  /** ARRAY fields' chosen option values by target (toggleListValue). */
+  lists: Record<string, string[]>;
   /** ADDRESS fields' values by target: { [sub]: value } (`country` an ISO-2 code). */
   addresses: Record<string, Record<string, string>>;
   /**
@@ -111,9 +135,13 @@ export interface BookingFlowState {
   phoneCountries: Record<string, string>;
   /** A message to show under a field, by target: "Enter a valid phone number." for a phone number the form or Wix refused. Cleared when that field changes. */
   fieldErrors: Record<string, string>;
-  /** book / requestToBook / viewCourse — the CTA's label and the confirmed copy follow it. */
+  /**
+   * book / requestToBook — the CTA's label and the confirmed copy follow it. Nothing books in the
+   * others: viewCourse (full or too late), bookingNotOpenYet (show "Booking opens" with
+   * service.bookingOpensAt), notBookableOnline (online booking is off: say how to book instead).
+   */
   ctaState: CtaState;
-  /** True when a bookable slot is selected (or the service is a bookable course), a price choice is made where the service has an option, and every required field has a value. Always false for a planOnly service. */
+  /** True when a bookable slot is selected (or the service is a bookable course), a price choice is made where the service has an option, and every required field has a value. Always false for a planOnly service and when ctaState is not book or requestToBook. */
   canBook: boolean;
   booking: boolean;
   /** Set after a free/offline booking completes — the only REAL success signal. */
@@ -142,6 +170,8 @@ export interface BookingFlowStore {
   /** Move the window to the week holding this day ("YYYY-MM-DD" — a nextAvailable slot's dayKey). */
   jumpTo(dayKey: string): void;
   setStaffId(id: string | undefined): void;
+  /** One of `locations` by id, or undefined for every location; reloads the times. Anything else is ignored. */
+  setLocationId(id: string | undefined): void;
   /** Ignored for a non-bookable slot (full session, policy). */
   setSelectedSlot(slot: Slot | null): void;
   /** Only when customerCanChangeTimeZone; reloads the window in the other zone. */
@@ -158,7 +188,10 @@ export interface BookingFlowStore {
   /** Whether `groupId` accepts another distinct add-on. */
   canSelectMore(groupId: string): boolean;
   loadMoreSessions(): Promise<void>;
+  /** A text value; for a BOOLEAN field "true" (ticked) or "" (not). */
   setValue(target: string, value: string): void;
+  /** An ARRAY field: add the option value when it isn't chosen, remove it when it is. */
+  toggleListValue(target: string, value: string): void;
   /** One part of an ADDRESS field. Setting `country` recomputes the field's `addressParts` and drops parts the country lacks. */
   setAddressPart(target: string, sub: string, value: string): void;
   /** A PHONE field's country (ISO-2, one of the field's `allowedCountries` when it has them); anything else is ignored. */
@@ -171,10 +204,10 @@ export interface BookingFlowStore {
   book(): Promise<BookingResult>;
 }
 
-const readResourceParam = (): string | undefined => {
+const readParam = (name: string): string | undefined => {
   if (typeof window === "undefined") return undefined;
   try {
-    return new URL(window.location.href).searchParams.get(RESOURCE_PARAM) || undefined;
+    return new URL(window.location.href).searchParams.get(name) || undefined;
   } catch {
     return undefined;
   }
@@ -183,7 +216,11 @@ const readResourceParam = (): string | undefined => {
 export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore {
   const isCourse = service.type === "COURSE";
   let windowStart = startOfDay(new Date());
-  let staffId: string | undefined = readResourceParam();
+  let staffId: string | undefined = readParam(RESOURCE_PARAM);
+  // The business locations to pick from; a `?location=` the service isn't offered at is ignored.
+  const locations: ServiceLocation[] = (service.locations ?? []).filter((l) => l.type === "BUSINESS" && !!l.id);
+  const locationParam = readParam(LOCATION_PARAM);
+  let locationId: string | undefined = locations.length > 1 && locations.some((l) => l.id === locationParam) ? locationParam : undefined;
   let slots: Slot[] | null = isCourse ? [] : null;
   let nextAvailable: Slot[] | null = showsNextAvailability(service) ? null : [];
   let selectedSlot: Slot | null = null;
@@ -199,11 +236,13 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
   let priceOption: PriceOption | null = null;
   let priceOptionSettled = service.rateType !== "VARIED"; // a VARIED service is not bookable until its option is known
   let priceChoiceId: string | null = null;
+  let priceRule: PriceRule | null = null;
   let paymentOption: PaymentChoice = service.paymentOption;
   let addOnGroups: AddOnGroup[] = [];
   let addOns: AddOnSelection = {};
   let formFields: BookingFormField[] = [];
   let values: Record<string, string> = {};
+  let lists: Record<string, string[]> = {};
   let addresses: Record<string, Record<string, string>> = {};
   let phoneCountries: Record<string, string> = {};
   let fieldErrors: Record<string, string> = {};
@@ -214,6 +253,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
   let bookingFailure: BookingFailure | null = null;
   let started = false;
   let generation = 0;
+  let sessionGeneration = 0; // session pages: a new location, zone or stop drops the late ones, a new week doesn't
   const listeners = new Set<() => void>();
   let snapshot: BookingFlowState | null = null;
   const emit = () => {
@@ -223,10 +263,8 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
 
   const courseEnded = (): boolean => isCourseEnded(service.course);
   const ctaState = (): CtaState => ctaStateOf({ ...service, tooLateToBook: isTooLateToBook(service.bookingClosesAt) }, course?.full ?? false);
-  const formComplete = () =>
-    formFields.every((f) =>
-      f.type === "ADDRESS" ? addressComplete(f, addresses[f.target]) : !f.required || (values[f.target] ?? "").trim().length > 0,
-    );
+  const bookableCta = (cta: CtaState): boolean => cta === "book" || cta === "requestToBook";
+  const formComplete = () => formFields.every((f) => fieldComplete(f, values, addresses, lists));
   const zoneForBooking = () => timeZone ?? requestZone ?? undefined;
   const phoneTargets = () => formFields.filter((f) => f.type === "PHONE").map((f) => f.target);
   // The check before submit: a filled phone number must make a valid international number.
@@ -251,20 +289,28 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     fieldErrors = rest;
   };
   const priceChoice = () => priceOption?.choices.find((c) => c.id === priceChoiceId) ?? null;
+  // The price a service priced by rule gets: the selected slot's, else (no slot yet) the chosen location's.
+  // Wix evaluates DATE_TIME rules in the business zone, so none applies while the times show in the visitor's.
+  const rulePrice = () =>
+    (priceRule?.type === "DATE_TIME" && settings.displayTimeZone === "CUSTOMER" ? null : rulePriceFor(priceRule, selectedSlot)) ??
+    (priceRule?.type === "LOCATION" && locationId ? (priceRule.choices.find((c) => c.locationId === locationId) ?? null) : null);
   // What changes a session's length: a DURATION choice, add-ons that add time. Sent with the availability request.
   const slotChoices = () => ({ durationMinutes: priceChoice()?.durationMinutes ?? null, addOnIds: durationAddOnIds(addOnGroups, addOns), addOnsMinutes: addOnsDuration(addOnGroups, addOns) });
 
   function getState(): BookingFlowState {
     if (snapshot) return snapshot;
     const cta = ctaState();
-    const target = isCourse ? !courseEnded() && cta !== "viewCourse" && !!service.scheduleId : !!selectedSlot?.bookable;
+    const target = bookableCta(cta) && (isCourse ? !courseEnded() && !!service.scheduleId : !!selectedSlot?.bookable);
     const choice = priceChoice();
+    const ruled = choice ? null : rulePrice();
     const priced = !service.planOnly && priceOptionSettled && (!priceOption || !!choice);
     snapshot = {
       days: slots === null ? null : groupSlotsByDay(slots),
       windowStart,
       nextAvailable,
       staffId,
+      locations,
+      locationId,
       selectedSlot,
       timeZone,
       timeZoneLabel: timeZoneLabel(timeZone, selectedSlot ? new Date(selectedSlot.startLocal) : windowStart),
@@ -280,8 +326,9 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       payDeposit,
       priceOption,
       priceChoiceId: choice?.id ?? null,
-      price: choice ? choice.price : service.price,
-      priceFrom: choice ? false : service.priceFrom,
+      priceRule,
+      price: choice ? choice.price : ruled ? ruled.price : service.price,
+      priceFrom: choice || ruled ? false : service.priceFrom,
       paymentOption,
       addOnGroups,
       addOns,
@@ -289,6 +336,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       addOnsMinutes: addOnsDuration(addOnGroups, addOns),
       formFields,
       values,
+      lists,
       addresses,
       phoneCountries,
       fieldErrors,
@@ -310,7 +358,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     slots = null;
     selectedSlot = null;
     emit();
-    fetchSlots(service, { from: windowStart, days: WINDOW_DAYS, staffId, timeZone: requestZone, choices: slotChoices() })
+    fetchSlots(service, { from: windowStart, days: WINDOW_DAYS, staffId, locationId, timeZone: requestZone, choices: slotChoices() })
       .then((page) => {
         if (!started || generation !== id) return; // superseded — drop it
         slots = page.slots;
@@ -331,7 +379,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     if (!started || !showsNextAvailability(service)) return;
     const id = generation;
     nextAvailable = null;
-    fetchNextAvailableSlots(service, { staffId, timeZone: requestZone })
+    fetchNextAvailableSlots(service, { staffId, locationId, timeZone: requestZone })
       .then((page) => {
         if (!started || generation !== id) return;
         nextAvailable = page.slots;
@@ -351,9 +399,9 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       sessions = sessions ?? [];
       return;
     }
-    const id = generation;
-    fetchSessions(scheduleId, { timeZone: requestZone }).then((page) => {
-      if (!started || generation !== id) return;
+    const id = sessionGeneration;
+    fetchSessions(scheduleId, { timeZone: requestZone, locationId }).then((page) => {
+      if (!started || sessionGeneration !== id) return;
       sessions = page.sessions;
       sessionsCursor = page.nextCursor;
       emit();
@@ -410,6 +458,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
         if (!started) return;
         settings = s;
         requestZone = resolveDisplayTimeZone(s);
+        sessionGeneration++; // a session page requested before the zone was known is dropped
         loadForZone();
       });
       // When the business's country arrives, a phone field the visitor hasn't touched takes the country
@@ -441,11 +490,12 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       if (!priceOptionSettled) {
         // One retry, then the service stays unbookable with the error shown: booking without the
         // option would charge the default price.
-        fetchPriceOption(service)
-          .catch(() => fetchPriceOption(service))
-          .then((option) => {
+        fetchServicePricing(service)
+          .catch(() => fetchServicePricing(service))
+          .then(({ option, rule }) => {
             if (!started) return;
             priceOption = option;
+            priceRule = rule;
             priceOptionSettled = true;
             // A staff filter chosen before the option arrived (the ?resource= param) is that staff member's choice.
             if (option?.type === "STAFF_MEMBER" && staffId) priceChoiceId = option.choices.find((c) => c.staffId === staffId)?.id ?? null;
@@ -462,6 +512,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     stop() {
       started = false;
       generation++;
+      sessionGeneration++;
     },
     nextWeek() {
       windowStart = new Date(windowStart.getFullYear(), windowStart.getMonth(), windowStart.getDate() + WINDOW_DAYS);
@@ -489,6 +540,20 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       loadSlots();
       loadNextAvailable();
     },
+    setLocationId(id) {
+      if (id === locationId || (id !== undefined && !locations.some((l) => l.id === id))) return;
+      locationId = id;
+      loadSlots(); // a new generation: a late page of the old times is dropped
+      loadNextAvailable();
+      // A class's upcoming sessions follow the location: the list starts over, a late page of the old one is dropped.
+      if (service.type !== "APPOINTMENT") {
+        sessionGeneration++;
+        sessions = null;
+        sessionsCursor = null;
+        loadSessions();
+      }
+      emit();
+    },
     setSelectedSlot(slot) {
       if (slot && !slot.bookable) return;
       selectedSlot = slot;
@@ -501,6 +566,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       requestZone = resolveDisplayTimeZone(settings);
       timeZone = null;
       generation++;
+      sessionGeneration++;
       loadForZone();
     },
     setParticipants(n) {
@@ -544,18 +610,27 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
     },
     async loadMoreSessions() {
       if (!started || !sessionsCursor || !service.scheduleId) return;
-      const id = generation;
+      const id = sessionGeneration;
       const cursor = sessionsCursor;
       sessionsCursor = null;
       emit();
-      const page = await fetchSessions(service.scheduleId, { cursor, timeZone: requestZone });
-      if (!started || generation !== id) return;
+      const page = await fetchSessions(service.scheduleId, { cursor, timeZone: requestZone, locationId });
+      if (!started || sessionGeneration !== id) return;
       sessions = [...(sessions ?? []), ...page.sessions];
       sessionsCursor = page.nextCursor;
       emit();
     },
     setValue(target, value) {
       values = { ...values, [target]: value };
+      touched.add(target);
+      withoutFieldError(target);
+      emit();
+    },
+    toggleListValue(target, value) {
+      const field = formFields.find((f) => f.target === target && f.type === "ARRAY");
+      if (!field || !(field.options ?? []).some((o) => o.value === value)) return;
+      const current = lists[target] ?? [];
+      lists = { ...lists, [target]: current.includes(value) ? current.filter((v) => v !== value) : [...current, value] };
       touched.add(target);
       withoutFieldError(target);
       emit();
@@ -585,8 +660,11 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       emit();
     },
     async book() {
+      const cta = ctaState();
+      if (cta === "notBookableOnline") throw new Error("This service can't be booked online.");
+      if (cta === "bookingNotOpenYet") throw new Error("Booking for this course hasn't opened yet.");
       if (!isCourse && !selectedSlot) throw new Error("Pick a time first.");
-      if (isCourse && ctaState() === "viewCourse") throw new Error("This course can't be booked anymore.");
+      if (isCourse && cta === "viewCourse") throw new Error("This course can't be booked anymore.");
       if (service.planOnly) throw new Error("This service is booked with a membership plan.");
       if (!priceOptionSettled) throw new Error("The prices couldn't be loaded. Reload the page to book.");
       if (priceOption && !priceChoice()) throw new Error("Choose an option first.");
@@ -604,7 +682,7 @@ export function createBookingFlowStore(service: ServiceDetail): BookingFlowStore
       fieldErrors = {};
       emit();
       try {
-        const result = await bookService(service, isCourse ? null : selectedSlot, formSubmissionOf(formFields, submittedValues(), addresses), {
+        const result = await bookService(service, isCourse ? null : selectedSlot, formSubmissionOf(formFields, submittedValues(), addresses, lists), {
           staffId,
           timeZone: zoneForBooking(),
           participants,
