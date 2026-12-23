@@ -33,8 +33,14 @@ export interface LoginOptions {
 export const PROFILE_ON_SIGNUP = true;
 
 const REDIRECT_SESSION = "/headless/v1/redirect-session";
-/** The stateToken of a login/registration that stopped at email verification — verifyMemberEmail continues it. */
+/**
+ * The stateToken of a login/registration that stopped at email verification — verifyMemberEmail
+ * continues it. Kept only in a browser, where this module serves one visitor. On a server one
+ * process serves every visitor, so nothing is kept here: the caller takes `stateToken` from the
+ * LoginResult, keeps it with the visitor (a cookie), and passes it to verifyMemberEmail.
+ */
 let pendingStateToken: string | null = null;
+const ONE_VISITOR = typeof document !== "undefined";
 
 /** True when the persisted token set is a member's (no network) — the store skips the profile read when false. */
 export function loggedInHint(): boolean {
@@ -51,7 +57,7 @@ async function finish(raw: RawAuth): Promise<LoginResult> {
     setTokens(await memberTokensForSession(outcome.sessionToken));
     return { state: "SUCCESS" };
   }
-  if (outcome.stateToken) pendingStateToken = outcome.stateToken;
+  if (outcome.stateToken && ONE_VISITOR) pendingStateToken = outcome.stateToken;
   return toLoginResult(outcome);
 }
 
@@ -96,15 +102,16 @@ export async function registerMember(
 }
 
 /**
- * Continue an EMAIL_VERIFICATION_REQUIRED flow with the code from the email; the state token of the
- * last login/registration is kept here. A FAILURE when nothing is waiting or the code is wrong.
+ * Continue an EMAIL_VERIFICATION_REQUIRED flow with the code from the email. In a browser the state
+ * token of the last login/registration is kept here; on a server pass the `stateToken` the
+ * LoginResult carried. A FAILURE when nothing is waiting or the code is wrong.
  * POST /_api/iam/verification/v1/auth/verify  { code, stateToken }  → { state, sessionToken?, stateToken? }
  */
-export async function verifyMemberEmail(verificationCode: string): Promise<LoginResult> {
-  if (!pendingStateToken) return failure("No sign-in is waiting for a verification code.");
+export async function verifyMemberEmail(verificationCode: string, stateToken: string | null = pendingStateToken): Promise<LoginResult> {
+  if (!stateToken) return failure("No sign-in is waiting for a verification code.");
   let raw: RawAuth;
   try {
-    raw = await wixRequest<RawAuth>("/_api/iam/verification/v1/auth/verify", { body: { code: verificationCode, stateToken: pendingStateToken } });
+    raw = await wixRequest<RawAuth>("/_api/iam/verification/v1/auth/verify", { body: { code: verificationCode, stateToken } });
   } catch (e) {
     return failure(message(e));
   }

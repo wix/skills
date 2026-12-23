@@ -92,7 +92,7 @@ const cwdConfig = has("wix.config.json") ? JSON.parse(readFileSync(join(cwd, "wi
 // A frontend here: a package.json, an index.html at the root, or an index.html in the folder the
 // config's site.outputDirectory names (a static site laid out for release) — install/context.mjs.
 const fp = frontendPresent(cwd);
-const hasProject = fp.packageJson || fp.rootIndex || fp.outputIndex;
+const hasProject = fp.packageJson || fp.rootIndex || fp.outputIndex || fp.serverEntry;
 // The CLI's blank starter with no work of its own (a Dev Machine's never-released site, a bare
 // `wix create`): not a project to link, a scaffold to complete — the vertical's composed template
 // takes its place (deploy.mjs), the install and the seed run detached as for a new site.

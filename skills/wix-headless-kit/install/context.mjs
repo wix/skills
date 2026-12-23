@@ -136,7 +136,9 @@ export function pullEnv(cwd) {
  */
 export function frontendPresent(cwd = process.cwd()) {
   const has = (p) => existsSync(join(cwd, p));
-  const outDir = (readWixConfig(cwd)?.site?.outputDirectory ?? "").replace(/^\.\//, "").replace(/\/$/, "");
+  // A string for files served as they are; { client, server } for a server build, whose files are in `client`.
+  const declared = readWixConfig(cwd)?.site?.outputDirectory ?? "";
+  const outDir = String(typeof declared === "string" ? declared : (declared.client ?? "")).replace(/^\.\//, "").replace(/\/$/, "");
   return {
     packageJson: has("package.json"),
     rootIndex: has("index.html"),
@@ -144,6 +146,8 @@ export function frontendPresent(cwd = process.cwd()) {
     outputDirectory: outDir || null,
     publicIndex: has(join("public", "index.html")),
     astroPages: has(join("src", "pages")),
+    // A server site: client/ served, server/entry.mjs run. Its frontend is this file, not an index.html.
+    serverEntry: has(join("server", "entry.mjs")),
   };
 }
 
@@ -196,6 +200,10 @@ export function blankStarter(cwd = process.cwd(), blankPkgPath = null) {
  *   static-in-astro   a config, a package.json, public/index.html and no src/pages/ (a site published
  *                     through the drop flow, on its Wix Dev Machine) → the pages stay plain files in
  *                     public/; the static REST layer deploys beside them; build and release
+ *   server-site       a config and server/entry.mjs (a server site: client/ served, server/ run, no
+ *                     build; downloaded from the site's repository or laid out by deploy.mjs
+ *                     --stack server) → iterate on the routes; deploy.mjs --stack server adds a
+ *                     solution's data layer; no install, no build; release or upload
  *   blank-starter     a config and the CLI's blank starter with no work of its own (a Dev Machine's
  *                     never-released site, a bare `wix create`) → attach.mjs on the config's site: the
  *                     vertical's composed template takes the starter's place, install and seed run detached
@@ -216,18 +224,21 @@ export function folderShape(cwd = process.cwd(), { migrationActive = false } = {
     migration: "setup.mjs (MIGRATE): the shipped code into the starter the download carries (or the composed template around a bare config); the site being migrated owns its content — guides/migration.md",
     "static-in-astro": "a dropped site on its Dev Machine: the pages are plain files in public/, served as they are. deploy.mjs <vertical…> --stack static --out public puts the REST layer in public/js/wix/; wire the pages in place with <script type=\"module\">: do the least that makes them work: connect each control the pages show and add only what a control can't work without (more only when the brief asks), and no Astro pages. Read the site (read-site.mjs); run the vertical's seed module with a plan only for content the brief supplies or describes. Release with npx @wix/cli@latest build && npx @wix/cli@latest release; the URL stays",
     "blank-starter": "attach.mjs --business-name <brand> --vertical <v…> [--plan plan.json] (the site comes from wix.config.json): the CLI's blank starter with no work of its own, as a Dev Machine or a bare wix create leaves it. attach deploys the vertical onto it with its composed lock and starts the install and the seed detached: build the brand layer while they run, then sync on .install-exit and .seed-exit before release (SKILL.md step 3). Read the site first (read-site.mjs) when it may already hold content",
+    "server-site": "a server site: Wix serves client/ and runs server/entry.mjs, with no build and no install. Iterate: never scaffold, init or reseed. The pages are routes in server/routes.mjs on the shipped data layer in server/wix/ (the solution's server.md and templates/shared/SERVER.md); deploy.mjs <vertical…> --stack server adds a solution's data layer and keeps the routes; run it with node scripts/dev.mjs; put it live with the Wix CLI's release, or on the plugin route with UploadHeadlessWebsiteFiles, sending the files that changed. Read the site (read-site.mjs) before any seed module runs",
     "wix-project": "iterate: never scaffold, init or reseed. deploy.mjs <vertical…> --stack <stack> adds a solution, then one install: node <SKILL_ROOT>/install/install.mjs (it skips when node_modules already satisfies the lock); file edits for a change; release. Read the site (read-site.mjs) before any seed module runs. On the plugin route, a project downloaded from the site's Code Store repository has no .env.local: setup.mjs --vertical <v> --site <siteId> --app <appId> writes it (and installs when node_modules is missing); the release is UploadHeadlessWebsiteFiles with the downloaded revision as expectedHeadRevisionId (SKILL.md step 5)",
     "published-static": "setup.mjs --vertical <v>: the config's site, no init; site/ becomes the upload and the REST layer lands in site/js/wix/; move the pages, styles and assets into site/. Nothing is seeded: read the site, then run the vertical's seed module with a plan when the brief gives content; release keeps the URL",
   };
   let shape;
   if (!config) shape = f.packageJson || f.rootIndex ? "project" : "empty";
   else if (migrationActive) shape = "migration";
+  else if (f.serverEntry) shape = "server-site";
   else if (f.packageJson && f.publicIndex && !f.astroPages) shape = "static-in-astro";
   else if (starter) shape = "blank-starter";
   else if (f.packageJson || f.outputIndex) shape = "wix-project";
   else if (f.rootIndex) shape = "published-static";
   else shape = "config-only";
-  const frontend = !(f.packageJson || f.rootIndex || f.outputIndex) ? "none"
+  const frontend = shape === "server-site" ? "server-site"
+    : !(f.packageJson || f.rootIndex || f.outputIndex) ? "none"
     : starter ? (f.publicIndex && !f.astroPages ? "starter+static" : "starter")
     : f.packageJson ? "project"
     : "static";
