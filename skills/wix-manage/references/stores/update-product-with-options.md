@@ -1,6 +1,6 @@
 ---
 name: "Update Product with Options (Catalog V3)"
-description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, variant options, prices, SKUs, shipping weight, visibility, and attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG.
+description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, variant options, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
 ---
 **RECIPE**: Business Recipe - Updating a Wix Store Product (Catalog V3)
 
@@ -14,7 +14,7 @@ For edits that preserve any part of an existing description, use the [Edit the E
 
 Use the examples below directly. They include the request and response fields needed for the documented operations. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
 
-For a bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products).
+For a bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products). To make a physical product digital, or the reverse, read [Changing the Product Type Is Not Supported](#changing-the-product-type-is-not-supported) before any write.
 
 Every Catalog V3 product update is revision-based:
 
@@ -543,6 +543,12 @@ Do not try workarounds that risk the existing variant matrix — do not delete a
 
 This only blocks renaming an *existing* choice. Adding brand-new choices to an option (Add/Bulk Add Customization Choices, or including a new choice name in a full Update Product `options` payload) works normally.
 
+### Changing the Product Type Is Not Supported
+
+`productType` is fixed when the product is created. Do not send a new one for an existing product, one at a time or in bulk: the update returns success and counts the product as updated, but the type stays the same.
+
+When the user asks to turn physical products into digital ones, or the reverse, answer before any write: the existing products can't change, and the way there is a new product of the right type for each one. "Go ahead and change them" approves neither new products nor deleting the originals, so create and delete nothing yet. A digital product can't be sold without its file, so ask for the file of each product. Once the user has agreed and sent the files, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products).
+
 ### Convert a Simple Product to Color Variants
 
 When adding the first option to a simple product, do not preserve a choice-less default variant unchanged. A simple product often has one existing variant with price or stock but no `choices`. After you add a `Color` option, every variant in `variantsInfo.variants` must include choices that match the product options.
@@ -798,6 +804,7 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 - When converting a simple product to an optioned product, rebuild the variants list so every variant has `choices`; do not keep an existing choice-less default variant unchanged.
 - Always include `choicesSettings` with the complete list of choices when updating a product with options.
 - An existing choice's `name` can't be changed via Update Product or Update Customization. The request succeeds and revision increments, but the rename is silently dropped — see "Renaming an Existing Choice Is Not Supported" above.
+- An existing product's `productType` can't be changed. The request succeeds, but the type stays the same — see "Changing the Product Type Is Not Supported" above.
 - Use `optionChoiceNames` rather than `optionChoiceIds` in variants for more reliable updates. Reading them back is not symmetric: Get Product returns each variant's `choices` with `optionChoiceIds` only, and fills in `optionChoiceNames` just when the request's `fields` array includes `"VARIANT_OPTION_CHOICE_NAMES"`. So to find the variant for a named choice such as `Large`, either pass that field and match on the name, or take the choice GUID from `options[].choicesSettings.choices[].choiceId` and match it against `variants[].choices[].optionChoiceIds.choiceId`. Matching on a name the response never carried raises nothing — it just selects no variant.
 - Include the `renderType` in `optionChoiceNames`.
 
