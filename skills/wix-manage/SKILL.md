@@ -19,6 +19,7 @@ compatibility: Requires Wix REST API access (API key or OAuth).
 
 These recipes do NOT cover frontend development or SDK usage for displaying data to users.
 
+
 ---
 
 ## App Installation
@@ -297,7 +298,6 @@ Guides a Wix merchant through setting up tax for their store, one decision at a 
 
 #### Cross-cutting tracking
 - [API: Recommendation Tracking](references/ecommerce/api-recommendation-tracking.md) — load BEFORE generating any recommendation; persists PROPOSED state and tracks MarkExecuting → MarkDone/MarkFailed.
-
 
 </details>
 
