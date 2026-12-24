@@ -1,6 +1,6 @@
 ---
 name: "Find Products (Query and Search, Catalog V3)"
-description: Find, search, query, and list products from a Wix Store using Catalog V3 Search Products, Query Products, Get Product, and Query Inventory Items: by name, SKU, option choice, stock status, or price, with sorting and paging; reading one product's variants and details; and listing products with their variant count and stock.
+description: Find, search, query, and list products from a Wix Store using Catalog V3 Search Products, Query Products, Get Product, and Query Inventory Items: by name, SKU, option choice, stock status, price, or missing pictures, with sorting and paging; reading one product's variants, pictures and details; and listing products with their variant count and stock.
 ---
 
 # RECIPE: Business Recipe – Find Products in a Wix Store (Query and Search, Catalog V3)
@@ -24,6 +24,8 @@ Every call in this recipe is complete and was run as written: send it without lo
 
 Use **Get Product** for one product's variants, and **Query Inventory Items** for stock quantities.
 
+**Catalog V1 stores use another recipe.** An app that reports V1 is not proof: V3 stores can report it too. Continue with [Query Products (Catalog V1)](query-products-catalog-v1.md) only when [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) returned `V1_CATALOG`, or when a call here fails with `CATALOG_V1_SITE_CALLING_CATALOG_V3_API`.
+
 | Need | Endpoint | Notes |
 | ---- | -------- | ----- |
 | One product by its exact name | [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) with `filter.name` | Exact match, case-insensitive (STEP 1). |
@@ -33,6 +35,7 @@ Use **Get Product** for one product's variants, and **Query Inventory Items** fo
 | List all products or page through the catalog | [Query Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/query-products) | Cursor paging only (STEP 5). |
 | Products by price — "products under $20", "between $10 and $50" | One Query Products page; Search Products `actualPriceRange` filter when the catalog has more pages | Rule 1 above (STEP 1, STEP 5). |
 | Out-of-stock products | One Query Products page; Search Products `inventory.availabilityStatus` filter when the catalog has more pages | Rule 1 above (STEP 1, STEP 5). |
+| Products without a picture, or one product's pictures | Query Products; Get Product for one product | No `media.main` in the response means no picture; it needs no `fields`. The full list must be requested (STEP 6). |
 | Filter by `id`, `slug`, `handle`, dates, or `visible` | Query Products | STEP 4. |
 | One product's variants, prices, SKUs, cost, description or categories | [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) | Search and Query return no variants (STEP 6). |
 | Stock quantity per variant, total stock per product, negative stock | [Query Inventory Items](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/inventory-items-v3/query-inventory-items) | Products carry an availability status, not a quantity (STEP 7). |
@@ -144,7 +147,7 @@ The `fields` array requests **additional** fields beyond the defaults. It does *
 | `BREADCRUMBS_INFO`                 | Category breadcrumbs         |
 | `WEIGHT_MEASUREMENT_UNIT_INFO`     | Weight unit info             |
 | `VARIANT_OPTION_CHOICE_NAMES`      | Variant option choice names  |
-| `MEDIA_ITEMS_INFO`                 | Additional media items       |
+| `MEDIA_ITEMS_INFO`                 | All pictures and videos (`media.itemsInfo`), absent unless requested |
 | `DESCRIPTION`                      | Rich text description        |
 | `DIRECT_CATEGORIES_INFO`           | Direct category info         |
 | `ALL_CATEGORIES_INFO`              | All category info            |
@@ -278,6 +281,14 @@ The response is `{ "product": { ... } }`. The fields to read:
 | `product.plainDescription` | Description as HTML, with `PLAIN_DESCRIPTION` |
 | `product.directCategoriesInfo` | Categories, with `DIRECT_CATEGORIES_INFO` |
 
+**Pictures.** Every read returns the main picture in `media.main`, and a product has no picture or video only when `media.main` is missing. The full list, `media.itemsInfo.items`, comes back only when you request it, so a missing `itemsInfo` says nothing about the product:
+
+- **Which products have no picture:** page Query Products (STEP 5) and select `products.filter(p => !p.media?.main)`. This needs no `fields`.
+- **One product's pictures:** `GET https://www.wixapis.com/stores/v3/products/{productId}?fields=MEDIA_ITEMS_INFO`, then `product.media.itemsInfo.items`. On Query and Search Products, send `"fields": ["MEDIA_ITEMS_INFO"]` beside `query` or `search`; inside them it is ignored.
+- **A picture's address** is `media.itemsInfo.items[].image.url`, and `media.main.image.url` for the main picture (for a video, `video` replaces `image`). There is no `items[].media.image`. A picture added moments ago has only `items[].url` until Wix finishes copying it, and a saved one has no `items[].url`. So count the items, not the addresses, and read both: `items.map(i => i.image?.url ?? i.video?.resolutions?.[0]?.url ?? i.url)`.
+
+When the count says that every product has no picture, or the user sees pictures that you don't, read one of those products with Get Product and `MEDIA_ITEMS_INFO` before you answer. Before you offer to delete products without a picture, name the exact products. A delete is permanent, so wait for a yes to that list, then delete only those with [Bulk Delete Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/bulk-delete-products): `POST https://www.wixapis.com/stores/v3/bulk/products/delete` with `{ "productIds": ["product-id-1", "product-id-2"] }`, up to 100 IDs per call. Check `results[].itemMetadata.success` for each product and report any that was not deleted.
+
 `inventoryStatus` on a variant has `inStock` and `preorderEnabled` only, never a quantity. For quantities, use STEP 7.
 
 ### STEP 7: Stock quantities, variant count and total stock
@@ -321,7 +332,7 @@ Take the stock from the inventory items, not from the product's `inventory.avail
 
 - **Variant data is NOT returned** by Query Products or Search Products. To get variant details, use Get Product (STEP 6) for individual products.
 - **Non-visible products** require the `SCOPE.STORES.PRODUCT_READ_ADMIN` permission.
-- Default fields include: `id`, `name`, `slug`, `visible`, `productType`, `inventory`, `media`, `variantSummary`, `createdDate`, `updatedDate`.
+- Default fields include: `id`, `name`, `slug`, `visible`, `productType`, `inventory`, `media.main` (not the full picture list, see STEP 6), `variantSummary`, `createdDate`, `updatedDate`.
 - **Availability and price are not in STEP 4's filterable set.** For out-of-stock products or a price range, select in code on a one-page catalog, or use the Search Products filters (rule 1 in STEP 0), rather than putting them in `query.filter`.
 - The `fields` parameter adds fields **on top of** the defaults — you never need to request `id` or `name` explicitly.
 

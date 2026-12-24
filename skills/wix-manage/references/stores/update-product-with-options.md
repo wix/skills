@@ -21,7 +21,7 @@ Every Catalog V3 product update is revision-based:
 - If the user gives a product name instead of a product ID, use [Search Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/search-products) and choose the exact product name match.
 - For a single-product update or a variant-level update, use [Get Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/get-product) to retrieve the current product, its `product.revision`, and its existing variants. Search Products and Query Products responses do not include `variantsInfo.variants`, so a variant or price update assembled from a search result sends an empty variants array and is rejected. Re-read the product before every variant-level update.
 - Include `product.id` and the current `product.revision` in every [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) PATCH body.
-- Update Product is a partial update: only `product`, `product.id`, and `product.revision` are required, and top-level fields you omit (for example `name`, `ribbon`, `brand`) are left unchanged. The full-array overwrite rule applies only to the repeated fields `options`, `modifiers`, and `variantsInfo.variants`.
+- Update Product is a partial update: only `product`, `product.id`, and `product.revision` are required, and top-level fields you omit (for example `name`, `ribbon`, `brand`) are left unchanged. The full-array overwrite rule applies only to the repeated fields `options`, `modifiers`, `variantsInfo.variants`, and `media.itemsInfo.items`.
 - Get Product returns a default set of fields. When an update keeps or carries over existing projected data, request that data in `fields` before building the PATCH. For any edit that keeps part of the existing product description, request `DESCRIPTION`; a read without it has no Rich Content document to preserve.
 - For a variant SKU, price or [shipping weight](#set-shipping-weight) change, use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) in one execution. For weight, include `WEIGHT_MEASUREMENT_UNIT_INFO` in that same Get Product call. To attach a supplied download URL to an existing digital product, use [Attach a Digital File](#attach-a-digital-file).
 - For description changes, see [Update Description](#update-description): replacing the whole description uses `plainDescription`; editing any existing content uses the Rich Content `description` field.
@@ -608,27 +608,24 @@ curl -X POST "https://www.wixapis.com/stores/v3/bulk/inventory-items/create" \
 
 Sets the product-level gallery (`media.itemsInfo.items`). For an image shown per option choice (a swatch's photo), see **Per-choice media** below.
 
-```bash
-curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
-  -H "Content-Type: application/json" \
-  -H "Authorization: <AUTH>" \
-  -d '{
-    "product": {
-      "id": "{productId}",
-      "revision": "{currentRevision}",
-      "media": {
-        "itemsInfo": {
-          "items": [
-            {
-              "url": "https://static.wixstatic.com/media/your-image.jpg",
-              "altText": "Product image"
-            }
-          ]
-        }
-      }
-    }
-  }'
+**The array you send becomes the whole gallery: a picture you leave out is removed.** To add a picture, read the existing ones first and send them back with the new one:
+
+```javascript
+const url = `https://www.wixapis.com/stores/v3/products/${productId}`;
+const { product } = (await wix.request({ method: "GET", url: `${url}?fields=MEDIA_ITEMS_INFO` })).data;
+const existing = (product.media?.itemsInfo?.items ?? []).map(({ id, url, altText }) => ({ ...(id ? { id } : { url }), altText }));
+const items = [...existing, { url: newPictureUrl, altText: "Product image" }];
+const saved = (await wix.request({
+  method: "PATCH",
+  url,
+  body: { product: { id: product.id, revision: product.revision, media: { itemsInfo: { items } } }, fields: ["MEDIA_ITEMS_INFO"] }
+})).data.product.media.itemsInfo.items;
+return { expected: items.length, saved: saved.length };
 ```
+
+The first item is the main picture. To replace the gallery, send only the new items.
+
+Without `MEDIA_ITEMS_INFO` in `fields`, the response has no `media.itemsInfo`, which does not mean that the gallery is empty. Check a saved picture by `items[].image.url`, not by `items[].url`: Wix keeps its own copy, so a later read returns a new `id` and no `url`. A picture you just added can still show only the `url` you sent; it counts as saved. Never send a saved picture again to repair it.
 
 ### Choice & variant fields (what you can set)
 
