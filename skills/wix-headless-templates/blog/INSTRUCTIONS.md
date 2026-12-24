@@ -278,7 +278,7 @@ tags from `post.seoTitle` and `post.seoDescription`.
 Read `static.md` in this folder: it is the whole playbook for this stack, in one file. The pages
 import the layer from the site's `js/wix/` folder and write every element on the stores;
 `static.md` shows how to drive each store for the feed, the post page with likes and comments,
-with the routes, the rules and the seed.
+with the routes, the page manifest, the rules and the seed.
 
 ### Wiring — server-rendered, another language (Flask, Laravel, Rails, …)
 

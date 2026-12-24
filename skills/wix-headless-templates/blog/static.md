@@ -180,6 +180,27 @@ A link to a folder gives the visitor a 404 page. Every page declares its charset
 host sends none. Write the pages' scripts as files of their own and keep each file small; a page's
 code travels as text in the upload call.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. The
+post and category entries carry the Blog mapping: the address Wix gives a post and its sitemap
+of posts and categories resolve to these pages. Copy them as they are:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/blog.html", "static": true },
+  { "path": "/post.html?slug=[slug]", "static": false, "appDefId": "14bcded7-0066-7c35-14d7-466cb3f09103", "pageIdentifier": "wix.blog.sub_pages.post", "identifiers": { "slug": "BLOG.POST.SLUG" } },
+  { "path": "/category.html?slug=[slug]", "static": false, "appDefId": "14bcded7-0066-7c35-14d7-466cb3f09103", "pageIdentifier": "wix.blog.sub_pages.category", "identifiers": { "slug": "BLOG.CATEGORY.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. Leave out
+the tag page, and the category entry when the site has no category page. Keep the file in step with
+the pages.
+
 ## Rules
 
 - Data goes through the layer's exports. Extend by calling them; the request shapes stay in the
@@ -198,6 +219,7 @@ code travels as text in the upload call.
 - Render form inputs once; a render touches their values, the button and the error, not the inputs.
 - Every control on the page has a rule in the stylesheet; one primary action per surface, the
   rest compact or text actions.
+- On Wix static hosting, the site has `_wix/pages.json` with the post entry.
 
 ## The owner's links
 

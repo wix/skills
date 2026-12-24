@@ -223,6 +223,27 @@ the brief wants a cart page. A link to a folder gives the visitor a 404 page. Ev
 head; the host sends none. Write the pages' scripts as files of their own and keep each file small;
 a page's code travels as text in the upload call.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. The
+product and category entries carry the Stores mapping: the address Wix gives a product and its
+sitemap of products and categories resolve to these pages. Copy them as they are:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/shop.html", "static": true },
+  { "path": "/product.html?slug=[slug]", "static": false, "appDefId": "1380b703-ce81-ff05-f115-39571d94dfcd", "pageIdentifier": "wix.stores.sub_pages.product", "identifiers": { "slug": "STORES.PRODUCT.SLUG" } },
+  { "path": "/category.html?slug=[slug]", "static": false, "appDefId": "1380b703-ce81-ff05-f115-39571d94dfcd", "pageIdentifier": "wix.stores.sub_pages.category", "identifiers": { "slug": "STORES.CATEGORY.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. Leave out
+the cart page, and the category entry when the site has no category page. Keep the file in step with
+the pages.
+
 ## Rules
 
 - Data and commerce go through the layer's exports. Extend by calling them; the request shapes
@@ -234,6 +255,7 @@ a page's code travels as text in the upload call.
   promises; no Wix ids or technical words in visible text.
 - Cart totals come from the cart state.
 - Browsing, cart and checkout need no login; the visitor session is already there.
+- On Wix static hosting, the site has `_wix/pages.json` with the product entry.
 - Sort and filter at the source: the shop store and `searchCatalog`, never on the array a page
   already holds.
 - Render form inputs once; a render touches their values, the button and the error, not the inputs.
