@@ -172,6 +172,25 @@ Wix static hosting serves files. Make every page a file in the root and link to 
 `/login.html` from the members layer. A link to a folder gives the visitor a 404 page. Keep each
 page's script in a file of its own and small.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. The
+program entry carries the Online Programs mapping: Wix's sitemap lists each program at this page.
+Copy it as it is:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/programs.html", "static": true },
+  { "path": "/program.html?slug=[slug]", "static": false, "appDefId": "2936472a-a1ed-4ae5-9f71-614313a9f4e7", "pageIdentifier": "wix.online_programs.sub_pages.online_program", "identifiers": { "slug": "ONLINE_PROGRAMS.PROGRAM.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. Leave out
+the login page and the pages of a member's account. Keep the file in step with the pages.
+
 ## Rules
 
 - Join, checkout, unlock and complete only through the stores. Never build a checkout URL, never
@@ -184,6 +203,7 @@ page's script in a file of its own and small.
 - The site needs Premium for members to join: `unavailable` means the owner must upgrade — say it
   in the close, it is not a code failure.
 - Live data or an honest empty state; no Wix ids or technical words in visible text.
+- On Wix static hosting, the site has `_wix/pages.json` with the program entry.
 
 ## The owner's links
 

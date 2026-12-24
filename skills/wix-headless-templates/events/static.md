@@ -203,6 +203,25 @@ Wix static hosting serves files. Make every page a file in the root and link to 
 visitor a 404 page. Write the pages' scripts as files of their own and keep each file small; a
 page's code travels as text in the upload call.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. The
+event entry carries the Events mapping: Wix's sitemap lists each event at this page. Copy it as
+it is:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/events.html", "static": true },
+  { "path": "/event.html?slug=[slug]", "static": false, "appDefId": "140603ad-af8d-84a5-2c80-a0f60cb47351", "pageIdentifier": "wix.events.sub_pages.event", "identifiers": { "slug": "EVENTS.EVENT.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. Leave out
+the confirmation page. Keep the file in step with the pages.
+
 ## Seated events
 
 A seated event sells places on the organizer's map: a seat, a quantity in a standing area, or a
@@ -295,6 +314,7 @@ and `checkout()` rejects with the message in `error`.
   from the loaded events, a confirmation without invoice lines). Leave that as it is.
 - Every control on the page has a rule in the stylesheet; one primary action per surface, the
   rest compact or text actions.
+- On Wix static hosting, the site has `_wix/pages.json` with the event entry.
 
 ## The owner's links
 

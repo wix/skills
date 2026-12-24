@@ -163,6 +163,25 @@ Wix static hosting serves files. Make every page a file in the root and link to 
 the pages' scripts as files of their own and keep each file small; a page's code travels as text
 in the upload call. One stylesheet shared by the pages, on one set of tokens.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. A
+rental is a Bookings service, so the rental entry carries the Bookings service mapping: Wix's
+sitemap lists each rental at this page. Copy it as it is:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/rentals.html", "static": true },
+  { "path": "/rental.html?slug=[slug]", "static": false, "appDefId": "13d21c63-b5ec-5912-8397-c3a5ddb27a97", "pageIdentifier": "wix.bookings.sub_pages.service_page", "identifiers": { "slug": "BOOKINGS.SERVICE.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. One entry
+of a site carries this mapping. Leave out the thank-you page. Keep the file in step with the pages.
+
 ## Beyond this layer
 
 The layer handles fixed-rate hourly and full-day rentals. For overnight services, pricing tiers, and additional fees, follow the [Wix Rentals docs](https://dev.wix.com/docs/api-reference/business-solutions/rentals/introduction.md) and their [sample flows](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md):
@@ -186,6 +205,7 @@ The layer handles fixed-rate hourly and full-day rentals. For overnight services
   inputs.
 - Gate the button on `canRent` and show `error`; `rent()` can reject, and that message is for the
   visitor.
+- On Wix static hosting, the site has `_wix/pages.json` with the rental entry.
 
 ## The phone field
 

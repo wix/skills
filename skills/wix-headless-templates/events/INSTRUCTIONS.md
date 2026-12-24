@@ -292,7 +292,7 @@ build is hosted by you. Page title and description from the event's `title` / `s
 Read `static.md` in this folder: it is the whole playbook for this stack, in one file. The pages
 import the layer from the site's `js/wix/` folder and write every control on the stores;
 `static.md` shows how to drive each store, with the listing, the event page, the confirmation
-page, the routes, the rules and the seed.
+page, the routes, the page manifest, the rules and the seed.
 
 ### Wiring — server-rendered, another language (Flask, Laravel, Rails, …)
 

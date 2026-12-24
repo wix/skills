@@ -542,7 +542,7 @@ from the entity's `seoData`.
 Read `static.md` in this folder: it is the whole playbook for this stack, in one file. The pages
 import the modules from the site's `js/wix/` folder and write the purchase controls on the stores;
 `static.md` gives each control as tested code, with the listing, the product page, the routes,
-the rules and the seed.
+the page manifest, the rules and the seed.
 
 ### Wiring — server-rendered, another language (Flask, Laravel, Rails, …)
 

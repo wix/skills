@@ -156,6 +156,27 @@ collection with a slug field: `/article.html?slug=…`, `/project.html?slug=…`
 gives the visitor a 404 page. Write the pages' scripts as files of their own and keep each file
 small; a page's code travels as text in the upload call.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. An
+item page's entry names its collection: Wix's sitemap lists each item of the collection at this
+page. One entry for each collection with an item page, `collectionId` the collection's id, and
+`identifiers` mapping the parameter in brackets to the key of the field that holds the slug:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/recipes.html", "static": true },
+  { "path": "/recipe.html?slug=[slug]", "static": false, "appDefId": "e593b0bd-b783-45b8-97c2-873d42aacaf4", "pageIdentifier": "wix.data.sub_pages.item", "collectionId": "Recipes", "identifiers": { "slug": "slug" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives.
+`appDefId` and `pageIdentifier` are the same on every item entry. Keep the file in step with the
+pages.
+
 ## Rules
 
 - Data goes through the layer's exports; the request shapes stay in the layer.
@@ -176,6 +197,7 @@ small; a page's code travels as text in the upload call.
   in visible text.
 - Every control on the page has a rule in the stylesheet; one primary action per surface, the
   rest compact or text actions.
+- On Wix static hosting, the site has `_wix/pages.json` with an entry for each item page.
 
 ## The owner's links
 

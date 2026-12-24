@@ -490,6 +490,25 @@ Wix static hosting serves files. Make every page a file in the root and link to 
 page declares its charset in the head; the host sends none. Write the pages' scripts as files of
 their own and keep each file small; a page's code travels as text in the upload call.
 
+## The page manifest
+
+On Wix static hosting, `_wix/pages.json`, uploaded with the pages, lists the public pages. The
+service entry carries the Bookings mapping: Wix's sitemap lists each service at this page. Copy it
+as it is:
+
+```json
+[
+  { "path": "/", "static": true },
+  { "path": "/services.html", "static": true },
+  { "path": "/service.html?slug=[slug]", "static": false, "appDefId": "13d21c63-b5ec-5912-8397-c3a5ddb27a97", "pageIdentifier": "wix.bookings.sub_pages.service_page", "identifiers": { "slug": "BOOKINGS.SERVICE.SLUG" } }
+]
+```
+
+`static` is true for a fixed address and false for one with a parameter, written in brackets. A site
+has one such file, and Wix adds no entries to a site that has it: every public page has an entry,
+and an item page of another Wix Business Solution has the entry its own `static.md` gives. Leave out
+a page a visitor reaches only inside a booking. Keep the file in step with the pages.
+
 ## Rules
 
 - Booking goes through the flow store and `bookService`. They own the sequence, the payment
@@ -512,6 +531,7 @@ their own and keep each file small; a page's code travels as text in the upload 
 - Render form inputs once; a render touches their values, the button and the error, not the inputs.
 - Every control on the page has a rule in the stylesheet; one primary action per surface, the
   rest compact or text actions.
+- On Wix static hosting, the site has `_wix/pages.json` with the service entry.
 
 ## The owner's links
 

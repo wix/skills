@@ -52,7 +52,11 @@ nothing set shows the name of the page and the name of the site.
   vertical's `static.md` names. Add a `<link rel="canonical">` with the address of the page, and
   the item's structured data (`application/ld+json`: `Product`, `BlogPosting`, `Event`) from the
   same fields. A crawler that does not run JavaScript does not see these tags; the Astro build
-  renders them on the server. Say so when you close.
+  renders them on the server. Say so when you close. On Wix static hosting, the site's
+  `_wix/pages.json` lists its public pages, and an item page with a Wix SEO item type has an entry
+  with its mapping there: Wix's sitemap, and the address Wix gives a product or a post, follow it
+  (the vertical's `static.md`, "The page manifest"). Whenever you edit a site whose item page has
+  no such entry, add it in the same upload.
 
 ## CMS item pages on managed Astro
 
