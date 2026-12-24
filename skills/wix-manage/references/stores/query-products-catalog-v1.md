@@ -1,12 +1,23 @@
 ---
 name: "Query Products (Catalog V1)"
-description: Finds products and checks prices on Catalog V1 sites. Covers catalog version lookup, filtering, sorting, and pagination.
+description: Finds products and checks prices on Catalog V1 sites. Open it only after Get Catalog Version returned `V1_CATALOG` or a V3 call failed with `CATALOG_V1_SITE_CALLING_CATALOG_V3_API`; an app that reports V1 is not enough. Covers filtering, sorting, and pagination.
 ---
 # RECIPE: Business Recipe - Query Products (Catalog V1)
 
-For a replacement, check [creation readiness](create-product-catalog-v1.md#replace-existing-products) before querying originals. If any replacement is blocked, skip the query and leave all originals intact.
+## STEP 0: Confirm that this is a V1 store
 
-If the target site's catalog version is uncertain or its context says V1, confirm it once with [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) at `GET https://www.wixapis.com/stores/v3/provision/version`. Send this GET by itself, without preparing a V1 write or looking up product schemas. Wait for `catalogVersion` before choosing the recipe. For `V3_CATALOG`, use [Create Product V3](create-product-catalog-v3.md#replace-existing-products) for replacements, [Find Products](find-products-query-and-search-catalog-v3.md) for reads or [Update Product with Options](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/update-product-with-options-catalog-v3) for edits, including read-only rename previews, price and shipping weight. Read the weight unit from Get Product before converting the requested value. Continue here only for `V1_CATALOG`.
+The app can report V1 for a V3 store. Unless Get Catalog Version already returned `V1_CATALOG` for this site, or a V3 call failed with `CATALOG_V1_SITE_CALLING_CATALOG_V3_API`, send this [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) request by itself now, before any product request or schema lookup:
+
+`GET https://www.wixapis.com/stores/v3/provision/version`
+
+| `catalogVersion` | Continue with |
+|---|---|
+| `V1_CATALOG` | STEP 1 below |
+| `V3_CATALOG`, to find, list, count or price-check products | [Find Products](find-products-query-and-search-catalog-v3.md) |
+| `V3_CATALOG`, to edit products or preview a rename | [Update Product with Options](https://dev.wix.com/docs/api-reference/business-solutions/stores/skills/update-product-with-options-catalog-v3). Read the weight unit from Get Product before converting a requested weight. |
+| `V3_CATALOG`, to replace products | [Create Product V3](create-product-catalog-v3.md#replace-existing-products) |
+
+For a replacement on a V1 store, check [creation readiness](create-product-catalog-v1.md#replace-existing-products) before querying originals. If any replacement is blocked, skip the query and leave all originals intact.
 
 ## STEP 1: Query Products
 
