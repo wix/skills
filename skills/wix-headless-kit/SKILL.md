@@ -477,7 +477,8 @@ ships it and what is not shipped.
 
 | The user wants…                                                                              | Vertical          | Playbook                                   |
 | -------------------------------------------------------------------------------------------- | ----------------- | ------------------------------------------ |
-| Online store: products, categories, variants, cart, checkout                                 | **storefront**    | `templates/storefront/INSTRUCTIONS.md`    |
+| Online store on Wix Stores: products with options and variants, categories, stock, pre-order, subscriptions, cart, checkout | **storefront**    | `templates/storefront/INSTRUCTIONS.md`    |
+| A few things for sale, one price each, no options or variants: the items are a CMS collection the owner edits as a table; cart and checkout without Wix Stores; on Astro also a price the site computes (a quote, made to order) | **ecom**          | `templates/ecom/INSTRUCTIONS.md`          |
 | Appointments/classes: services, time slots, staff, booking, checkout                         | **bookings**      | `templates/bookings/INSTRUCTIONS.md`      |
 | Rentals: rooms, vehicles, gear rented by the hour or the day, customer-picked length, checkout | **rentals**       | `templates/rentals/INSTRUCTIONS.md`       |
 | Blog: post feed, categories/tags, rich-content post pages                                    | **blog**          | `templates/blog/INSTRUCTIONS.md`          |

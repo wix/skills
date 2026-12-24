@@ -1,0 +1,12 @@
+---
+// The cart page. KEEP THIS ROUTE: the hosted checkout returns here when the buyer leaves it. No
+// SSR fetch: the cart is the visitor's, read in the browser, so the island is client:only. Swap
+// its import for YOUR cart component if you design one, on the same useCart().
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import CartView from "../../components/ecom/CartView";
+---
+
+<SiteLayout>
+  <h1 class="mb-8 text-2xl font-semibold tracking-tight">Your cart</h1>
+  <CartView client:only="react" />
+</SiteLayout>

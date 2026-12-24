@@ -225,6 +225,17 @@ const VERTICAL_DEPS = {
       "@wix/redirects": "^1.0.125",
     },
   },
+  ecom: {
+    // The catalog is a CMS collection; the cart, the checkout redirect and the order read are eCom.
+    core: {
+      "@wix/data": "^1.0.512",
+      "@wix/ecom": "^1.0.2454",
+      "@wix/redirects": "^1.0.125",
+    },
+    astro: {
+      "@wix/essentials": "^1.0.6", // the server-priced checkout endpoint elevates its one call
+    },
+  },
   "online-programs": {
     core: {
       "@wix/online-programs": "^1.0.263",

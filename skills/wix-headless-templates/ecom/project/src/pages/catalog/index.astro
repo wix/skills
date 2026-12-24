@@ -1,0 +1,44 @@
+---
+// The catalog, fetched SERVER-SIDE and rendered as cards. Keep this frontmatter; the card markup
+// is yours to redesign (AddToCartButton is the shipped part). Stock is read at request time; the
+// cart enforces it again at every add.
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import AddToCartButton from "../../components/ecom/AddToCartButton";
+import { fetchItems } from "../../wix/ecom/ecom-catalog";
+import type { CatalogItem } from "../../wix/ecom/types";
+
+let items: CatalogItem[] = [];
+try {
+  items = (await fetchItems({ limit: 100 })).items;
+} catch {
+  // An unguarded SSR throw truncates the response mid-stream; the page renders its empty state instead.
+}
+---
+
+<SiteLayout>
+  <h1 class="mb-8 text-2xl font-semibold tracking-tight">Shop</h1>
+  {items.length === 0 ? (
+    <p class="py-16 text-center text-muted-foreground">Nothing for sale yet. Check back soon.</p>
+  ) : (
+    <div class="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map((item) => (
+        <article class="flex h-full flex-col overflow-hidden rounded-lg border border-border bg-background">
+          <a href={`/catalog/${item.id}`} class="block no-underline">
+            {item.imageUrl && (
+              <div class="aspect-square bg-secondary">
+                <img src={item.imageUrl} alt={item.name} loading="lazy" class="h-full w-full object-cover" />
+              </div>
+            )}
+            <div class="p-6 pb-0">
+              <p class="min-w-0 break-words text-base font-semibold text-foreground">{item.name}</p>
+              <p class="mt-1 text-sm text-muted-foreground">{item.price}</p>
+            </div>
+          </a>
+          <div class="mt-auto p-6">
+            <AddToCartButton client:load item={{ id: item.id, collectionId: item.collectionId, inStock: item.inStock }} />
+          </div>
+        </article>
+      ))}
+    </div>
+  )}
+</SiteLayout>

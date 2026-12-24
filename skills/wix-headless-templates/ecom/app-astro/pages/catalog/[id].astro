@@ -1,0 +1,40 @@
+---
+// One item's page, keyed by the data item's id. Plain <title>/<meta>/og:image from the DTO. An id
+// the collection does not hold is a real 404. Keep the frontmatter; the layout is yours.
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import AddToCartButton from "../../components/ecom/AddToCartButton";
+import { fetchItem } from "../../wix/ecom/ecom-catalog";
+import type { CatalogItem } from "../../wix/ecom/types";
+
+let item: CatalogItem | null = null;
+try {
+  item = await fetchItem(Astro.params.id!);
+} catch {
+  // Guarded: an unhandled SSR throw truncates the response mid-stream.
+}
+
+if (!item) {
+  return new Response(null, { status: 404 });
+}
+---
+
+<SiteLayout title={item.name} description={item.description.slice(0, 160) || undefined} image={item.imageUrl || undefined}>
+  <article class="mx-auto grid max-w-5xl gap-10 lg:grid-cols-2">
+    {item.imageUrl && (
+      <div class="aspect-square overflow-hidden rounded-lg bg-secondary">
+        <img src={item.imageUrl} alt={item.name} class="h-full w-full object-cover" />
+      </div>
+    )}
+    <div>
+      <h1 class="text-3xl font-semibold tracking-tight">{item.name}</h1>
+      <p class="mt-2 text-lg text-foreground">{item.price}</p>
+      {item.description && <p class="mt-4 whitespace-pre-wrap leading-relaxed text-muted-foreground">{item.description}</p>}
+      {item.availableQuantity != null && item.availableQuantity > 0 && item.availableQuantity <= 5 && (
+        <p class="mt-4 text-sm text-muted-foreground">Only {item.availableQuantity} left</p>
+      )}
+      <div class="mt-6">
+        <AddToCartButton client:load item={{ id: item.id, collectionId: item.collectionId, inStock: item.inStock }} />
+      </div>
+    </div>
+  </article>
+</SiteLayout>
