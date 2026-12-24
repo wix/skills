@@ -1,6 +1,6 @@
 ---
 name: "Shop and Buy a Product"
-description: End-to-end visitor flow for Wix Stores (Catalog V3, plus the Catalog V1 endpoints for older stores) — answer "what do you sell / show me X / is it in stock / any sales / do you ship or can I pick up / how much is shipping", pick a variant (size, colour, scent), add to the cart, change quantities, read totals, fill in the buyer, address and delivery, then place a free order or hand the visitor a prefilled checkout, through Query Products, Search Products, Query Variants, the eCommerce Current Cart, Cart V2 and the checkout URL. Includes the exact endpoints and the 400/404s you get when you guess.
+description: End-to-end visitor flow for Wix Stores (Catalog V3, plus the Catalog V1 endpoints for older stores) — answer "what do you sell / show me X / is it in stock / any sales / do you ship or can I pick up / how much is shipping", pick a variant (size, colour, scent), add to the cart, change quantities, apply a coupon code, read totals, fill in the buyer, address and delivery, then place a free order or hand the visitor a prefilled checkout, through Query Products, Search Products, Query Variants, the eCommerce Current Cart, Cart V2 and the checkout URL. Includes the exact endpoints and the 400/404s you get when you guess.
 ---
 # RECIPE: Shop and Buy a Product
 
@@ -13,6 +13,7 @@ Any visitor request about a Wix Stores catalog or a purchase. Examples:
 - "Is the Breathing Cards deck available?" / "Is anything on sale?"
 - "Add a Focus Candle in Fig and two mugs to my cart" / "Make it one mug, remove the candle"
 - "I'm ready to pay" / "Do you ship or can I pick up?"
+- "I have a coupon code" / "What would it cost in total, delivered to New York?"
 
 ## Inputs you need before STEP 4
 
@@ -41,8 +42,16 @@ Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only 
 - **"Is X available?" / "Anything on sale?"** → STEP 2 only: `inventory.availabilityStatus` and `compareAtPriceRange`.
 - **"Add X to my cart"** → STEP 2 → STEP 4 (resolve `variantId`) → STEP 5 → STEP 6 (totals).
 - **"Change quantity / remove"** → STEP 6 with the line `id`s from the last cart response.
+- **"I have a coupon code"** → add the product (STEP 5), then the coupon (STEP 6a).
+- **"What would X cost, delivered to <place>?"** → STEP 2 → STEP 4 → STEP 5 → STEP 8a with that product and place → set the method → STEP 9 for the total. Give the price, the delivery cost and the total. For the address send only what they told you (country, state, city); never make up a street or postal code. The product is already in the cart, so always finish with the checkout link (STEP 10) and say they can buy it there.
 - **"I'm ready to pay" / "buy it for me"** → STEP 7 (buyer and address) → STEP 8 (delivery) → STEP 9 (calculate) → STEP 9a (confirmed free order only) or STEP 10 (checkout URL). Send the URL the API returns; never build one yourself, and do not create a redirect session (Common errors #7).
 - **"Do you ship or can I pick up?" / "How much is shipping?"** → STEP 8a. Don't ask which product: if the cart is empty, put any in-stock product in it to check, then take it out. Ask only where they want it delivered if they didn't say, set the country (and city if they give it), then list the methods. Don't ask for a name, email or phone for this question.
+
+**This recipe holds every call and body these paths need.** Go straight to the calls: don't search the docs or read the API reference for them first. Look something up only when a call fails in a way this page doesn't explain.
+
+**Don't choose for the visitor.** When they ask for ideas ("a gift under $50"), show the products that fit, with prices, and stop there. Add to the cart only what they named or picked, or what their request settles by itself ("add the cheapest one").
+
+**End every answer about products or prices with the next step**, as its last sentence: "Tell me which one you'd like and I'll put it in your cart and give you the checkout link." "You can order online" is not a next step.
 
 All calls below run with the **visitor token** through `CallWixSiteAPI` / `ExecuteWixAPI`. Both return the API's real status and message on a failure (verified 2026-12-22: a rejected query came back as `400` with the field message, and a refused read as `403` with its error code, through each tool).
 
@@ -288,6 +297,24 @@ curl 'https://www.wixapis.com/ecom/v1/carts/current' -H 'Authorization: <VISITOR
 
 `estimate-totals` → `{ "cart": {…}, "priceSummary": { "subtotal": { "amount": "70.00", "formattedAmount": "₪70.00" }, "total": {…} } }`. Quote `formattedAmount`; never hardcode a currency symbol.
 
+**Show every part of the total.** It can already include delivery (`priceSummary.shipping`) before the visitor chose a method, and tax. Return those fields too, and list each one that is not zero, so the numbers add up: "T-Shirt $20.00, coupon −$2.00, delivery $6.00, total $24.00", not "$20.00, −$2.00, total $24.00".
+
+### STEP 6a: Apply a coupon code
+
+Add the products first, then the code. One coupon per cart.
+
+```bash
+curl -X POST 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>/add-coupon' \
+-H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
+-d '{ "coupon": { "code": "SAVE10" } }'
+```
+
+The code goes inside `coupon`; a top-level `code` → `400`. Then read the totals above: `priceSummary.discount` is what the coupon took off. Tell the visitor that amount, the delivery cost if the total includes one, and the new total. The coupon stays on the cart, so the checkout link (STEP 10) already includes it (verified 2026-12-24).
+
+- `400 INVALID_COUPON_CODE`: the store has no such code. Say so and give the total without it. Don't try other codes.
+- `428 COUPON_ALREADY_EXISTS`: it is already applied. Go on.
+- In a STEP 9 answer the subtotal already has the coupon taken off and `priceSummary.discount` is `0`: read the amount from `summary.discounts[].total`.
+
 ---
 
 ## STEP 7: Buyer and address
@@ -528,6 +555,7 @@ Product, variant, category, line and checkout ids are per site and per visitor �
 - [eCommerce Integration (V1 cart lines)](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v1/catalog/e-commerce-integration)
 - [Add To Current Cart](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart/current-cart/add-to-current-cart)
 - [Estimate Current Cart Totals](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart/current-cart/estimate-current-cart-totals)
+- [Add Coupon (V2)](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/add-coupon)
 - [Update Cart (V2)](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/update-cart)
 - [List Available Delivery Methods (V2)](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/list-available-delivery-methods)
 - [Set Delivery Method (V2)](https://dev.wix.com/docs/api-reference/business-solutions/e-commerce/purchase-flow/cart-v2/set-delivery-method)
