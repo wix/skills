@@ -138,10 +138,11 @@ the site and which pages are static.
 Do the six steps in this order. For each step: what you do, the call, and the reference.
 
 **Step 1: choose the solutions.**
-- Find the business in the brief. Choose the solutions it needs. `{solution}` is the template
-  folder, for example `storefront`, `bookings`, `blog`.
+- Find the business in the brief. Choose the solutions it needs from "Step 1: the solutions"
+  below. `{solution}` is the template folder, the first word of each line there.
 - If the brief needs no solution (a landing page, a game), do steps 2, 5 and 6 only.
-- Reference: `{SKILL_ROOT}/SKILL.md`, section "Verticals"; `{TEMPLATES}/{solution}/static.md`.
+- Reference: `{TEMPLATES}/{solution}/static.md`; `{SKILL_ROOT}/guides/capabilities.md` when two
+  solutions fit, or the brief names a Wix product that the list does not.
 - Read `{TEMPLATES}/{solution}/api-run.md` now. It has the call for steps 3 and 4 written out,
   the names that the pages import, and the visitor read for the check.
 
@@ -210,13 +211,45 @@ Do the six steps in this order. For each step: what you do, the call, and the re
 - Give the steps for the owner, with their links.
 - Give the site id and the `appId` for a later run.
 
+### Step 1: the solutions
+
+One line per solution: what it is for, and where a brief that looks like it goes instead.
+
+- `storefront`: an online store on Wix Stores. Products with options and variants, categories,
+  stock, pre-order, subscriptions, cart, checkout.
+- `ecom`: a few things for sale, one price each, with no options or variants. The items are a
+  CMS collection that the owner edits as a table; cart and checkout, without Wix Stores. In the
+  Astro build, also a price that the site computes (a quote, a made-to-order item). Options,
+  variants or categories: `storefront`.
+- `bookings`: appointments and classes. Services, time slots, staff, booking, payment.
+- `rentals`: rooms, vehicles or gear rented by the hour or the day, for a length that the
+  customer picks.
+- `events`: an events list, event pages, free RSVP, ticket sales.
+- `restaurants`: a menu with photos, online orders, table reservations.
+- `blog`: a post feed, categories and tags, post pages.
+- `cms`: content in collections (a directory, recipes, listings), with a list page and a page
+  per item. Nothing is sold. Items that are sold: `ecom`.
+- `forms`: a form that a visitor fills in: contact, signup, application, survey.
+- `members`: accounts with login and sign-up, pages for members only, an account page.
+- `portfolio`: collections of projects, a page per project with a media gallery.
+- `pricing-plans`: membership and subscription plans: a pricing page, plan pages, purchase.
+- `online-programs`: online courses, challenges and coaching programs, with lessons step by
+  step and progress.
+- `donations`: campaign pages, progress to a goal, one-time and recurring giving.
+- `faq`: questions in categories, search, answers that open.
+
+A brief can need several solutions; choose each one. `{SKILL_ROOT}/SKILL.md`, section
+"Verticals", has the same list with the playbook of each solution.
+
 ### Step 2: the provision call
 
 Send this body. Change only the name, the solutions and `agent`.
 
 `seedOptions` is a list inside `newMetasite`. It has one entry per solution. Set `businessSolution`
 to one of `STORES`, `BLOG`, `BOOKINGS`, `EVENTS`, `PORTFOLIO`, `PRICING_PLANS`. If the site needs
-none of these, leave `seedOptions` out.
+none of these, leave `seedOptions` out. A solution with no value in this list has no entry here:
+its apps are installed in step 3. `ecom` is one of these; `STORES` is the value of `storefront`
+only.
 
 `agent` names what is building the site, three parts joined by `/`: the client product as its vendor
 writes it, lowercase; the surface, one of `chat`, `work`, `web`, `cli`, `desktop`, `ide`, `app`; the

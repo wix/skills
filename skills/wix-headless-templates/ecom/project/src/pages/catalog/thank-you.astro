@@ -1,0 +1,11 @@
+---
+// The hosted checkout redirects here with ?orderId= after a completed order. KEEP THIS ROUTE: the
+// data layer's redirect callbacks point at /catalog/thank-you. The order read runs as the visitor
+// in the browser, so the island is client:only.
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import OrderReceipt from "../../components/ecom/OrderReceipt";
+---
+
+<SiteLayout>
+  <OrderReceipt client:only="react" />
+</SiteLayout>

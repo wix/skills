@@ -142,7 +142,7 @@ Builds Wix Headless sites with business features from the ready-made code in `wi
 
 Online: https://www.wix.com/skills/wix-headless-templates/SKILL.md. On disk: the plugin's `skills/wix-headless-templates/`, or `.agents/skills/wix-headless-templates/`.
 
-The code wix-headless-kit builds from, one folder per business solution: `storefront`, `bookings`, `rentals`, `blog`, `cms`, `forms`, `members`, `events`, `restaurants`, `donations`, `pricing-plans`, `portfolio`, `faq`, plus `blank` and `shared`. Each folder holds:
+The code wix-headless-kit builds from, one folder per business solution: `storefront`, `ecom`, `bookings`, `rentals`, `blog`, `cms`, `forms`, `members`, `events`, `restaurants`, `donations`, `pricing-plans`, `portfolio`, `faq`, plus `blank` and `shared`. Each folder holds:
 
 - `INSTRUCTIONS.md`: the playbook, with the contracts.
 - `app/`: the typed, framework-agnostic data layer over `@wix/sdk`, React hooks and reference components.
