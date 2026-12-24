@@ -1,6 +1,6 @@
 ---
 name: "Update Product with Options (Catalog V3)"
-description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, variant options, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
+description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, renaming or adding options and choices such as colors and sizes, deleting options no product uses, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
 ---
 **RECIPE**: Business Recipe - Updating a Wix Store Product (Catalog V3)
 
@@ -14,7 +14,7 @@ For edits that preserve any part of an existing description, use the [Edit the E
 
 Use the examples below directly. They include the request and response fields needed for the documented operations. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
 
-For a bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products). To make a physical product digital, or the reverse, read [Changing the Product Type Is Not Supported](#changing-the-product-type-is-not-supported) before any write.
+To rename, add or delete options or choices (colors, sizes), start with [Rename, Add or Delete Options and Choices](#rename-add-or-delete-options-and-choices). For another bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products). To make a physical product digital, or the reverse, read [Changing the Product Type Is Not Supported](#changing-the-product-type-is-not-supported) before any write.
 
 Every Catalog V3 product update is revision-based:
 
@@ -442,7 +442,7 @@ const patchBody = {
 
 ### Update Options and Variants
 
-When adding or changing options and variants, send the full option definitions and one variant for each option-choice combination. Use `optionChoiceNames` to reference choices.
+To add an option or choices to an existing product, use the ready flow in [Add an Option or More Choices](#add-an-option-or-more-choices). In any PATCH that changes options or variants, send the full option definitions and one variant for each option-choice combination. Use `optionChoiceNames` to reference choices.
 
 ```bash
 curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
@@ -535,13 +535,231 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 
 When updating existing variants, include each existing variant `id`. If no GUID is passed, a variant is created with a new GUID. Each variant object is replaced whole rather than merged, so carry over the fields you are not changing: rebuilding a variant from just its `id` plus the field you want to set drops everything else and is rejected on the first required field it lost (`price must not be empty`). Start from the variant as returned by Get Product and override only what the user asked to change.
 
-### Renaming an Existing Choice Is Not Supported
+### Rename, Add or Delete Options and Choices
 
-`options[].choicesSettings.choices` is immutable once a choice exists — this includes the choice's own `name`. If the user asks to rename, fix a typo in, or standardize the name of an **existing** option choice (for example a shared/reusable customization like "Color" or "Patch Design" that already has variants), do not attempt an Update Product or Update Customization PATCH: it returns `200`, `product.revision`/`customization.revision` increments, but the name is silently left unchanged — confirm this yourself with a fresh Get Product/Get Customization call and you will still see the old name. There is currently no endpoint that renames an existing choice, even when you pass back the same `choiceId` and preserve every other choice, option, and variant exactly.
+Options are shared across the store: the `id` of a product's option is the ID of a *customization* that other products can use too. Products created with the same option name and type share one, even when each request defined the option inline. Renaming it changes every one of those products. Checked on live Catalog V3 sites: after a rename, both products showed the new names, with the same variants and stock. Pick the flow by the request, and use its example directly:
 
-Do not try workarounds that risk the existing variant matrix — do not delete and recreate the choice/option (this destroys all variants using it, along with their prices, SKUs, and inventory), and do not use Set Customization Choices (it fails once the choice is assigned to any product). Tell the user this specific rename isn't possible via the API today and that manually renaming the choice in the Wix dashboard (Site → Products → the product's options) is the only way, or point them to `SupportAndFeedback` to report the gap.
+| The user wants to | Use | Not |
+|---|---|---|
+| Rename an option, or a choice such as a color | [Rename an Option or a Choice](#rename-an-option-or-a-choice) | An Update Product PATCH. It never renames: the API rejects it, or answers `200` and keeps the old name. Never delete and create the option again: its variants lose their stock |
+| Add an option to products, or more choices to an option | [Add an Option or More Choices](#add-an-option-or-more-choices) | A variant for only some of the combinations |
+| Delete options that no product uses | [Delete Unused Options](#delete-unused-options) | Reading every product to find out which are used |
 
-This only blocks renaming an *existing* choice. Adding brand-new choices to an option (Add/Bulk Add Customization Choices, or including a new choice name in a full Update Product `options` payload) works normally.
+#### Rename an Option or a Choice
+
+[Update Customization Choices](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization-choices) renames choices by ID, and [Update Customization](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization) renames the option. The IDs of the option, the choices and the variants stay the same, so prices, SKUs and stock stay too. Run this in one execution, with the requested names. In `isApproved`, describe the products the user asked about. When other products use the option as well, the example writes nothing and returns them: name them, and ask whether to rename there too.
+
+```javascript
+async function () {
+  const optionName = "Color";
+  const newOptionName = "Shade";                 // null to keep the option's name
+  const choiceRenames = { Grey: "Graphite" };    // {} to keep the choices' names
+  const isApproved = product => product.name === "Classic Tee"; // () => true if asked for the whole store
+
+  const api = "https://www.wixapis.com/stores/v3";
+  const send = async (method, path, body) => (await wix.request({ method, url: api + path, body })).data;
+  const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
+  async function readAll(path, key, query, extra = {}) {
+    const rows = [];
+    let request = { ...query, cursorPaging: { limit: 100 } };
+    while (true) {
+      const data = await send("POST", path, { query: request, ...extra });
+      rows.push(...(data[key] ?? []));
+      const next = data.pagingMetadata?.cursors?.next;
+      if (!next || data.pagingMetadata.hasNext === false) return rows;
+      request = { cursorPaging: { limit: 100, cursor: next } };
+    }
+  }
+  const usingOption = async id => (await readAll("/products/query", "products", {}))
+    .filter(product => (product.options ?? []).some(option => option.id === id));
+  const readStock = async products => {
+    const stock = {};
+    for (let i = 0; i < products.length; i += 100) {
+      const filter = { productId: { $in: products.slice(i, i + 100).map(product => product.id) } };
+      for (const item of await readAll("/inventory-items/query", "inventoryItems", { filter })) {
+        stock[item.variantId + ":" + item.locationId] = item.quantity ?? item.inStock;
+      }
+    }
+    return stock;
+  };
+
+  const found = (await readAll("/customizations/query", "customizations", { filter: { customizationType: "PRODUCT_OPTION" } }))
+    .filter(item => same(item.name, optionName));
+  if (found.length !== 1) return { renamed: false, reason: found.length + " options have this name", options: found.map(({ id, name }) => ({ id, name })) };
+  let [option] = found;
+  const products = await usingOption(option.id);
+  const others = products.filter(product => !isApproved(product)).map(product => product.name);
+  if (others.length) return { renamed: false, reason: "Other products use this option too", others };
+  const choices = Object.entries(choiceRenames).map(([from, name]) => {
+    const choice = option.choicesSettings.choices.find(item => same(item.name, from));
+    if (!choice) throw new Error("No choice is named " + from);
+    return { choice: { id: choice.id, name } };
+  });
+  const stockBefore = await readStock(products);
+
+  for (let i = 0; i < choices.length; i += 100) {
+    option = (await send("POST", `/customizations/${option.id}/update-choices`, {
+      revision: option.revision, choices: choices.slice(i, i + 100)
+    })).customization;
+  }
+  if (newOptionName) {
+    option = (await send("PATCH", `/customizations/${option.id}`, {
+      customization: { id: option.id, revision: option.revision, name: newOptionName }
+    })).customization;
+  }
+
+  // Products show the new names a few seconds later. An old name here is a delay, not a failed rename.
+  const names = new Set([option.name, ...option.choicesSettings.choices.map(choice => choice.name)]);
+  let waiting = products;
+  for (let attempt = 0; attempt < 6 && waiting.length; attempt++) {
+    if (attempt) await new Promise(resolve => setTimeout(resolve, 3000));
+    waiting = (await usingOption(option.id)).filter(product => {
+      const used = product.options.find(item => item.id === option.id);
+      return !names.has(used.name) || used.choicesSettings.choices.some(choice => !names.has(choice.name));
+    });
+  }
+  const stockAfter = await readStock(products);
+  return {
+    option: option.name,
+    choices: option.choicesSettings.choices.map(choice => choice.name),
+    products: products.map(product => product.name),
+    stillShowOldName: waiting.map(product => product.name),
+    stockUnchanged: JSON.stringify(Object.entries(stockBefore).sort()) === JSON.stringify(Object.entries(stockAfter).sort())
+  };
+}
+```
+
+Report the names that were saved, the products that show them, and the stock check. `stillShowOldName` lists products that need more time: read them again, and don't rename again. When the rename is rejected with `DUPLICATE_CHOICE_NAME`, the option already has a choice with that name. Two choices can't be merged by renaming, so tell the user.
+
+#### Add an Option or More Choices
+
+A product needs a variant for every combination of its options. Keep each option's `id` and each `choiceId`, and give the ID of an existing variant to **one** new combination only. Repeating it is rejected with a `409`.
+
+Use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) and replace everything from `const matches` through the final return with this snippet. Together they hold every request you need, stock included, so look nothing else up. For several products, run the flow for each one, and read each product right before its PATCH, because adding an option to one product can change the revision of another. Let one product's error not stop the others.
+
+```javascript
+  const optionName = "Size";
+  const newChoices = ["S", "L"].map(name => ({ name, choiceType: "CHOICE_TEXT" }));
+  // For a color: { name: "Red", choiceType: "ONE_COLOR", colorCode: "#C0392B" } and "SWATCH_CHOICES"
+  const renderType = "TEXT_CHOICES";
+  const quantity = null;                         // the stock the user gave for the new combinations
+  const alsoExisting = false;                    // true only if that stock is for the existing ones too
+
+  let option = options.find(item => item.name.toLowerCase() === optionName.toLowerCase());
+  if (!option) options.push(option = { name: optionName, optionRenderType: renderType, choicesSettings: { choices: [] } });
+  const choices = option.choicesSettings.choices;
+  for (const choice of newChoices) {
+    if (!choices.some(item => item.name.toLowerCase() === choice.name.toLowerCase())) choices.push(choice);
+  }
+
+  const chosen = (variant, item) => variant.choices.map(choice => choice.optionChoiceNames)
+    .find(names => names.optionName === item.name)?.choiceName;
+  const combinations = options.reduce((rows, item) => rows.flatMap(row =>
+    item.choicesSettings.choices.map(choice => ({ ...row, [item.name]: choice.name }))), [{}]);
+  if (combinations.length > 1000) throw new Error("Over 1000 variants: ask which choices to leave out");
+  const usedIds = new Set();
+  const newVariants = combinations.map(row => {
+    const fits = skip => variants.filter(variant => options.every(item =>
+      item === skip || [undefined, row[item.name]].includes(chosen(variant, item))));
+    const exact = fits()[0];
+    const sources = exact ? [exact] : fits(option);
+    if (new Set(sources.map(variant => Number(variant.price.actualPrice.amount))).size !== 1) {
+      throw new Error("Ask the user for the price of " + Object.values(row).join(" / "));
+    }
+    const copy = structuredClone(sources[0]);
+    if (exact && !usedIds.has(exact.id)) usedIds.add(exact.id);
+    else for (const key of ["id", "sku", "barcode"]) delete copy[key];
+    copy.choices = options.map(item => ({ optionChoiceNames: {
+      optionName: item.name, choiceName: row[item.name], renderType: item.optionRenderType } }));
+    return copy;
+  });
+
+  const { data: saved } = await wix.request({
+    method: "PATCH", url: productUrl,
+    // Without this field, the response has no choice names to match the new variants by.
+    body: { product: { ...variantPatchProduct, variantsInfo: { variants: newVariants } }, fields: ["VARIANT_OPTION_CHOICE_NAMES"] }
+  });
+  const savedVariants = saved.product.variantsInfo.variants;
+  if (savedVariants.length !== combinations.length) throw new Error("Not every combination was saved");
+
+  const inventoryUrl = "https://www.wixapis.com/stores/v3/";
+  const readStock = async () => (await wix.request({
+    method: "POST", url: inventoryUrl + "inventory-items/query",
+    body: { query: { filter: { productId: { $in: [productId] } }, cursorPaging: { limit: 1000 } } }
+  })).data.inventoryItems ?? [];
+  let stock = await readStock();
+  if (quantity !== null) {
+    if (new Set(stock.map(item => item.locationId)).size > 1) throw new Error("Options saved. Ask which location gets the stock");
+    const write = async (action, inventoryItems, more = {}) => {
+      if (!inventoryItems.length) return;
+      const { data } = await wix.request({
+        method: "POST", url: `${inventoryUrl}bulk/inventory-items/${action}`,
+        body: { inventoryItems, returnEntity: true, ...more }
+      });
+      const failed = data.results.filter(result => !result.itemMetadata.success);
+      if (failed.length) throw new Error("Options saved, stock not saved: " + JSON.stringify(failed));
+    };
+    const missing = savedVariants.filter(variant => !stock.some(item => item.variantId === variant.id));
+    const changing = stock.filter(item => alsoExisting || !usedIds.has(item.variantId));
+    await write("update", changing.map(({ id, revision }) => ({ inventoryItem: { id, revision, quantity } })), { reason: "MANUAL" });
+    await write("create", missing.map(variant => ({ productId, variantId: variant.id, quantity })));
+    stock = await readStock();
+  }
+  const label = id => savedVariants.find(variant => variant.id === id)?.choices
+    .map(choice => choice.optionChoiceNames?.choiceName).join(" / ");
+  const stockOf = isKept => Object.fromEntries(stock.filter(item => usedIds.has(item.variantId) === isKept)
+    .map(item => [label(item.variantId), item.quantity ?? item.inStock]));
+  return {
+    product: saved.product.name,
+    options: saved.product.options.map(item => [item.name, item.choicesSettings.choices.length]),
+    variants: savedVariants.length,
+    prices: [...new Set(savedVariants.map(variant => variant.price.actualPrice.amount))],
+    stockOfKeptVariants: stockOf(true),
+    stockOfNewVariants: stockOf(false)
+  };
+```
+
+- **Limits:** 6 options per product, 1000 choices per option and per product, and 1000 variants per product. Older texts say 100 choices. Don't stop or split there: send all of them in one PATCH, and only a rejection by the API counts as a limit.
+- **Stock:** a kept variant keeps its stock unless the user gave a number for every combination, and that stock now belongs to one combination, for example only to S. The other new variants have none, no SKU, and can't be bought until they have stock. When the user gave no quantities, say so and ask for them.
+- **A locked product:** a `428` with `PRODUCT_RESTRICTION_ERROR` or "Options update is locked" means that an app installed on the site restricts this product's options. You can't unlock it. Change the other products, then name each locked one with this reason.
+- Report every product you were asked to change: what was added, or why nothing was.
+
+#### Delete Unused Options
+
+[Query Customizations](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/query-customizations) returns how many products use each option when `fields` asks for it, and [Delete Customization](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/delete-customization) deletes one. A deleted option can't be restored. When the user has not already told you to delete the unused options, list them and wait for a yes.
+
+```javascript
+async function () {
+  const url = "https://www.wixapis.com/stores/v3/customizations";
+  const fields = ["ASSIGNED_PRODUCTS_COUNT"];
+  async function readOptions() {
+    const rows = [];
+    let query = { filter: { customizationType: "PRODUCT_OPTION" }, cursorPaging: { limit: 100 } };
+    while (true) {
+      const { data } = await wix.request({ method: "POST", url: url + "/query", body: { query, fields } });
+      rows.push(...(data.customizations ?? []));
+      if (!data.pagingMetadata?.hasNext) return rows;
+      query = { cursorPaging: { limit: 100, cursor: data.pagingMetadata.cursors.next } };
+    }
+  }
+  const unused = (await readOptions()).filter(option => option.assignedProductsCount === 0);
+  const failed = [];
+  for (const { id, name } of unused) {
+    try { await wix.request({ method: "DELETE", url: `${url}/${id}` }); }
+    catch (error) { failed.push({ name, reason: String(error.message ?? error) }); }
+  }
+  const left = await readOptions();
+  return {
+    deleted: unused.filter(option => !left.some(item => item.id === option.id)).map(option => option.name),
+    failed,
+    optionsLeft: left.length
+  };
+}
+```
+
+- To only list them, return `unused` before the loop.
+- Leave modifiers out unless the user asks for them. The API refuses to delete an option that a product uses, but it deletes a modifier even when products use it, and removes it from all of them.
+- When the user is clearing options for an import, tell them what is left. An import app can have its own, lower limit, so its error can come back even when the store has room.
 
 ### Changing the Product Type Is Not Supported
 
@@ -800,7 +1018,7 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 - To update `variantsInfo.variants`, also pass `options`, and vice versa. Variants and options are mutually dependent and must stay aligned.
 - When converting a simple product to an optioned product, rebuild the variants list so every variant has `choices`; do not keep an existing choice-less default variant unchanged.
 - Always include `choicesSettings` with the complete list of choices when updating a product with options.
-- An existing choice's `name` can't be changed via Update Product or Update Customization. The request succeeds and revision increments, but the rename is silently dropped — see "Renaming an Existing Choice Is Not Supported" above.
+- An option's or a choice's name can't be changed through Update Product. The name stays the same after a `200`, and after a `428` too. Only a `428` that names `PRODUCT_RESTRICTION_ERROR` means that an app locks the options. In every other case, rename it in the store's shared options — see [Rename an Option or a Choice](#rename-an-option-or-a-choice).
 - An existing product's `productType` can't be changed. The request succeeds, but the type stays the same — see "Changing the Product Type Is Not Supported" above.
 - Use `optionChoiceNames` rather than `optionChoiceIds` in variants for more reliable updates. Reading them back is not symmetric: Get Product returns each variant's `choices` with `optionChoiceIds` only, and fills in `optionChoiceNames` just when the request's `fields` array includes `"VARIANT_OPTION_CHOICE_NAMES"`. So to find the variant for a named choice such as `Large`, either pass that field and match on the name, or take the choice GUID from `options[].choicesSettings.choices[].choiceId` and match it against `variants[].choices[].optionChoiceIds.choiceId`. Matching on a name the response never carried raises nothing — it just selects no variant.
 - Include the `renderType` in `optionChoiceNames`.
@@ -814,6 +1032,8 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 | `Expected an object` for `description` | Sent `description` as a string | Use `plainDescription` for HTML strings, or send `description` as Rich Content |
 | `choicesSettings must not be empty` | Missing choices array | Include full `choicesSettings.choices` array |
 | `Missing product option choices` | Variant references non-existent option | Use `optionChoiceNames` with exact option and choice names |
+| `428`, options are locked or restricted for the product | An app on the site restricts this product's options, or the PATCH changed an option's name or left out its `id` or a `choiceId` | See [Rename, Add or Delete Options and Choices](#rename-add-or-delete-options-and-choices). When an app locks it, name the product and the reason |
+| `409`, duplicate variant ID | One existing variant's `id` was sent for two combinations | Keep the `id` on one combination; send the others without `id`, `sku` and `barcode` |
 | `price must not be empty` | A variant was sent without a price — including an existing variant rebuilt from only its `id` and the field being changed | Carry `price.actualPrice.amount` on every variant you send, not just new ones; copy it from the Get Product response for variants you are not repricing |
 | `variantsInfo is invalid: variants has size 0, expected 1 or more` | Variants were read from a Search or Query Products response, which does not return them | Re-read the product with Get Product and send its `variantsInfo.variants` |
 | `Missing option choices` or `INVALID_DEFAULT_VARIANT` | Product has options but at least one variant has no matching choices | Rebuild `variantsInfo.variants` so every variant includes choices for all product options |
