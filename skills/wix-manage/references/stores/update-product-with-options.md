@@ -1,6 +1,6 @@
 ---
 name: "Update Product with Options (Catalog V3)"
-description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, renaming or adding options and choices such as colors and sizes, deleting options no product uses, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
+description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, renaming or adding options and choices such as colors and sizes, renaming modifiers (dropdowns and text boxes), deleting options no product uses, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
 ---
 **RECIPE**: Business Recipe - Updating a Wix Store Product (Catalog V3)
 
@@ -541,95 +541,120 @@ Options are shared across the store: the `id` of a product's option is the ID of
 
 | The user wants to | Use | Not |
 |---|---|---|
-| Rename an option, or a choice such as a color | [Rename an Option or a Choice](#rename-an-option-or-a-choice) | An Update Product PATCH. It never renames: the API rejects it, or answers `200` and keeps the old name. Never delete and create the option again: its variants lose their stock |
+| Rename an option, a choice such as a color, or a modifier (a dropdown or text box that adds no variants) | [Rename Options, Modifiers or Choices](#rename-options-modifiers-or-choices) | An Update Product PATCH. It never renames: the API rejects it, or answers `200` and keeps the old name. Never delete and create the option again: its variants lose their stock |
 | Add an option to products, or more choices to an option | [Add an Option or More Choices](#add-an-option-or-more-choices) | A variant for only some of the combinations |
 | Delete options that no product uses | [Delete Unused Options](#delete-unused-options) | Reading every product to find out which are used |
 
-#### Rename an Option or a Choice
+#### Rename Options, Modifiers or Choices
 
-[Update Customization Choices](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization-choices) renames choices by ID, and [Update Customization](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization) renames the option. The IDs of the option, the choices and the variants stay the same, so prices, SKUs and stock stay too. Run this in one execution, with the requested names. In `isApproved`, describe the products the user asked about. When other products use the option as well, the example writes nothing and returns them: name them, and ask whether to rename there too.
+[Update Customization Choices](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization-choices) renames choices by ID, and [Update Customization](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/update-customization) renames the option. A modifier is a customization too (`customizationType` is `MODIFIER`), so the same calls rename it. A text box also has `freeTextInput.title`, the label that customers see. When both have the old name, rename both, as the example does. A product returns the same title as `freeTextSettings.title`. Both field names are in the [Customization](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/customizations-v3/customization-object) and [Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/product-object) references. Checked on a live Catalog V3 site: after this example, a text box had the new name and title, and the same character limits. A name can have up to 50 characters (`name` in the Update Customization reference), so count them before you suggest one. The IDs of the option, the choices and the variants stay the same, so prices, SKUs and stock stay too. Run this in one execution, with one entry in `renames` for each option or modifier. It needs no other schema or docs lookup. In `isApproved`, describe the products the user asked about. When other products use the option as well, the example writes nothing and returns them: name them, and ask whether to rename there too.
 
 ```javascript
 async function () {
-  const optionName = "Color";
-  const newOptionName = "Shade";                 // null to keep the option's name
-  const choiceRenames = { Grey: "Graphite" };    // {} to keep the choices' names
+  // Leave out newName or choices to keep them. Add type: "PRODUCT_OPTION" or "MODIFIER" when the user says which one it is.
+  const renames = [
+    { name: "Color", newName: "Shade", choices: { Grey: "Graphite" } }
+  ];
   const isApproved = product => product.name === "Classic Tee"; // () => true if asked for the whole store
 
   const api = "https://www.wixapis.com/stores/v3";
   const send = async (method, path, body) => (await wix.request({ method, url: api + path, body })).data;
   const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
-  async function readAll(path, key, query, extra = {}) {
+  async function readAll(path, key, query) {
     const rows = [];
     let request = { ...query, cursorPaging: { limit: 100 } };
     while (true) {
-      const data = await send("POST", path, { query: request, ...extra });
+      const data = await send("POST", path, { query: request });
       rows.push(...(data[key] ?? []));
       const next = data.pagingMetadata?.cursors?.next;
       if (!next || data.pagingMetadata.hasNext === false) return rows;
       request = { cursorPaging: { limit: 100, cursor: next } };
     }
   }
-  const usingOption = async id => (await readAll("/products/query", "products", {}))
-    .filter(product => (product.options ?? []).some(option => option.id === id));
+  const readProducts = () => readAll("/products/query", "products", {});
+  const find = (product, id) => [...(product.options ?? []), ...(product.modifiers ?? [])].find(item => item.id === id);
   const readStock = async products => {
-    const stock = {};
+    const stock = [];
     for (let i = 0; i < products.length; i += 100) {
       const filter = { productId: { $in: products.slice(i, i + 100).map(product => product.id) } };
       for (const item of await readAll("/inventory-items/query", "inventoryItems", { filter })) {
-        stock[item.variantId + ":" + item.locationId] = item.quantity ?? item.inStock;
+        stock.push([item.variantId, item.locationId, item.quantity ?? item.inStock].join(":"));
       }
     }
-    return stock;
+    return stock.sort().join();
   };
 
-  const found = (await readAll("/customizations/query", "customizations", { filter: { customizationType: "PRODUCT_OPTION" } }))
-    .filter(item => same(item.name, optionName));
-  if (found.length !== 1) return { renamed: false, reason: found.length + " options have this name", options: found.map(({ id, name }) => ({ id, name })) };
-  let [option] = found;
-  const products = await usingOption(option.id);
-  const others = products.filter(product => !isApproved(product)).map(product => product.name);
-  if (others.length) return { renamed: false, reason: "Other products use this option too", others };
-  const choices = Object.entries(choiceRenames).map(([from, name]) => {
-    const choice = option.choicesSettings.choices.find(item => same(item.name, from));
-    if (!choice) throw new Error("No choice is named " + from);
-    return { choice: { id: choice.id, name } };
+  // Check every rename before the first write.
+  const catalog = await readProducts();
+  const customizations = await readAll("/customizations/query", "customizations", {});
+  const plan = renames.map(({ name, type, newName, choices = {} }) => {
+    // A merchant can mean a text box's name or the title that customers see.
+    const named = customizations.filter(item => (!type || item.customizationType === type)
+      && [item.name, item.freeTextInput?.title].some(label => label && same(label, name)));
+    // An option and a modifier can have the same name. Take the one that the approved products use, unless one is unused: then ask.
+    const isUsed = item => catalog.some(product => find(product, item.id));
+    const matches = named.length > 1 && named.every(isUsed) ? named.filter(item => catalog.some(product => isApproved(product) && find(product, item.id))) : named;
+    if (matches.length !== 1) return { name, problem: matches.length + " options or modifiers match", found: named.map(({ id, name, customizationType }) => ({ id, name, customizationType })) };
+    const [item] = matches;
+    const products = catalog.filter(product => find(product, item.id));
+    const others = products.filter(product => !isApproved(product)).map(product => product.name);
+    if (others.length) return { name, problem: "Other products use it too", others };
+    if (newName?.length > 50) return { name, problem: "The new name has " + newName.length + " characters, and the limit is 50" };
+    const updates = Object.entries(choices).map(([from, to]) => ({
+      choice: { id: item.choicesSettings?.choices.find(choice => same(choice.name, from))?.id, name: to }
+    }));
+    if (updates.some(({ choice }) => !choice.id)) return { name, problem: "A choice to rename was not found", choices: item.choicesSettings?.choices.map(choice => choice.name) };
+    return { item, name, newName, updates };
   });
-  const stockBefore = await readStock(products);
+  const problems = plan.filter(entry => entry.problem);
+  if (problems.length) return { renamed: false, problems };
 
-  for (let i = 0; i < choices.length; i += 100) {
-    option = (await send("POST", `/customizations/${option.id}/update-choices`, {
-      revision: option.revision, choices: choices.slice(i, i + 100)
-    })).customization;
-  }
-  if (newOptionName) {
-    option = (await send("PATCH", `/customizations/${option.id}`, {
-      customization: { id: option.id, revision: option.revision, name: newOptionName }
-    })).customization;
+  const used = catalog.filter(product => plan.some(({ item }) => find(product, item.id)));
+  const stockBefore = await readStock(used);
+  for (const entry of plan) {
+    const path = "/customizations/" + entry.item.id;
+    for (let i = 0; i < entry.updates.length; i += 100) {
+      entry.item = (await send("POST", path + "/update-choices", { revision: entry.item.revision, choices: entry.updates.slice(i, i + 100) })).customization;
+    }
+    if (entry.newName) {
+      const { id, revision, name, freeTextInput } = entry.item;
+      const customization = { id, revision };
+      if (same(name, entry.name)) customization.name = entry.newName;
+      if (freeTextInput && same(freeTextInput.title, entry.name)) customization.freeTextInput = { ...freeTextInput, title: entry.newName }; // keeps the character limits
+      entry.item = (await send("PATCH", path, { customization })).customization;
+    }
   }
 
   // Products show the new names a few seconds later. An old name here is a delay, not a failed rename.
-  const names = new Set([option.name, ...option.choicesSettings.choices.map(choice => choice.name)]);
-  let waiting = products;
-  for (let attempt = 0; attempt < 6 && waiting.length; attempt++) {
+  // A text box is freeTextInput on the customization and freeTextSettings on the product.
+  const labels = item => [item.name, (item.freeTextInput ?? item.freeTextSettings)?.title, ...(item.choicesSettings?.choices ?? []).map(choice => choice.name)].filter(Boolean);
+  let waiting = [];
+  let shown = [];
+  for (let attempt = 0; attempt < 6; attempt++) {
     if (attempt) await new Promise(resolve => setTimeout(resolve, 3000));
-    waiting = (await usingOption(option.id)).filter(product => {
-      const used = product.options.find(item => item.id === option.id);
-      return !names.has(used.name) || used.choicesSettings.choices.some(choice => !names.has(choice.name));
-    });
+    const ids = new Set(used.map(product => product.id));
+    shown = (await readProducts()).filter(product => ids.has(product.id));
+    waiting = shown.filter(product => plan.some(({ item }) => {
+      const inProduct = find(product, item.id);
+      return inProduct && labels(inProduct).some(label => !labels(item).includes(label));
+    }));
+    if (!waiting.length) break;
   }
-  const stockAfter = await readStock(products);
   return {
-    option: option.name,
-    choices: option.choicesSettings.choices.map(choice => choice.name),
-    products: products.map(product => product.name),
+    saved: plan.map(({ item }) => ({ name: item.name, textBox: item.freeTextInput, choices: item.choicesSettings?.choices.map(choice => choice.name) })),
+    products: shown.map(product => ({
+      name: product.name,
+      renamed: plan.map(({ item }) => find(product, item.id)).filter(Boolean).map(item => ({
+        name: item.name, mandatory: item.mandatory, textBox: item.freeTextSettings, choices: item.choicesSettings?.choices.map(choice => choice.name)
+      }))
+    })),
     stillShowOldName: waiting.map(product => product.name),
-    stockUnchanged: JSON.stringify(Object.entries(stockBefore).sort()) === JSON.stringify(Object.entries(stockAfter).sort())
+    stockUnchanged: stockBefore === await readStock(used)
   };
 }
 ```
 
-Report the names that were saved, the products that show them, and the stock check. `stillShowOldName` lists products that need more time: read them again, and don't rename again. When the rename is rejected with `DUPLICATE_CHOICE_NAME`, the option already has a choice with that name. Two choices can't be merged by renaming, so tell the user.
+`products` is read after the rename. Report the new names, including a text box's `title`, the products that show them, and the stock check. When it returns `problems`, nothing was changed. `stillShowOldName` lists products that need more time: read them again, and don't rename again. When the rename is rejected with `DUPLICATE_CHOICE_NAME`, the option already has a choice with that name. Two choices can't be merged by renaming, so tell the user.
 
 #### Add an Option or More Choices
 
@@ -1018,7 +1043,7 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 - To update `variantsInfo.variants`, also pass `options`, and vice versa. Variants and options are mutually dependent and must stay aligned.
 - When converting a simple product to an optioned product, rebuild the variants list so every variant has `choices`; do not keep an existing choice-less default variant unchanged.
 - Always include `choicesSettings` with the complete list of choices when updating a product with options.
-- An option's or a choice's name can't be changed through Update Product. The name stays the same after a `200`, and after a `428` too. Only a `428` that names `PRODUCT_RESTRICTION_ERROR` means that an app locks the options. In every other case, rename it in the store's shared options — see [Rename an Option or a Choice](#rename-an-option-or-a-choice).
+- The name of an option, a modifier or a choice can't be changed through Update Product. The name stays the same after a `200`, and after a `428` too. Only a `428` that names `PRODUCT_RESTRICTION_ERROR` means that an app locks the options. In every other case, rename it in the store's shared options — see [Rename Options, Modifiers or Choices](#rename-options-modifiers-or-choices).
 - An existing product's `productType` can't be changed. The request succeeds, but the type stays the same — see "Changing the Product Type Is Not Supported" above.
 - Use `optionChoiceNames` rather than `optionChoiceIds` in variants for more reliable updates. Reading them back is not symmetric: Get Product returns each variant's `choices` with `optionChoiceIds` only, and fills in `optionChoiceNames` just when the request's `fields` array includes `"VARIANT_OPTION_CHOICE_NAMES"`. So to find the variant for a named choice such as `Large`, either pass that field and match on the name, or take the choice GUID from `options[].choicesSettings.choices[].choiceId` and match it against `variants[].choices[].optionChoiceIds.choiceId`. Matching on a name the response never carried raises nothing — it just selects no variant.
 - Include the `renderType` in `optionChoiceNames`.
