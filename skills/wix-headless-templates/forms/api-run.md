@@ -255,3 +255,38 @@ async function run() {
 ```
 
 The check passes when the fields are the ones that step 4 created.
+
+## After a test submit: read the submissions as the owner
+
+A visitor cannot read submissions. To confirm that a test submit arrived, read them as the
+owner, in `ExecuteWixAPI` with `siteId`. The query takes the forms namespace as a filter; without
+it the call is refused.
+
+```javascript
+async function run() {
+  const res = await wix.request({ scope: 'site', method: 'POST',
+    url: 'https://www.wixapis.com/form-submission-service/v4/submissions/namespace/query',
+    body: { query: { filter: { namespace: { $eq: 'wix.form_app.form' } }, cursorPaging: { limit: 20 } } } });
+  return (res.data.submissions || []).map((s) => ({ id: s.id, formId: s.formId, status: s.status, created: s.createdDate, values: s.submissions }));
+}
+```
+
+**A test submit that is not in the list is in the spam folder.** The visitor's call answered
+200 with status `PENDING`, and the form's spam filter then moved the entry (reason
+`AI_REPORTED` on a test sent from a script). The entry leaves the list above, and a read of it by
+its id answers "not found". Read the folder with the same body at another address:
+
+```javascript
+async function run() {
+  const res = await wix.request({ scope: 'site', method: 'POST',
+    url: 'https://www.wixapis.com/form-spam-submission-report-service/v4/form-spam-submission-reports/namespace/query',
+    body: { query: { filter: { namespace: { $eq: 'wix.form_app.form' } }, cursorPaging: { limit: 20 } } } });
+  return (res.data.formSpamSubmissionReports || []).map((r) => ({ reportId: r.id, submissionId: r.sourceSubmissionId, formId: r.formId, reason: r.reportReason, created: r.createdDate }));
+}
+```
+
+`submissionId` is the id the visitor's call returned. An entry there shows that the form sends:
+the page is not broken. Say in the close that the test is in the form's spam folder. Do not turn
+the owner's spam filter off to make a test pass.
+
+Say in the close which test submissions you left on the site.

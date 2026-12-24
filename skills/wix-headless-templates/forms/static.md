@@ -139,8 +139,26 @@ function field(f, s) {
       html += "<input id=\"" + f.target + "\" name=\"" + f.target + "\" type=\"" + inputType(f.control) + "\" value=\"" + esc(v || "") + "\"" + (f.readOnly ? " disabled" : "") + (err ? " aria-invalid=\"true\"" : "") + ">";
   }
   if (f.description) html += "<p>" + esc(f.description) + "</p>";
-  if (err) html += "<p role=\"alert\">" + esc(err) + "</p>";
+  // Always in the page, empty when there is no error: see "The click after a failed submit".
+  html += "<p role=\"alert\" id=\"" + f.target + "-err\">" + esc(err || "") + "</p>";
   return html;
+}
+```
+
+Build the fields with it once, when the form arrives (and again when the step or the list of
+fields changes). On every other state, update what is there:
+
+```js
+function sync(s) {
+  s.form.fields.forEach(function (f) {
+    var el = document.getElementById(f.target), err = s.errors[f.target] || "", v = s.values[f.target];
+    if (!el) return;
+    if (el.type === "checkbox") el.checked = v === true;
+    else if (el.type !== "file" && el !== document.activeElement) el.value = v == null ? "" : v;
+    if (err) el.setAttribute("aria-invalid", "true"); else el.removeAttribute("aria-invalid");
+    document.getElementById(f.target + "-err").textContent = err;
+  });
+  button.disabled = s.loading;
 }
 ```
 
@@ -148,8 +166,25 @@ function field(f, s) {
 `datetime` (to `datetime-local`) and anything else to `text`. `esc` escapes `&`, `<`, `>` and
 `"` in anything that came from the schema. A checkbox group's `input` handler builds the array
 from the checked boxes before `setValue`; a file input's `change` handler passes the files.
-Re-rendering a text control on every keystroke loses the caret: update only the parts of the
-markup that changed, or restore focus and selection after the render.
+Re-rendering a text control on every keystroke loses the caret, and re-rendering the form on a
+blur loses a click (below): update what changed, as `sync` does.
+
+### The click after a failed submit
+
+A visitor presses the button on an empty form, reads the errors, fills the fields and presses
+again. The press takes the focus from the last field, that field is validated on its `focusout`,
+and its error clears, all before the button is released. A click needs the press and the release
+on the same element, so it is lost when the state change:
+
+- **moves the button**: an error line that is removed from the page pulls up everything under
+  it, and the release lands beside the button;
+- **replaces the button**: a render that rebuilds the form puts a new button under the pointer.
+
+The visitor sees nothing happen and has to press twice. So the error line of every field is
+always in the page with a height of its own (`min-height: 1.4em` in the stylesheet), and a state
+change after the first render goes through `sync`. A page with a script-rendered form is not
+done before this passes in a browser: submit empty, fill every required field, press the button
+once, and the form is sent.
 
 
 ## The phone field
@@ -225,7 +260,9 @@ keep it small; a page's code travels as text in the upload call.
   through `setCaptchaToken`.
 - A form that cannot load is a setup problem to surface, never a reason for a hand-built form. A
   closed form shows the owner's message.
-- Render form inputs once; a render touches their values, the button and the error, not the inputs.
+- Render form inputs once; a render touches their values, the button and the error, not the
+  inputs. An error line keeps its place and its height when it is empty. "The click after a
+  failed submit" says why.
 - Every control on the page has a rule in the stylesheet; one primary action per step, the rest
   compact or text actions.
 
