@@ -1,6 +1,6 @@
 ---
 name: "Book an Appointment"
-description: End-to-end visitor flow for Wix Bookings — answer "what services do you offer / do you do X", check availability for a day or an exact time, and book an appointment (optionally with a named staff member) or a class session through Query Services, Time Slots V2 (appointment and event slots), Get Form Summary, Create Booking and the eCommerce cart (Place Order when nothing is due now, the hosted checkout when it is). Includes the validation quirks that return 400 if you guess wrong.
+description: End-to-end visitor flow for Wix Bookings — answer "what services do you offer / do you do X", check availability for a day or an exact time, and book an appointment (optionally with a named staff member), places in a class session (several people, adult and child prices) or a whole course through Query Services, Time Slots V2 (appointment and event slots), Get Form Summary, Create Booking and the eCommerce cart (Place Order when nothing is due now, the hosted checkout when it is). Includes the validation quirks that return 400 if you guess wrong.
 ---
 # RECIPE: Book an Appointment
 
@@ -13,6 +13,8 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 - "Find a haircut slot next Tuesday morning"
 - "Book me a haircut with Maria tomorrow"
 - "When is the next available massage?"
+- "How much is the tour for two adults and a child? Book it for Saturday"
+- "I want to join the pottery course"
 
 ## Inputs you need before STEP 6
 
@@ -35,13 +37,21 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 - **"Book me X [with <staff>] <day> [at <time>]"** → STEP 1 → STEP 2 → STEP 3 (with `resourceIds` if staff named) → STEP 5 (collect details) → STEP 4 (re-validate) → STEP 6 → STEP 7.
 - **Availability question about a `CLASS` service** ("when is the next yoga class?", "any spots on Friday?") → STEP 1 → STEP 2 → STEP 3-CLASS. Answer from the sessions and stop; do not create a booking.
 - **"Book me into <class> <day> [at <time>]"** → STEP 1 → STEP 2 → STEP 3-CLASS → STEP 5 → STEP 6 (class body) → STEP 7.
+- **"How much is it for two adults and a child?" / a service with several prices** (`payment.rateType: "VARIED"`) → STEP 1 → STEP 2 → STEP 2b before you quote a price or book.
+- **"Sign me up for <course>"** → STEP 1 → STEP 2 → STEP 5 → STEP 6 (course body) → STEP 7. No slot steps.
 - **The visitor wants to fill in their details on the site, not in chat** → STEP 1 → STEP 2 → STEP 3 (STEP 3-CLASS for a class) → "If the visitor prefers to enter their details on the site" (end of STEP 5) → STEP 4 → STEP 6 → STEP 7. Get Form Summary is not needed on this path.
+
+**This recipe holds every call and body these paths need**, for appointments, classes and courses. Go straight to the calls: don't search the docs or read the API reference for them first. Look something up only when a call fails in a way this page doesn't explain.
 
 **Run STEP 5 to STEP 7 only when the visitor asked to book.** STEP 6 creates a booking and STEP 7 can confirm it and take the slot, so never run them for an availability question.
 
+**End every answer about services, prices or times with an offer to book**, as its last sentence: "Tell me which time suits you and I'll book it." Do this also when the visitor said not to book yet. An offer books nothing, and a list of times with no next step leaves them stuck.
+
+**Book only the time the visitor asked for or agreed to.** If that time isn't free, don't take the nearest one for them. Say it isn't available, offer at least two real times from STEP 3, and stop until they choose.
+
 **Once you ran STEP 6, STEP 7 is never optional.** Create Booking only makes a `CREATED` booking. It becomes a real booking when an eCommerce order is placed for it, and that is true for free and pay-in-person services too. Every booking of every service type ends with STEP 7.
 
-**Branch on the service `type` from STEP 2 before you look for slots.** The steps above are for `APPOINTMENT`. A `CLASS` is a scheduled group session: STEP 3's endpoint rejects it with `400 INVALID_SERVICE_TYPE_PROVIDED` ("Only appointment services are supported"), so use **STEP 3-CLASS** for availability and the class body in STEP 6, then STEP 7 as usual; skip STEP 4. For `COURSE` book with `bookedEntity.schedule.scheduleId` (see References), then STEP 7 as well.
+**Branch on the service `type` from STEP 2 before you look for slots.** The steps above are for `APPOINTMENT`. A `CLASS` is a scheduled group session: STEP 3's endpoint rejects it with `400 INVALID_SERVICE_TYPE_PROVIDED` ("Only appointment services are supported"), so use **STEP 3-CLASS** for availability and the class body in STEP 6, then STEP 7 as usual; skip STEP 4. A `COURSE` is booked as a whole: skip STEP 3 and STEP 4 (it has no slots to list), use the course body in STEP 6, then STEP 7 as well.
 
 ---
 
@@ -97,7 +107,7 @@ If `pagingMetadata.total` > 100, repeat with `paging.offset`.
 {
   "services": [{
     "id": "<SERVICE_GUID>",                              // ← serviceId for STEP 3, 4, 6
-    "type": "APPOINTMENT",                               // ← APPOINTMENT | CLASS | COURSE; this recipe = APPOINTMENT
+    "type": "APPOINTMENT",                               // ← APPOINTMENT | CLASS | COURSE: decides the steps
     "name": "Haircut",
     "tagLine": "Precision Styling with Maria",
     "description": "Enjoy a professional haircut ...",
@@ -108,7 +118,7 @@ If `pagingMetadata.total` > 100, repeat with `paging.offset`.
       "availabilityConstraints": { "durations": [{ "minutes": 60 }] }  // ← service duration
     },
     "payment": {
-      "rateType": "FIXED",
+      "rateType": "FIXED",                               // ← VARIED = several prices: STEP 2b
       "fixed": { "price": { "value": "50", "currency": "USD" } },
       "options": { "online": true }                      // ← decides selectedPaymentOption in STEP 6
     },
@@ -134,6 +144,32 @@ If `pagingMetadata.total` > 100, repeat with `paging.offset`.
 - **`staffMemberDetails.staffMembers[].staffMemberId`** is the *resource* GUID used by availability (`resourceIds`) and booking (`resource.id`). No separate staff query needed. If a service lacks staff details, `POST /bookings/v1/staff-members/query` with `{"query":{}}` works for visitors — use its `resourceId`, **not** `id`.
 - If the user named a person who is not on the requested service, say who does provide it instead of forcing the booking.
 - Answer "what do you offer" with name, one-line description, duration, price and staff for each non-hidden, online-bookable service.
+- **Several people in one booking:** `bookingPolicy.participantsPolicy.maxParticipantsPerBooking` is the most one booking can hold. Asking for more → `428 BOOKING_POLICY_VIOLATION`: tell the visitor the limit.
+- **A `COURSE`** has its dates on the service: `schedule.firstSessionStart` and `schedule.lastSessionEnd`, in UTC. Convert them to the business timezone before you say the date and time. The price is for the whole course. If the first session has passed, say so and ask before booking.
+
+### STEP 2b: A service with several prices (`payment.rateType: "VARIED"`)
+
+The price depends on a choice: an age group, a staff member or a length. `payment.varied` holds only the default, lowest and highest price, so read the choices before you quote or book:
+
+`GET https://www.wixapis.com/bookings/v1/serviceOptionsAndVariants/service_id/<SERVICE_GUID>`
+
+```jsonc
+{
+  "serviceVariants": {
+    "options": { "values": [{
+      "id": "<OPTION_GUID>",                             // ← optionId for STEP 6
+      "type": "CUSTOM",
+      "customData": { "name": "Age group", "choices": ["Adult", "Child (3-12)"] }
+    }] },
+    "variants": { "values": [
+      { "choices": [{ "optionId": "<OPTION_GUID>", "custom": "Adult" }],        "price": { "value": "40", "currency": "USD" } },
+      { "choices": [{ "optionId": "<OPTION_GUID>", "custom": "Child (3-12)" }], "price": { "value": "20", "currency": "USD" } }
+    ] }
+  }
+}
+```
+
+Match each person to a choice (a 6-year-old → `Child (3-12)`), add up the prices and say who pays what. If you can't tell which choice fits, ask. Then send `participantsChoices` in STEP 6. A service without choices answers `404 SERVICE_OPTIONS_AND_VARIANTS_NOT_FOUND`: use the price from STEP 2.
 
 ---
 
@@ -163,7 +199,7 @@ curl -X POST 'https://www.wixapis.com/_api/service-availability/v2/time-slots' \
 **Variants:**
 - Exact time ("Friday at 2pm"): `fromLocalDate` = the time, `toLocalDate` = one minute later.
 - Specific staff: add `"resourceIds": ["<STAFF_RESOURCE_GUID>"]`.
-- Several business locations: add `"locations": [{ "id": "<LOCATION_GUID>", "locationType": "BUSINESS" }]`.
+- Several business locations, and the visitor named one: add `"locations": [{ "id": "<LOCATION_GUID>", "locationType": "BUSINESS" }]`, with an `id` that a slot returned. Otherwise leave `locations` out. A site with no saved location still shows an `id` on the service (`123e4567-e89b-12d3-a456-426614174000`), and filtering by it returns no slots on a day that is open (verified 2026-12-24).
 - "Next available" overview: 14-day range plus `"timeSlotsPerDay": 1`.
 - More pages: pass `cursorPagingMetadata.cursors.next` as `cursorPaging.cursor`.
 
@@ -306,7 +342,7 @@ curl -X GET 'https://www.wixapis.com/form-schema-service/v4/forms/00000000-0000-
 
 - **`fields[].target` are the exact JSON keys for `formSubmission` in STEP 6.** They are snake_case (`first_name`), not camelCase.
 - The default form requires first name, last name, email and phone. Custom forms can add or require more; ask the visitor for every required field and never invent contact data.
-- `phone` must be a valid E.164 number from a country the site allows. Reserved fake numbers (`+1555010xxxx`) are rejected.
+- `phone` must be a valid E.164 number from a country the site allows, with no spaces or dashes: send `+12125550123` when the visitor writes `+1 212 555 0123`. Reserved fake numbers (`+1555010xxxx`) are rejected.
 
 ### If the visitor prefers to enter their details on the site
 
@@ -386,6 +422,38 @@ Field mapping:
 ```
 
 Verified 2026-10-25: this returned a `CREATED` booking whose `bookedEntity.slot` carried the session's start and end, location and instructor.
+
+**Several prices (`rateType: "VARIED"`, STEP 2b):** replace `totalParticipants` with `participantsChoices`, one entry per choice. The slot is unchanged:
+
+```jsonc
+"participantsChoices": {
+  "serviceChoices": [
+    { "numberOfParticipants": 2, "choices": [{ "optionId": "<OPTION_GUID>", "custom": "Adult" }] },
+    { "numberOfParticipants": 1, "choices": [{ "optionId": "<OPTION_GUID>", "custom": "Child (3-12)" }] }
+  ]
+}
+```
+
+- **Never send `totalParticipants` beside it.** Wix then drops the choices without an error and charges everyone the default price. With `totalParticipants` alone, a child pays the adult price too.
+- Copy the choice exactly as STEP 2b returned it. `"Child"` for `"Child (3-12)"` → `400 INVALID_CHOICES`.
+- A choice of staff member or length takes the choice's own `staffMemberId` or `duration` from STEP 2b in place of `custom` (from the API docs, not tried here).
+- Check that the total in STEP 7b is the sum you worked out before you send the link.
+
+Verified 2026-12-24 with a visitor token: two adults at $40 and a child at $20 came to $100.
+
+**Course (`type: "COURSE"`):** book the service's schedule, not a slot. Everything else in the body is the same. A course has no slots to read the time zone from, so take it from `GetBusinessDetails` before you book: don't guess it, and don't create a second booking to correct it.
+
+```jsonc
+"bookedEntity": {
+  "schedule": {
+    "serviceId": "<SERVICE_GUID>",
+    "scheduleId": "<SCHEDULE_GUID>",                     // ← STEP 2 schedule.id
+    "timezone": "<BUSINESS_TIMEZONE>"
+  }
+}
+```
+
+Verified 2026-12-24: this returned a `CREATED` booking for the whole course, with its first and last session in the business timezone.
 
 ### What you need from the response
 
@@ -532,7 +600,7 @@ If the call returns an error, the booking is still `CREATED`: do not say it is b
 > ```
 > 428 { "message": "The site is not accepting payments. Contact site owner to complete the purchase.", "details": { "applicationError": { "code": "SITE_NOT_ACCEPTING_PAYMENTS" } } }
 > ```
-> Create Booking, Create Cart and Calculate Cart all succeed on such a site, so this is the first sign. Retrying does not help. Tell the visitor the booking could not be completed online and give them the business contact details from `GetBusinessDetails`.
+> Create Booking, Create Cart and Calculate Cart all succeed on such a site, so this is the first sign. Retrying does not help. Tell the visitor the booking could not be completed online and is not confirmed, and always say how to reach the business: the contact details `GetBusinessDetails` returned. If it returned none, say that, and suggest contacting the business through its site.
 
 ### 7d. Something to pay online: get the hosted checkout URL
 
@@ -621,6 +689,10 @@ Create Booking was sent with no `slot.resource`. **Resolution:** send a staff me
 
 `urls.calendarPage.url` and `urls.servicePage.url` answer 404 on a headless site, which has no Wix Bookings pages: as bare paths (`/booking-calendar/…`, `/service-page/…`) on some sites, as full `https://…` addresses on others (seen 2026-12-14). **Resolution:** don't send them; book through STEP 6 and STEP 7, where the visitor finishes on the checkout page.
 
+### 13. Charging a child the adult price
+
+The service has several prices and the booking was made with `totalParticipants`. Nothing fails; only the total is wrong. **Resolution:** when `payment.rateType` is `VARIED`, read STEP 2b and send `participantsChoices` alone.
+
 ---
 
 ## Constants
@@ -643,6 +715,7 @@ All endpoints in this recipe accept **visitor or member** authentication. Route 
 - [Query Staff Members](https://dev.wix.com/docs/api-reference/business-solutions/bookings/staff-members/staff-members/query-staff-members)
 - [List Availability Time Slots](https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-availability-time-slots)
 - [Get Availability Time Slot](https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/get-availability-time-slot)
+- [Get Service Options and Variants](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/service-options-and-variants/get-service-options-and-variants-by-service-id)
 - [List Event Time Slots (classes)](https://dev.wix.com/docs/api-reference/business-solutions/bookings/time-slots/time-slots-v2/list-event-time-slots)
 - [Get Form Summary](https://dev.wix.com/docs/rest/crm/forms/form-schemas/get-form-summary)
 - [Create Booking](https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/create-booking)
