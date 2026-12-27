@@ -1,6 +1,6 @@
 ---
 name: "Update Product with Options (Catalog V3)"
-description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, renaming or adding options and choices such as colors and sizes, renaming modifiers (dropdowns and text boxes), deleting options no product uses, prices, SKUs, shipping weight, visibility, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
+description: Updates products on Catalog V3 sites and previews bulk renames. Covers version checks when site information is uncertain, product lookup, revision checks, preserving rich descriptions, renaming or adding options and choices such as colors and sizes, renaming modifiers (dropdowns and text boxes), deleting options no product uses, prices and SKUs, shipping weight, visibility, adding or replacing product pictures, adding or removing product tags, attaching a PDF to fix ITEM_NOT_FOUND_IN_CATALOG, and what to do when a physical product should be digital or the reverse.
 ---
 **RECIPE**: Business Recipe - Updating a Wix Store Product (Catalog V3)
 
@@ -8,13 +8,20 @@ Use this recipe to update an existing Catalog V3 product: storefront visibility,
 
 ## Before Any Product Update
 
-If the target site already reports V3, go straight to the product lookup. For a V1 app label, missing or conflicting context, resolve the version **before searching for V1 methods**. A V1 HTML update can discard V3 links and formatting. Use [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version) once. Send `GET https://www.wixapis.com/stores/v3/provision/version` without a body and read `catalogVersion` from the response. For `V3_CATALOG`, use the V3 flow below even if the site context said V1. For confirmed `V1_CATALOG`, stop this API flow, explain that the store uses Catalog V1, and share the store’s Products list link from [Stores Dashboard Navigation](stores-dashboard-navigation.md#catalog-pages-wix-stores).
+**The next call after this recipe is the script that does the work, also when the site context says Catalog V1.** That context can be wrong. The first two lines of the script ask the store itself: **don't check the version in a call of its own**, not even before a preview. Until the script has answered, don't search for V1 methods or open a V1 recipe. The complete scripts below have these lines already. Add them to a script you write yourself, for example for a rename or a description:
+
+```javascript
+const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data; // no body
+if (catalogVersion !== "V3_CATALOG") return { catalogVersion };
+```
+
+This is [Get Catalog Version](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning/get-catalog-version). A V1 HTML update can discard V3 links and formatting. If the script returns `V1_CATALOG`, stop, explain that the store uses Catalog V1, and share the store’s Products list link from [Stores Dashboard Navigation](stores-dashboard-navigation.md#catalog-pages-wix-stores).
 
 For edits that preserve any part of an existing description, use the [Edit the Existing Description](#edit-the-existing-description) request table directly. It includes the lookup, revision read, PATCH, and response fields for adding or removing text.
 
-Use the examples below directly. They include the request and response fields needed for the documented operations. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
+Use the examples below directly. They include the request and response fields needed for the documented operations. Don't look up the schema of a method that has an example here, not even to confirm it. Consult additional schemas only for a field or node type the examples don’t cover, or if a documented request fails.
 
-To rename, add or delete options or choices (colors, sizes), start with [Rename, Add or Delete Options and Choices](#rename-add-or-delete-options-and-choices). For another bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products). To make a physical product digital, or the reverse, read [Changing the Product Type Is Not Supported](#changing-the-product-type-is-not-supported) before any write.
+To rename, add or delete options or choices (colors, sizes), start with [Rename, Add or Delete Options and Choices](#rename-add-or-delete-options-and-choices). To change prices by a rule, to finish or replace such a change, or to put original prices back, also from a list the user gives, use [Change Prices by Rule](change-prices-by-rule-catalog-v3.md) instead of this recipe. To add or replace a product's pictures, use [Update Media Only](#update-media-only): it has the complete calls, so look up no media method. For tags, use [Add or Remove Product Tags](#add-or-remove-product-tags). For another bulk update, start with [Updating multiple products](#updating-multiple-products). For a replacement, follow [Replace existing products](create-product-catalog-v3.md#replace-existing-products). To make a physical product digital, or the reverse, read [Changing the Product Type Is Not Supported](#changing-the-product-type-is-not-supported) before any write.
 
 Every Catalog V3 product update is revision-based:
 
@@ -59,6 +66,8 @@ curl -X GET "https://www.wixapis.com/stores/v3/products/{productId}?fields=DESCR
 `product.description` is returned only when `DESCRIPTION` is requested. Request every other projected field that you need to carry over with its documented `fields` value as well.
 
 ### Updating multiple products
+
+Put the version check, the read of every page and, when the change is approved, the writes in one script. It starts with the two lines from [Before Any Product Update](#before-any-product-update).
 
 For a bulk change that must include every match, use [Query Products](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/query-products), especially after an import. Send `POST https://www.wixapis.com/stores/v3/products/query` with `{"fields":[],"query":{"cursorPaging":{"limit":100}}}`. Keep `fields: []` for the default projection and [read every page](find-products-query-and-search-catalog-v3.md#step-5-handling-pagination) before writing. Retain the matching products' `id`, `revision`, and current values.
 
@@ -141,7 +150,10 @@ async function () {
   const requestedChoices = { Size: "Large" };
   const change = { sku: "TEE-L-001" };
 
-  const catalogUrl = "https://www.wixapis.com/stores/v3/products";
+  const productsUrl = "https://www.wixapis.com/stores/v3/products";
+  // The version check belongs here, in the same execution as the change.
+  const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data;
+  if (catalogVersion !== "V3_CATALOG") return { updated: false, catalogVersion };
   async function findExactProductIds(method) {
     const ids = new Set();
     const cursorPaging = { limit: 100 };
@@ -149,7 +161,7 @@ async function () {
     while (true) {
       const { data } = await wix.request({
         method: "POST",
-        url: `${catalogUrl}/${method}`,
+        url: `${productsUrl}/${method}`,
         body: { [method]: request }
       });
       for (const product of data.products ?? []) {
@@ -168,7 +180,7 @@ async function () {
   if (!productIds.size) return { updated: false, productName, reason: "No exact match in the catalog" };
   if (productIds.size > 1) return { updated: false, productName, matchingIds: [...productIds] };
   const [productId] = productIds;
-  const productUrl = `${catalogUrl}/${productId}`;
+  const productUrl = `${productsUrl}/${productId}`;
   const getFields = [
     "VARIANT_OPTION_CHOICE_NAMES", "MERCHANT_DATA",
     "PRODUCT_CHOICES_MEDIA_REFERENCES", "PRODUCT_CHOICES_DISPLAY_IMAGE"
@@ -243,7 +255,7 @@ async function () {
 
 ### Attach a Digital File
 
-For an existing digital product rejected at add-to-cart with `ITEM_NOT_FOUND_IN_CATALOG`, use this repair flow. For a supplied external PDF URL, the table below is the complete request/response contract; execute it directly after reading this recipe. Use its linked method URLs as source citations. Further schema discovery is needed only for a field not covered here or a documented call that fails.
+For an existing digital product rejected at add-to-cart with `ITEM_NOT_FOUND_IN_CATALOG`, use this repair flow. For a supplied external PDF URL, the table below is the complete request/response contract; execute it directly after reading this recipe, without opening Upload Media to Wix, which is for local files. Use its linked method URLs as source citations. Further schema discovery is needed only for a field not covered here or a documented call that fails.
 
 First locate the existing product with the name lookup above, then Get Product for its revision and variants. If the requested product is absent or ambiguous, ask for the correct product or site and stop before uploading media. Repairing an existing product does not authorize creating a replacement.
 
@@ -257,9 +269,9 @@ A `DIGITAL` product is sellable only when its variant has both a digital file an
 | [Get File Descriptor](https://dev.wix.com/docs/api-reference/assets/media/media-manager/files/get-file-descriptor), only while PENDING | `GET https://www.wixapis.com/site-media/v1/files/get-file-by-id?fileId={fileId}` | `file.operationStatus`: wait for `READY`, stop on `FAILED`. The response is wrapped in `file`. |
 | [Update Product](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/update-product) | `PATCH https://www.wixapis.com/stores/v3/products/{productId}` with `{ product: { id, revision, options, variantsInfo: { variants } } }` | `product.variantsInfo.variants[].digitalProperties.digitalFile.id` confirms the attachment on the retained variant ID. |
 
-Chain these requests in one API execution. With `wix.request`, the REST response body is in `response.data`. Private import keeps the stored download private. For a local file rather than a supplied URL, read [Upload Media to Wix](../media/upload-media-to-wix.md) and use its Generate Upload URL flow instead.
+Chain these requests in one API execution. With `wix.request`, the REST response body is in `response.data`. Private import keeps the stored download private. For a local file, read [Upload Media to Wix](../media/upload-media-to-wix.md) and use its Generate Upload URL flow instead.
 
-For a supplied PDF URL and one existing variant, reuse the price/SKU example from `const catalogUrl` (with `productName` set to the requested name) through `variantPatchProduct`, then use the code below in place of the SKU-specific lines starting at `const matches`. For products with several variants, select the requested variant by ID or matching choices before importing.
+For a supplied PDF URL and one existing variant, reuse the price/SKU example from `const productsUrl` (with `productName` set to the requested name) through `variantPatchProduct`, then use the code below in place of the SKU-specific lines starting at `const matches`. For products with several variants, select the requested variant by ID or matching choices before importing.
 
 ```javascript
 if (product.productType !== "DIGITAL" || variants.length !== 1) {
@@ -584,6 +596,8 @@ async function () {
     return stock.sort().join();
   };
 
+  const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data;
+  if (catalogVersion !== "V3_CATALOG") return { catalogVersion };
   // Check every rename before the first write.
   const catalog = await readProducts();
   const customizations = await readAll("/customizations/query", "customizations", {});
@@ -600,6 +614,7 @@ async function () {
     const others = products.filter(product => !isApproved(product)).map(product => product.name);
     if (others.length) return { name, problem: "Other products use it too", others };
     if (newName?.length > 50) return { name, problem: "The new name has " + newName.length + " characters, and the limit is 50" };
+    // A choice's ID is `id` here, on the customization. On a product it is `choiceId`, which this call rejects with CHOICE_NOT_FOUND.
     const updates = Object.entries(choices).map(([from, to]) => ({
       choice: { id: item.choicesSettings?.choices.find(choice => same(choice.name, from))?.id, name: to }
     }));
@@ -660,7 +675,7 @@ async function () {
 
 A product needs a variant for every combination of its options. Keep each option's `id` and each `choiceId`, and give the ID of an existing variant to **one** new combination only. Repeating it is rejected with a `409`.
 
-Use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) and replace everything from `const matches` through the final return with this snippet. Together they hold every request you need, stock included, so look nothing else up. For several products, run the flow for each one, and read each product right before its PATCH, because adding an option to one product can change the revision of another. Let one product's error not stop the others.
+Use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) and replace everything from `const matches` through the final return with this snippet. Together they hold every request you need, stock included, so look nothing else up. For several products, run the flow for one after the other, never in parallel: they share the option, so two at once both try to create it and one is rejected for duplicate choices. If that happens, run the same flow again for the rejected product. Read each product right before its PATCH, because adding an option to one product can change the revision of another. Let one product's error not stop the others.
 
 ```javascript
   const optionName = "Size";
@@ -699,12 +714,12 @@ Use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) and r
     return copy;
   });
 
-  const { data: saved } = await wix.request({
+  const saved = (await wix.request({
     method: "PATCH", url: productUrl,
     // Without this field, the response has no choice names to match the new variants by.
     body: { product: { ...variantPatchProduct, variantsInfo: { variants: newVariants } }, fields: ["VARIANT_OPTION_CHOICE_NAMES"] }
-  });
-  const savedVariants = saved.product.variantsInfo.variants;
+  })).data.product;
+  const savedVariants = saved.variantsInfo.variants;
   if (savedVariants.length !== combinations.length) throw new Error("Not every combination was saved");
 
   const inventoryUrl = "https://www.wixapis.com/stores/v3/";
@@ -735,8 +750,8 @@ Use the [Search → Get → PATCH example](#prepare-a-price-or-sku-update) and r
   const stockOf = isKept => Object.fromEntries(stock.filter(item => usedIds.has(item.variantId) === isKept)
     .map(item => [label(item.variantId), item.quantity ?? item.inStock]));
   return {
-    product: saved.product.name,
-    options: saved.product.options.map(item => [item.name, item.choicesSettings.choices.length]),
+    product: saved.name,
+    options: saved.options.map(item => [item.name, item.choicesSettings.choices.length]),
     variants: savedVariants.length,
     prices: [...new Set(savedVariants.map(variant => variant.price.actualPrice.amount))],
     stockOfKeptVariants: stockOf(true),
@@ -767,6 +782,8 @@ async function () {
       query = { cursorPaging: { limit: 100, cursor: data.pagingMetadata.cursors.next } };
     }
   }
+  const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data;
+  if (catalogVersion !== "V3_CATALOG") return { catalogVersion };
   const unused = (await readOptions()).filter(option => option.assignedProductsCount === 0);
   const failed = [];
   for (const { id, name } of unused) {
@@ -821,7 +838,7 @@ After the product update returns the new variant IDs, use those IDs to set inven
 
 ### Set Stock for New Variants
 
-Inventory is handled separately from product updates. After the product update returns variant IDs, use [Bulk Create Inventory Items](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/inventory-items-v3/bulk-create-inventory-items) with `productId`, `variantId`, and `quantity`.
+Inventory is handled separately from product updates. After the product update returns variant IDs, use [Bulk Create Inventory Items](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/inventory-items-v3/bulk-create-inventory-items) with `productId`, `variantId`, and `quantity`. Put these fields directly in each `inventoryItems[]` entry. Only Bulk Update wraps an entry in `inventoryItem`.
 
 If the store has multiple inventory locations, include `locationId`; otherwise the store's default location is used.
 After bulk inventory create, check `bulkActionMetadata.totalSuccesses` and `results[].itemMetadata.success`. Returned inventory entities are under `results[].item`, not a top-level `inventoryItems` field; confirm stock from `results[].item.quantity`.
@@ -851,9 +868,12 @@ curl -X POST "https://www.wixapis.com/stores/v3/bulk/inventory-items/create" \
 
 Sets the product-level gallery (`media.itemsInfo.items`). For an image shown per option choice (a swatch's photo), see **Per-choice media** below.
 
-**The array you send becomes the whole gallery: a picture you leave out is removed.** To add a picture, read the existing ones first and send them back with the new one:
+**The array you send becomes the whole gallery: a picture you leave out is removed.** To add a picture, read the existing ones first and send them back with the new one. A public picture URL goes straight into `url`, without an upload to the Media Manager (checked on live Catalog V3 sites, 2026-12-24):
 
 ```javascript
+// Leave out these two lines when your product lookup in the same script already has them.
+const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data;
+if (catalogVersion !== "V3_CATALOG") return { catalogVersion };
 const url = `https://www.wixapis.com/stores/v3/products/${productId}`;
 const { product } = (await wix.request({ method: "GET", url: `${url}?fields=MEDIA_ITEMS_INFO` })).data;
 const existing = (product.media?.itemsInfo?.items ?? []).map(({ id, url, altText }) => ({ ...(id ? { id } : { url }), altText }));
@@ -869,6 +889,61 @@ return { expected: items.length, saved: saved.length };
 The first item is the main picture. To replace the gallery, send only the new items.
 
 Without `MEDIA_ITEMS_INFO` in `fields`, the response has no `media.itemsInfo`, which does not mean that the gallery is empty. Check a saved picture by `items[].image.url`, not by `items[].url`: Wix keeps its own copy, so a later read returns a new `id` and no `url`. A picture you just added can still show only the `url` you sent; it counts as saved. Never send a saved picture again to repair it.
+
+### Add or Remove Product Tags
+
+A product holds tag IDs, not names. An ID has at most 5 characters and a name up to 255 ([Create Tag](https://dev.wix.com/docs/api-reference/business-management/tags/create-tag)), so never shorten a name to fit. The script finds each tag by name, creates the ones that don't exist, and adds them. The tags that the product already has stay. The Tags API docs name only orders, but the calls work for products with this `fqdn` (checked on live Catalog V3 sites, 2026-12-24). The write is [Bulk Update Product Tags](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/bulk-update-product-tags). The script finds the products by name too, so run it as one execution. A request that names the tags and the products is the approval. When you chose the tags or the products yourself, show both, ask, and end the turn.
+
+```javascript
+const productNames = ["Classic Tee"];
+const add = ["Summer Sale"]; // The user's exact words.
+const remove = [];
+const visibility = "privateTags"; // Or "publicTags", when the user wants visitors to see the tags in `add`.
+const fqdn = "wix.stores.catalog.v3.product";
+const tagsUrl = "https://www.wixapis.com/tags/v1/tags";
+const { catalogVersion } = (await wix.request({ method: "GET", url: "https://www.wixapis.com/stores/v3/provision/version" })).data;
+if (catalogVersion !== "V3_CATALOG") return { catalogVersion };
+const wanted = productNames.map(name => name.trim().toLowerCase());
+const found = [];
+let cursorPaging = { limit: 100 };
+while (cursorPaging) {
+  const page = (await wix.request({ method: "POST", url: "https://www.wixapis.com/stores/v3/products/query", body: { query: { cursorPaging } } })).data;
+  found.push(...page.products.filter(product => wanted.includes(product.name.trim().toLowerCase())));
+  cursorPaging = page.pagingMetadata?.hasNext ? { limit: 100, cursor: page.pagingMetadata.cursors.next } : null;
+}
+// Ask the user when a name is missing or when several products have it.
+if (wanted.some(name => found.filter(product => product.name.trim().toLowerCase() === name).length !== 1)) {
+  return { updated: false, found: found.map(({ id, name }) => ({ id, name })) };
+}
+const productIds = found.map(product => product.id);
+const byName = new Map((await wix.request({ method: "GET", url: `${tagsUrl}?fqdn=${fqdn}` })).data.tags.map(tag => [tag.name, tag.id]));
+for (const name of add) {
+  if (!byName.has(name)) byName.set(name, (await wix.request({ method: "POST", url: tagsUrl, body: { tag: { name, fqdn } } })).data.tag.id);
+}
+const lists = names => {
+  const tagIds = names.filter(name => byName.has(name)).map(name => byName.get(name));
+  return { privateTags: { tagIds }, publicTags: { tagIds } };
+};
+const { results } = (await wix.request({
+  method: "POST",
+  url: "https://www.wixapis.com/stores/v3/bulk/products/update-tags", // Up to 100 products.
+  body: {
+    productIds,
+    ...(add.length ? { assignTags: { [visibility]: lists(add)[visibility] } } : {}),
+    ...(remove.length ? { unassignTags: lists(remove) } : {})
+  }
+})).data;
+const nameOf = new Map([...byName].map(([name, id]) => [id, name]));
+const saved = [];
+for (const id of productIds) {
+  const { product } = (await wix.request({ method: "GET", url: `https://www.wixapis.com/stores/v3/products/${id}` })).data;
+  const ids = [...(product.tags?.privateTags?.tagIds ?? []), ...(product.tags?.publicTags?.tagIds ?? [])];
+  saved.push({ name: product.name, tags: ids.map(tagId => nameOf.get(tagId) ?? tagId) });
+}
+return { failed: results.filter(result => !result.itemMetadata.success), noSuchTag: remove.filter(name => !byName.has(name)), saved };
+```
+
+Report the tags from `saved`. Private tags are for the merchant only. Set `visibility` to `publicTags` only when the user wants visitors to see the tags. A site can have 100 product tags, so if a new one is refused, say which and let the user choose one to give up.
 
 ### Choice & variant fields (what you can set)
 
@@ -1059,6 +1134,7 @@ curl -X PATCH "https://www.wixapis.com/stores/v3/products/{productId}" \
 | `Missing product option choices` | Variant references non-existent option | Use `optionChoiceNames` with exact option and choice names |
 | `428`, options are locked or restricted for the product | An app on the site restricts this product's options, or the PATCH changed an option's name or left out its `id` or a `choiceId` | See [Rename, Add or Delete Options and Choices](#rename-add-or-delete-options-and-choices). When an app locks it, name the product and the reason |
 | `409`, duplicate variant ID | One existing variant's `id` was sent for two combinations | Keep the `id` on one combination; send the others without `id`, `sku` and `barcode` |
+| `400`, `compare at price must be greater than or equal to actual price` (`COMPARE_AT_PRICE_LOWER_THAN_ACTUAL_PRICE`) | The new price is above the variant's "was" price. In a bulk update, one such product stops the whole request | Leave that variant out, send the rest, and name it — see [Change Prices by Rule](change-prices-by-rule-catalog-v3.md) |
 | `price must not be empty` | A variant was sent without a price — including an existing variant rebuilt from only its `id` and the field being changed | Carry `price.actualPrice.amount` on every variant you send, not just new ones; copy it from the Get Product response for variants you are not repricing |
 | `variantsInfo is invalid: variants has size 0, expected 1 or more` | Variants were read from a Search or Query Products response, which does not return them | Re-read the product with Get Product and send its `variantsInfo.variants` |
 | `Missing option choices` or `INVALID_DEFAULT_VARIANT` | Product has options but at least one variant has no matching choices | Rebuild `variantsInfo.variants` so every variant includes choices for all product options |
