@@ -33,7 +33,8 @@ per-method contracts.
 the SDK view shows `_id` (what the frontend calls), the bare view shows `id`.
 
 **3. Exact structured schema / enums (no MCP)** — `POST https://mcp.wix.com/api/code-mode/search`
-with `getResourceSchemaByUrl(docsUrl)` (see `wix-docs`'s `API_SPEC_SEARCH.md`).
+with `getResourceSchemaByUrl(docsUrl)` and the admin token as `Authorization: Bearer` (see `wix-docs`'s
+`API_SPEC_SEARCH.md`).
 
 **If the host has the Wix MCP**, its `SearchWix*` / `SearchWixAPISpec → getResourceSchemaByUrl`
 tools are the same backends without the `curl` boilerplate — prefer them when present, per `wix-docs`

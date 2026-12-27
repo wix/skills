@@ -60,7 +60,7 @@ Also under `business-management/`, thinner or platform-facing: `site-properties`
 
 - No roles API and no segments API in `crm/` or `business-management/` — contact **labels** serve
   segmentation.
-- For a single method, `spec(docsUrl)` is what proves absence.
+- For a single method, `spec(docsUrl, token)` is what proves absence.
 
 ## Where things actually live
 

@@ -347,13 +347,13 @@ const saveExamples = (exs, name) => {
 // operationId, summary, httpMethod, publicUrl [callable], docsUrl) and getResourceSchemaByUrl(docsUrl)
 // → s.methods (each with requestBody, responses, legacyExamples,
 // queryMethodData.queryFieldsCapabilitiesMap; $circular via s.components.schemas). A big result is
-// saved as JSON; grep it for the keys you saw in its head.
-async function spec(arg) {
+// saved as JSON; grep it for the keys you saw in its head. The index takes the connector token.
+async function spec(arg, token) {
   const s = String(arg).trim();
   const code = /^async function/.test(s) ? s
     : /^https:\/\/dev\.wix\.com\/docs\//.test(s) ? "async function(){ return await getResourceSchemaByUrl(" + JSON.stringify(s) + "); }"
     : "async function(){ " + s + " }";
-  const { result, error } = await post("https://mcp.wix.com/api/code-mode/search", { code });
+  const { result, error } = await post("https://mcp.wix.com/api/code-mode/search", { code }, token);
   // The envelope is 200 even when the query throws — the cause is in `error`, not the status.
   // Surfacing it matters: swallowing it turns "your code threw" into "nothing matched".
   if (error)
