@@ -11,7 +11,9 @@ the MCP `SearchWixAPISpec` / `getResourceSchemaByUrl` tools. It does two jobs:
   **scoped to what you pass**: a **method URL** → a schema holding just that method; a **resource
   URL** (or `getResourceSchema(resourceId)`) → the whole resource, every method.
 
-> **Endpoint:** `POST https://mcp.wix.com/api/code-mode/search` — body `{ "code": "<async function() {…}>" }`.
+> **Endpoint:** `POST https://mcp.wix.com/api/code-mode/search` — body `{ "code": "<async function() {…}>" }`,
+> header `Authorization: Bearer $ADMIN_TOKEN`, the same admin token as a Wix API call (`CALLING.md`);
+> a call without a valid token is refused.
 > The `code` is a JS `async function()` that runs in a read-only sandbox and returns any
 > JSON-serializable value. Response envelope: `{ "result": <return value> }` or `{ "error": "<msg>" }` —
 > **both with HTTP 200**, so check the body for `error`, never just the status.
@@ -32,7 +34,7 @@ async function() {
 }
 JS
 curl -sS -X POST 'https://mcp.wix.com/api/code-mode/search' \
-  -H 'Content-Type: application/json' \
+  -H 'Content-Type: application/json' -H "Authorization: Bearer $ADMIN_TOKEN" \
   --data "$(jq -n --arg code "$CODE" '{code:$code}')"     # or: python3 -c 'import json,sys;print(json.dumps({"code":sys.stdin.read()}))'
 ```
 

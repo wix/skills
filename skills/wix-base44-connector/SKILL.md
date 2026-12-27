@@ -109,7 +109,7 @@ const wx = require(require("path").resolve(P));
 - `wx.search(term, { type, max, lines })` — ranked REST docs, Headless articles, and management recipes in one `hits` list; see the response type under Search and browse. Only method hits carry an endpoint.
 - `wx.page(docsUrl)` — read a doc page; its worked examples come back as titles + line numbers
 - `wx.bash(cmd)` — shell over saved files (GNU grep/sed; awk is mawk; no rg)
-- `wx.spec(docsUrl | code)` — a method's exact schema, plus the titles of the docs' own request examples saved at `examplesPath`; pass a hit's docsUrl (direct load), or raw code to query the index yourself
+- `wx.spec(docsUrl | code, token)` — a method's exact schema, plus the titles of the docs' own request examples saved at `examplesPath`; pass a hit's docsUrl (direct load), or raw code to query the index yourself
 - `wx.mgmtRecipes(q?)` — management-recipe index; no arg → categories, a word → matching recipes
 - `wx.ensureOAuthApp(token, { name, redirectUris, redirectDomains })` — the headless OAuth app, found by name or created with `origin: "base44-app"`, with the redirect lists merged into whatever it already allows; returns `{ clientId, created }`. `clientId` is what the browser mints visitor tokens from. Run it whenever `context` reports no OAuth app, or before any Wix-hosted flow that returns to this app — see Visitor authentication and Wix-hosted flows
 - `wx.installApp(appDefId, siteId, token)` — install a Wix app on the site (Apps Installer). If discovery finds an API whose app isn't installed on the site, install it first — that's a one-call prerequisite, **not** a reason to fall back to a hand-built alternative. `appDefId` from `search` or the Apps-Created-by-Wix table; `siteId` from `context` (the site report)
@@ -243,7 +243,7 @@ body, responses, filterable-fields map, examples) in one call, a direct lookup. 
 **descriptions**, not just the names — they carry the rules (which field is canonical, when one is empty):
 
 ```js
-const sp = await wx.spec(hit.docsUrl);
+const sp = await wx.spec(hit.docsUrl, accessToken);
 // sp.examples — the method's worked requests as { title, line }, all saved at sp.examplesPath.
 // The one that matches the task is rarely the first: read_file(sp.examplesPath, offset: <its line>)
 ```
@@ -266,7 +266,7 @@ await wx.spec(`
     example: m.legacyExamples?.[0]?.content,
   };
   // { $circular: "<name>" } types resolve via s.components.schemas["<name>"] — complete in this call
-`);
+`, accessToken);
 ```
 
 `filterable` maps each field to its allowed operators + sort — filter server-side only on what it

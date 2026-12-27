@@ -193,11 +193,14 @@ A 2-level map of the API-reference portal (all verticals, one level down) is in
 function over `lightIndex` (the whole REST API spec: every resource + method with `operationId`,
 `httpMethod`, `menuPath`, `docsUrl`, and executable `publicUrl`). Best when you want to
 **enumerate/filter methods programmatically** — browse a vertical, or grep across *all* methods —
-and get the `docsUrl` + `publicUrl` back in one shot, no menu-drilling:
+and get the `docsUrl` + `publicUrl` back in one shot, no menu-drilling. It takes the same admin
+token as a Wix API call, `Authorization: Bearer $ADMIN_TOKEN` (`references/CALLING.md`); without
+one the call is refused:
 
 ```bash
 # pinpoint a method by keyword across the whole index → its docsUrl + executable publicUrl
 curl -sS -X POST 'https://mcp.wix.com/api/code-mode/search' -H 'Content-Type: application/json' \
+  -H "Authorization: Bearer $ADMIN_TOKEN" \
   --data-raw '{"code":"async function(){ return lightIndex.flatMap(r=>r.methods).filter(m=>/createBooking$/i.test(m.operationId)).map(m=>({op:m.operationId, httpMethod:m.httpMethod, publicUrl:m.publicUrl, docsUrl:m.docsUrl})); }"}'
 ```
 
@@ -247,8 +250,9 @@ handle it accordingly:
 
   For the exact **structured** schema and enum values, don't hand-slice the markdown — query the API
   spec with a `curl` `POST` to `https://mcp.wix.com/api/code-mode/search` (the no-MCP equivalent of
-  the MCP `SearchWixAPISpec`). The `code` is a JS function with `lightIndex` and
-  `getResourceSchemaByUrl(docsUrl)` in scope; return only what you need.
+  the MCP `SearchWixAPISpec`), with the admin token as `Authorization: Bearer $ADMIN_TOKEN`. The
+  `code` is a JS function with `lightIndex` and `getResourceSchemaByUrl(docsUrl)` in scope; return
+  only what you need.
 
   `getResourceSchemaByUrl` scopes to the URL you pass: a **method URL** returns a schema whose
   `methods` array holds just that method — read it as `methods[0]`, and don't select it by comparing
@@ -259,10 +263,12 @@ handle it accordingly:
   ```bash
   # find a method by keyword → its docsUrl + executable publicUrl
   curl -sS -X POST 'https://mcp.wix.com/api/code-mode/search' -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
     --data-raw '{"code":"async function(){ return lightIndex.flatMap(r=>r.methods).filter(m=>/createBooking$/i.test(m.operationId)).map(m=>({op:m.operationId, httpMethod:m.httpMethod, publicUrl:m.publicUrl, docsUrl:m.docsUrl})); }"}'
 
   # a METHOD URL → that one method's contract (resolve $circular refs via s.components.schemas)
   curl -sS -X POST 'https://mcp.wix.com/api/code-mode/search' -H 'Content-Type: application/json' \
+    -H "Authorization: Bearer $ADMIN_TOKEN" \
     --data-raw '{"code":"async function(){ const s=await getResourceSchemaByUrl(\"https://dev.wix.com/docs/api-reference/business-solutions/bookings/bookings/bookings-writer-v2/create-booking\"); const m=s.methods[0]; return { publicUrl:m.publicUrl, requestBody:m.requestBody, responses:m.responses }; }"}'
   ```
 
