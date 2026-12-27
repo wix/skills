@@ -368,6 +368,9 @@ Creates payment links for unpaid bookings using Payment Links API. Links booking
 ### [Get Paid Dashboard Navigation](references/get-paid/get-paid-dashboard-navigation.md)
 "Builds direct links to Wix payments and invoicing dashboard pages on manage.wix.com — payment links, invoices (list, create, settings), recurring invoices, and the accept-payments settings page. Pairs each main get-paid entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
+### [Test Purchases and Payments](references/get-paid/test-purchases-and-payments.md)
+Turns on checkout test mode so the user can try a full purchase on their Wix site, headless or not, without a real payment, also before the site has a premium plan or a payment method, and cleans up the test orders. Use when the user wants to test their checkout or payments, or place a test order.
+
 ---
 
 ## Google Ads
