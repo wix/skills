@@ -37,7 +37,7 @@ A concise checklist for turning a freshly provisioned Wix site with the **Wix Re
 
 ## Article: Steps for Setting Up Wix Rentals
 
-**YOU MUST** complete the following steps **in the given order** (1-5) without skipping any and **without requiring additional user input**. STEP 5 (attributes) runs only when the request calls for filterable resource properties. The **Attach images** step runs **only when imagery is on** — skip it entirely otherwise.
+**YOU MUST** complete the following steps **in the given order** (1-5) without skipping any and **without requiring additional user input**. STEP 5 (attributes) runs only when the request calls for filterable resource properties, and **Add-ons** only when it calls for optional extras. The **Attach images** step runs **only when imagery is on** — skip it entirely otherwise.
 
 **⚠️ CRITICAL ORDER REQUIREMENT: resource type (STEP 1) → resources (STEP 2) → services (STEP 4).** (STEP 3 is intentionally empty — rental services use no category.) A rental service declares its resource type in `serviceResources` and points at it via `primaryResourceType`, and its availability is derived from the *resources* in that type — so both must exist before the service. A service created against a resource type that holds **no resources has permanently empty availability**: it is created successfully, appears in the catalog, and can never be booked.
 
@@ -213,7 +213,7 @@ Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rent
 - **`payment.options` — at least one of `online`/`inPerson` must be `true`**, even for free services. `NO_FEE` must pair with `online: false, inPerson: true`.
 - **Price is per unit** — per hour for `HOUR`, per day for `DAY`. Wix multiplies it out at booking time (hourly is prorated per minute: `minutes × price ÷ 60`). Do **not** pre-multiply into a whole-rental price.
 - **Pricing tiers** (a rate that changes with the rental's length or dates): set `payment.rateType` to `VARIED` with the base rate in `payment.varied.defaultPrice`, then create the tiers with the Service Options and Variants API. Follow [Set up pricing tiers](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#set-up-pricing-tiers).
-- **Additional fees** (for example a cleaning fee): `payment.additionalFees`, up to 5, each with `name`, `amount.value`, and `chargeType` `PER_RESERVATION` or `PER_UNIT`. Follow [Add additional fees](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#add-additional-fees).
+- **Additional fees** (for example a cleaning fee): `payment.additionalFees`, up to 5, each with `name`, `amount.value`, and `chargeType` `PER_RESERVATION` or `PER_UNIT`. Follow [Add additional fees](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#add-additional-fees). Every customer pays these; for items the customer chooses, see **Add-ons** below.
 - **`locations[].type`** — use **`"BUSINESS"`**, never `"OWNER_BUSINESS"` (that enum belongs to `createBooking`'s slot location).
 - **Currency** — the site's business currency wins; a EUR-locale site stores `EUR` even if you send `USD`. Not an error.
 - **Imagery is opt-in** (`SEED.md` § "Entity images") — seed text-only, attach images in the pass-2 step below.
@@ -230,6 +230,57 @@ Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rent
 Keep each service's **`service.id`** and **`service.mainSlug.name`** (the frontend links by slug; if absent, derive it: lowercase, non-alphanumerics → hyphens). A failed create returns a normal error — retry that one service **once** with the same body; don't loop, and don't re-create ones that already succeeded.
 
 **Verify the range actually landed.** `durationRange` is a newer field and a silently-dropped range yields a service that looks fine and books as a fixed slot. Re-read one created service (`GET https://www.wixapis.com/bookings/v2/services/<serviceId>`) and confirm `schedule.availabilityConstraints.durationRange.unitType` is populated before moving on.
+
+### Add-ons (only when the request wants optional extras)
+
+An **add-on** is something the customer can choose to add to a rental, for example a projector, catering, or bike helmets. The Rentals dashboard calls them **Extras**; the API name is always add-ons. For a charge every customer pays, such as a cleaning fee, use `payment.additionalFees` (STEP 4) instead.
+
+**1 · Create each add-on.** Keep each returned `addOn.id`.
+
+```bash
+curl -X POST 'https://www.wixapis.com/addons/v1/add-ons' \
+  -H 'Authorization: <AUTH>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "addOn": {
+      "name": "Projector",
+      "price": { "value": "10.00", "currency": "USD" },
+      "maxQuantity": 2,
+      "chargeUnit": "PER_HOUR",
+      "appId": "ff5d6eb1-65e4-4f9a-8b14-64d34c12cc2e"
+    }
+  }'
+```
+
+- **`chargeUnit` sets how the price is charged:** `ONCE` (price × quantity), `PER_HOUR` (price × hours × quantity), or `PER_DAY` (price × days × quantity; nights, for an overnight service). Without it the add-on is charged once.
+- **⚠️ Match the unit to the service:** `PER_HOUR` only for `HOUR` services, `PER_DAY` only for `DAY` services, `ONCE` for both. **A mismatch doesn't fail when you add it to the service**, but booking it fails with `ADD_ON_NOT_AVAILABLE_FOR_SERVICE_SETUP`. For the same item on hourly and daily services, create 2 add-ons.
+- **⚠️ Set `appId` to the Wix Rentals app id**, so the add-on belongs to Rentals and not to Wix Bookings. Once set, it can't be changed or cleared.
+- **⚠️ Send `maxQuantity`, never `durationInMinutes`.** One of the 2 is required, but the customer already picks a rental's length, so an add-on can't extend it (`DURATION_ADD_ON_NOT_SUPPORTED_WITH_DURATION_RANGE`). Use `1` for an add-on that is either taken or not.
+- `price.value` is the price of 1 unit of 1 item. Don't multiply it by hours or days.
+
+**2 · Put them on the service in a group.** Customers can only choose add-ons that are in one of the service's groups.
+
+```bash
+curl -X POST 'https://www.wixapis.com/bookings/v2/services/add-on-groups/create' \
+  -H 'Authorization: <AUTH>' \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "serviceId": "<SERVICE_ID_FROM_STEP_4>",
+    "addOnGroup": {
+      "name": "Equipment",
+      "prompt": "Add what you need for your meeting",
+      "maxNumberOfAddOns": 2,
+      "addOnIds": ["<ADD_ON_ID>"]
+    }
+  }'
+```
+
+- A group belongs to 1 service. To offer the same add-ons on another service, create a group there with the same `addOnIds`.
+- Max **3** groups per service and **7** add-ons per group, shown in the order of `addOnIds`.
+- `maxNumberOfAddOns` limits how many *different* add-ons the customer picks from the group. Omit it for no limit.
+- `ADD_ON_APP_MISMATCH` means the add-on's `appId` isn't the service's `appId`.
+
+Docs: <https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/add-ons/create-add-on.md> · <https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/create-add-on-group.md>
 
 ### STEP 5: Resource attributes (only when the request wants filterable properties)
 

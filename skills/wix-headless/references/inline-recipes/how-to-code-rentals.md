@@ -27,6 +27,7 @@ description: The frontend read/booking contract for a Wix Rentals site — a del
 | Start times for a rental | `@wix/bookings` | `availabilityTimeSlots` (`listAvailabilityTimeSlots`) |
 | End times for an **hourly** rental | `@wix/bookings` | `availabilityTimeSlots` (`listAvailabilityTimeSlotEndOptions`) |
 | Duration-based price before booking | `@wix/bookings` | `pricing` (`previewPrice`) |
+| Add-ons the customer can choose | `@wix/bookings` | `services` (`listAddOnGroupsByServiceId`) |
 | Create the booking / cart / redirect | *(unchanged)* | see `how-to-code-bookings.md` |
 
 ---
@@ -185,6 +186,32 @@ Hourly is prorated per minute (`minutes × base ÷ 60`); daily is `base × days`
 - **Pricing tiers** (`payment.rateType: VARIED`): `calculatedPrice` already applies each tier's rate, by the rental's length or by its dates. The service's base rate is `payment.varied.defaultPrice`, not `payment.fixed.price`. Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#pricing-tiers>
 - **Additional fees** (`payment.additionalFees`, for example a cleaning fee): `calculatedPrice` **excludes** fees. Show `priceInfo.calculatedPriceWithFees` as the total the customer pays; `priceInfo.totalAdditionalFees` is the sum of the fees, and the line item's `additionalFees` lists each fee with its `feeId`, `units`, and `amount`. These fields are returned only when at least 1 fee applies. Doc: <https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#additional-fees>
 
+### Add-ons (optional extras)
+
+Add-ons are items the customer can choose to add to a rental, for example a projector or catering. The Rentals dashboard calls them **Extras**. When `service.addOnGroups` isn't empty, read the groups and let the customer choose after picking the start and the length:
+
+```js
+const { addOnGroupsDetails } = await services.listAddOnGroupsByServiceId(serviceId);
+// [{ groupId, groupName, prompt, maxNumberOfAddOns,
+//    addOns: [{ addOnId, name, price: { value, currency }, maxQuantity, chargeUnit }] }]
+```
+
+- **Show the unit next to the price**, from `chargeUnit`: `ONCE` (or missing) is "$10", `PER_HOUR` is "$10 / hour", `PER_DAY` is "$10 / day" ("/ night" for an overnight service).
+- **⚠️ Hide add-ons that don't fit the service:** `PER_HOUR` on a `DAY` service, `PER_DAY` on an `HOUR` service, and any add-on with `durationInMinutes`. The list still returns them, but booking one fails with `ADD_ON_NOT_AVAILABLE_FOR_SERVICE_SETUP`.
+- `maxNumberOfAddOns` limits how many *different* add-ons can be picked from the group (missing means no limit); `maxQuantity` limits the quantity of 1 add-on.
+- Prefer `groupNameTranslated`, `promptTranslated`, and `nameTranslated` when present.
+- **⚠️ `previewPrice` doesn't include add-ons.** For the total before booking, add each chosen add-on to the previewed price yourself: `price × units × quantity`, where `units` is `1` for `ONCE`, the booked hours for `PER_HOUR` (90 minutes is 1.5), and the booked days or nights for `PER_DAY`. Recalculate when the customer changes the length.
+
+Send the choices on the booking (§5), as `bookedAddOns` next to `bookedEntity`:
+
+```js
+bookedAddOns: [{ _id: addOn.addOnId, groupId: group.groupId, quantity: 2 }]
+```
+
+**Don't add add-ons to the cart as items of their own.** Wix reads them from the booking and prices them by its length, so the calculated cart is the final total.
+
+Docs: <https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/add-ons/introduction.md> · <https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/list-add-on-groups-by-service-id.md?apiView=SDK>
+
 ---
 
 ## 5 · Book and check out
@@ -240,6 +267,8 @@ Everything else about the three-step item-page SEO wiring (`wixMetadata` export 
 | Rentals mixed with appointments | A catalog read without the `appId` filter | Add `appId` to `query.filter` (§1) |
 | `NUMBER_OF_PARTICIPANTS_NOT_FOUND` | `numberOfParticipants` missing or `0` on the price preview | Send `1` — always 1 for a rental (§4) |
 | Price differs from what was shown | Price preview sent without `localStartDate`/`localEndDate`/`timeZone` | Send all three (§4) |
+| Checkout total is higher than the total shown | Chosen add-ons left out; `previewPrice` doesn't include them | Add them to the previewed price (§4, Add-ons) |
+| `ADD_ON_NOT_AVAILABLE_FOR_SERVICE_SETUP` | The add-on's `chargeUnit` doesn't fit the service's `unitType`, or it has `durationInMinutes` | Hide add-ons that don't fit (§4, Add-ons) |
 | Booking created at the wrong location, or `location` silently empty | Read only `.location._id` (undefined) | Read both `.location.id ?? .location._id` (§5) |
 | Hunting for `WIX_APPS.rentals.*` or `seoTags.ItemType.RENTAL` | Neither exists | Use the **bookings** accessors — a rental detail page *is* a Bookings service page (§6) |
 | `.image.url` fails `tsc`, or images render broken | `media.mainMedia.image` is a **string** holding a `wix:image://` URI | `media.getImageUrl(...)` from `@wix/sdk` (§6) |
