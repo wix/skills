@@ -71,7 +71,7 @@ curl -X POST 'https://www.wixapis.com/marketing/v1/tags' \
   }'
 ```
 
-- `domain` is required in practice: without it the call answers `400` "domain is not a valid hostname". Use the hostname of the site's primary URL, without `https://`, from [List Published Site URLs](https://dev.wix.com/docs/api-reference/business-management/site-urls/published-site-urls/list-published-site-urls) (`GET https://www.wixapis.com/urls-server/v2/published-site-urls`, the entry with `primary: true`).
+- `domain` is required in practice: without it the call answers `400` "domain is not a valid hostname". Use the hostname of the site's primary URL, without `https://` and without a leading `www.`, from [List Published Site URLs](https://dev.wix.com/docs/api-reference/business-management/site-urls/published-site-urls/list-published-site-urls) (`GET https://www.wixapis.com/urls-server/v2/published-site-urls`, the entry with `primary: true`). A site's domains are stored bare, so for `https://www.example.com` send `example.com`.
 - A free site answers `428` with `NOT_A_PREMIUM_SITE`. Go to Step 3b with the service's own snippet.
 - A site holds one tag per type (list and delete both work by type), so upserting a new Meta Pixel ID replaces the old one.
 
