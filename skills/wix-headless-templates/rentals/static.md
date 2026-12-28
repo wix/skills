@@ -184,11 +184,12 @@ of a site carries this mapping. Leave out the thank-you page. Keep the file in s
 
 ## Beyond this layer
 
-The layer handles fixed-rate hourly and full-day rentals. For overnight services, pricing tiers, and additional fees, follow the [Wix Rentals docs](https://dev.wix.com/docs/api-reference/business-solutions/rentals/introduction.md) and their [sample flows](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md):
+The layer handles fixed-rate hourly and full-day rentals. For overnight services, pricing tiers, additional fees, and add-ons, follow the [Wix Rentals docs](https://dev.wix.com/docs/api-reference/business-solutions/rentals/introduction.md) and their [sample flows](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md):
 
 - **Overnight services** (`dayOptions.timeBoundaries.type` is `OVERNIGHT`): the daily walk ends a rental at midnight, but an overnight booking must end at the check-out time, or it fails with `SLOT_NOT_AVAILABLE`. Follow [Book an overnight rental](https://dev.wix.com/docs/api-reference/business-solutions/rentals/sample-flows.md#book-an-overnight-rental).
 - **Pricing tiers** (`payment.rateType` is `VARIED`): the base rate is in `payment.varied.defaultPrice`, which `rateLabel` doesn't read. The server quote already applies the tiers. See [Pricing tiers](https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#pricing-tiers).
 - **Additional fees** (`payment.additionalFees`): `quote.total` excludes fees. The total with fees is `priceInfo.calculatedPriceWithFees`. See [Additional fees](https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#additional-fees).
+- **Add-ons** (`addOnGroups`, called Extras in the Rentals dashboard): the layer doesn't show or book them, and `quote.total` excludes them. Read them with [List Add On Groups By Service ID](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/services-v2/list-add-on-groups-by-service-id.md), hide the ones whose `chargeUnit` doesn't fit the service (`PER_HOUR` fits only `HOUR`, `PER_DAY` only `DAY`), and send the choices as `bookedAddOns` on the booking. See [About the Add-Ons API](https://dev.wix.com/docs/api-reference/business-solutions/bookings/services/add-ons/introduction.md).
 - **Business working hours** (`schedule.availabilityConstraints.workingHours.mode` is `INTERSECT_BUSINESS_WORKING_HOURS`): Wix already limits the slots to the business hours, so don't filter them yourself. See [Business working hours](https://dev.wix.com/docs/api-reference/business-solutions/rentals/wix-rentals-and-the-bookings-apis.md#business-working-hours).
 
 ## Rules
