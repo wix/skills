@@ -52,6 +52,9 @@ Astro build of `wix-headless-kit`, server-rendered pages from the shipped templa
 written by hand on the modules. Decide the route now, before anything else, with two checks. The
 checks are commands; their output decides, not what the environment says about its network.
 
+**No shell.** An agent with no shell fails the build check: it skips both checks and writes the
+pages by hand on the modules (step 5), uploaded as text ("Step 5: the upload").
+
 **The build check: `wix-headless-kit` runs on this machine.** Run these in one shell call:
 
 ```bash
