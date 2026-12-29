@@ -1,6 +1,6 @@
 ---
 name: "Book an Appointment"
-description: End-to-end visitor flow for Wix Bookings — answer "what services do you offer / do you do X", check availability for a day or an exact time, and book an appointment (optionally with a named staff member), places in a class session (several people, adult and child prices) or a whole course through Query Services, Time Slots V2 (appointment and event slots), Get Form Summary, Create Booking and the eCommerce cart (Place Order when nothing is due now, the hosted checkout when it is). Includes the validation quirks that return 400 if you guess wrong.
+description: End-to-end visitor flow for Wix Bookings — answer "what services do you offer / do you do X / how much is it / can I cancel for free" (a treatment, a tour, a class, a stay), check availability for a day or an exact time, and book an appointment (optionally with a named staff member), places in a class session (several people, adult and child prices) or a whole course through Query Services, Time Slots V2 (appointment and event slots), Get Form Summary, Create Booking and the eCommerce cart (Place Order when nothing is due now, the hosted checkout when it is). Includes the validation quirks that return 400 if you guess wrong.
 ---
 # RECIPE: Book an Appointment
 
@@ -9,6 +9,7 @@ description: End-to-end visitor flow for Wix Bookings — answer "what services 
 Any visitor request about a Wix Bookings service catalog, availability, or making an appointment. Examples:
 
 - "What services do you offer?" / "Do you do couples massage?"
+- "How much is the cabin per night, and can I cancel for free?"
 - "Is there a free slot for a haircut this Friday at 2pm?"
 - "Find a haircut slot next Tuesday morning"
 - "Book me a haircut with Maria tomorrow"
@@ -31,6 +32,7 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 ## Decision tree — pick the shortest path
 
 - **"What do you offer?" / "Do you do X?"** → STEP 1 + STEP 2. Answer from the catalog; offer to check availability.
+- **"How much is X?" / "Can I cancel?" / "What does it include?"** → STEP 1 + STEP 2: the price is in `payment`, the terms are in `description` and `bookingPolicy`. Your answer has three parts: the facts, the link to the service's page (`urls.servicePage.url`, exactly as returned), and the offer to book. Give the link whenever the field holds a full `https://…` address: it is where the visitor reads the details and books. Leave it out when the field is missing or holds a bare path (`/service-page/…`), and make the offer to book alone. If the visitor says the page doesn't open, the site has no booking pages (pitfall 12): book it for them through STEP 6 and STEP 7.
 - **"Is X free on <day> at <time>?"** → STEP 1 + STEP 2 + STEP 3 with a one-minute window at that time.
 - **"Find an X slot <day> <morning/afternoon>"** → STEP 1 + STEP 2 + STEP 3 over the day-part window.
 - **"When is the next X?"** → STEP 1 + STEP 2 + STEP 3 over 14 days with `timeSlotsPerDay: 1`, then drill into one day.
@@ -45,7 +47,7 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 
 **Run STEP 5 to STEP 7 only when the visitor asked to book.** STEP 6 creates a booking and STEP 7 can confirm it and take the slot, so never run them for an availability question.
 
-**End every answer about services, prices or times with an offer to book**, as its last sentence: "Tell me which time suits you and I'll book it." Do this also when the visitor said not to book yet. An offer books nothing, and a list of times with no next step leaves them stuck.
+**End every answer about services, prices or times with an offer to book**, as its last sentence: "Tell me which time suits you and I'll book it." After a price or terms answer about one service, put its page link in that sentence when it is a full address: "You can see the details and book at <`urls.servicePage.url`>, or tell me your dates and I'll book it for you." Do this also when the visitor said not to book yet. An offer books nothing, and a list of times with no next step leaves them stuck.
 
 **Book only the time the visitor asked for or agreed to.** If that time isn't free, don't take the nearest one for them. Say it isn't available, offer at least two real times from STEP 3, and stop until they choose.
 
@@ -59,7 +61,7 @@ Any visitor request about a Wix Bookings service catalog, availability, or makin
 
 Apply these before STEP 3 on every request.
 
-- **Business timezone is the reference.** Resolve "today", "tomorrow", "this Friday" against the current date in the business timezone, never UTC or your own clock. If the visitor states their own zone or city, either convert their time into the business zone, or pass their IANA zone as `timeZone` in STEP 3 and Wix returns slots in it.
+- **Business timezone is the reference.** Resolve "today", "tomorrow", "this Friday" against the current date in the business timezone, never UTC or your own clock. Don't guess the date: read it in your first call with `new Date().toLocaleString("en-US", { timeZone: "<BUSINESS_TIMEZONE>", dateStyle: "full", timeStyle: "short" })`. If the visitor states their own zone or city, either convert their time into the business zone, or pass their IANA zone as `timeZone` in STEP 3 and Wix returns slots in it.
 - **Relative dates.** "Tomorrow" = today + 1. "This <weekday>" = the next occurrence on or after today. "Next <weekday>" = the following week's occurrence when today is that weekday or later, otherwise same as "this". "This weekend" = coming Saturday and Sunday. State the resolved date in your reply so the visitor can correct you.
 - **Day parts.** Morning `08:00-12:00`, midday `11:00-14:00`, afternoon `12:00-17:00`, evening `17:00-21:00`, unspecified `00:00-23:59`. If the window is empty, widen to the whole day and say so.
 - **Exact times.** For "at 2pm" query `fromLocalDate = <date>T14:00:00`, `toLocalDate = <date>T14:01:00` and check the returned `localStartDate` equals the requested time. Slot granularity is per service (15/30/60 min); if the exact minute is not offered, return the two nearest slots.
@@ -134,6 +136,7 @@ If `pagingMetadata.total` > 100, repeat with `paging.offset`.
     },
     "category": { "name": "Our Services" },
     "urls": {
+      "servicePage": { "url": "https://www.example.com/service-page/haircut" },       // ← give this with a price or terms answer
       "calendarPage": { "url": "https://www.example.com/booking-calendar/haircut" }   // ← do not send: on a headless site it answers 404, full https:// link or not (STEP 5)
     }
   }],
@@ -269,6 +272,8 @@ curl -X POST 'https://www.wixapis.com/_api/service-availability/v2/time-slots/ev
 ```
 
 If the visitor asked for a time with no session ("Friday at 2pm" when the class is at 11:00), say so and offer the sessions that day returned. Then collect the visitor's details (STEP 5) and go to STEP 6.
+
+**`404` "No event time slots configuration provider found"** means the class times of this site can't be read online. Don't retry, and don't call STEP 3 instead: it rejects a class. It does not mean there are no sessions, so don't say so. Say you can't see the times from here, link the class's page (`urls.servicePage.url`), and give the business contact details from `GetBusinessDetails` when it has any.
 
 ---
 
@@ -421,7 +426,20 @@ Field mapping:
 }
 ```
 
-Verified 2026-10-25: this returned a `CREATED` booking whose `bookedEntity.slot` carried the session's start and end, location and instructor.
+**Never type the `eventId` yourself.** It is about 120 random characters, and one dropped letter makes Create Booking answer `500`, not "not found" (seen 2026-12-29). Read the session again in the same call that books it, and pass the value on:
+
+```js
+const { data } = await wix.request({
+  method: "POST",
+  url: "https://www.wixapis.com/_api/service-availability/v2/time-slots/event",
+  body: { serviceIds: [serviceId], fromLocalDate: "2027-01-09T00:00:00", toLocalDate: "2027-01-09T23:59:00", timeZone }
+});
+const session = data.timeSlots.find((s) => s.localStartDate === "2027-01-09T10:00:00" && s.bookable);
+if (!session) return { error: "session not bookable", timeSlots: data.timeSlots };
+const slot = { serviceId, eventId: session.eventInfo.eventId };   // → booking.bookedEntity.slot
+```
+
+Verified 2026-10-25: a class booking sent with this slot returned a `CREATED` booking whose `bookedEntity.slot` carried the session's start and end, location and instructor.
 
 **Several prices (`rateType: "VARIED"`, STEP 2b):** replace `totalParticipants` with `participantsChoices`, one entry per choice. The slot is unchanged:
 
@@ -687,7 +705,7 @@ Create Booking was sent with no `slot.resource`. **Resolution:** send a staff me
 
 ### 12. Sending a booking page that does not exist
 
-`urls.calendarPage.url` and `urls.servicePage.url` answer 404 on a headless site, which has no Wix Bookings pages: as bare paths (`/booking-calendar/…`, `/service-page/…`) on some sites, as full `https://…` addresses on others (seen 2026-12-14). **Resolution:** don't send them; book through STEP 6 and STEP 7, where the visitor finishes on the checkout page.
+`urls.calendarPage.url` and `urls.servicePage.url` answer 404 on a headless site, which has no Wix Bookings pages: as bare paths (`/booking-calendar/…`, `/service-page/…`) on some sites, as full `https://…` addresses on others (seen 2026-12-14). **Resolution:** to book, don't send them; book through STEP 6 and STEP 7, where the visitor finishes on the checkout page. Only a price or terms answer gives the service page, next to the offer to book (Decision tree), because on a regular Wix site it is the page with the details.
 
 ### 13. Charging a child the adult price
 

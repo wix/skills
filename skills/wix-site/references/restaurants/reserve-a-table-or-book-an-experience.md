@@ -29,10 +29,11 @@ description: End-to-end visitor flow for Wix Table Reservations — answer "how 
 { "timeZone": "America/New_York", "phone": "+1 212-555-0100", "siteDisplayName": "…" }   // "phone" is absent when the owner set none
 ```
 
-When there is no `phone`, say you have no phone number for the restaurant; don't make one up.
+When there is no `phone`, look for one on the site with one `SearchInSite` call ("contact phone email"): many sites have it only on a page. If that finds none either, say you have no phone number for the restaurant; don't make one up.
 
 ## Decision tree
 
+- **The site takes no online reservations** → `GetBusinessDetails` lists what the site can do, and there is no `Table Reservations app` line. Call it before anything else, and then don't call the reservation API: it answers `428 APP_NOT_INSTALLED`. Your answer must do two things: say plainly that no table was booked, and give a way to reach the place. Take that from `GetBusinessDetails` when it has a `phone`, otherwise from one `SearchInSite` call ("contact phone email reservations"): a phone number, an email, or a booking link that is on the site. Write it out. "Contact them directly" with no number leaves the visitor with nothing to do. Don't send them a form they didn't ask for.
 - **"How many / open on Sunday?"** → STEP 1 + STEP 2 (one read answers both).
 - **"Table for N on <date> at <time>"** → STEP 2 → STEP 3 (slots) → STEP 4a (hold as soon as the visitor picks a time) → ask for the guest details → STEP 4b (reserve).
 - **Party larger than `partySize.max`** → don't look for slots (every one reads `UNAVAILABLE`). When one piece of code reads the location and then the slots, have it compare the party with `partySize.max` first and return without the slot request. Say the most the site books online is `max` guests and give the business phone from `GetBusinessDetails` for larger groups. Offer to look for a smaller party if the visitor wants.
@@ -152,23 +153,27 @@ There is **no experience-scoped availability endpoint**: compute the next occurr
 
 Online reservations need a premium plan even though the location reads `onlineReservationsEnabled: true`. Don't retry or look for another time. The answer that reports it must carry the business phone number `GetBusinessDetails` returns, written out; "contact the restaurant" without the number leaves the visitor with nothing to do.
 
-### 2. Every slot is `NON_WORKING_HOURS`
+### 2. `428 APP_NOT_INSTALLED` on any reservation call
+
+The site takes no online reservations. Don't retry, and don't look for a table another way. Follow the first line of the decision tree: say no table was booked, and give the phone, email or booking link the site has.
+
+### 3. Every slot is `NON_WORKING_HOURS`
 
 You sent local time with a `Z`. Convert to UTC from the business timezone first.
 
-### 3. `403` from `check-time-slot`
+### 4. `403` from `check-time-slot`
 
 A visitor cannot call it. Use `time-slots` (STEP 3).
 
-### 4. `404` on `/table-reservations/v1/reservations/held` or `/table-reservations/v1/reservations`
+### 5. `404` on `/table-reservations/v1/reservations/held` or `/table-reservations/v1/reservations`
 
 Write the whole path, `v1` included: hold is `/table-reservations/reservations/v1/reservations/hold`, confirm is `/table-reservations/reservations/v1/reservations/{id}/reserve`, create is `/table-reservations/reservations/v1/reservations`. `/table-reservations/reservations/hold` answers `404`.
 
-### 5. Reservee rejected
+### 6. Reservee rejected
 
 `firstName` and `phone` are required for every online reservation. Use the visitor's own number in E.164 form: remove spaces and dashes (`+353 86 555 0100` → `+353865550100`). With no phone, see the decision tree.
 
-### 6. Expecting an experience "time slots" call
+### 7. Expecting an experience "time slots" call
 
 None exists; project the schedule (STEP 5).
 

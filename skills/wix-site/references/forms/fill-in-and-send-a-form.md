@@ -89,17 +89,28 @@ When they answer, go on to STEP 4.
 
 `POST https://www.wixapis.com/form-submission-service/v4/submissions`
 
-```json
-{ "submission": {
-    "formId": "<FORM_ID>",
-    "submissions": {
-      "first_name_efb6": "Dana",
-      "last_name_a939": "Levi",
-      "email_5b2c": "dana@example.com",
-      "phone_3cdc": "+442079460958",
-      "message": "Do you ship to Ireland?"
-    } } }
+```js
+async () => {
+  const submissions = {
+    first_name_efb6: "Dana",
+    last_name_a939: "Levi",
+    email_5b2c: "dana@example.com",
+    phone_3cdc: "+442079460958",
+    message: `Hi, I saw "Summer Nights" on your site.
+It's for my mum's birthday. Do you ship to Ireland?`,
+  };
+  const res = await wix.request({
+    method: "POST",
+    url: "https://www.wixapis.com/form-submission-service/v4/submissions",
+    body: { submission: { formId: "<FORM_ID>", submissions } },
+  });
+  const { submission } = res.data ?? res;
+  return { id: submission.id, status: submission.status };
+}
 ```
+
+- The payload goes in **`body`**. `wix.request` ignores `data`, so the form arrives empty and the answer is `400` "submission must not be empty".
+- Put the visitor's text between backticks, as above. Quotes, apostrophes and line breaks then stay as they wrote them; inside `"…"` or `'…'` they break the code. Put a `\` before a backtick, a `\` or a `${` in their text.
 
 Each key is a field's `target`, exactly as STEP 2 returned it. Each value is the plain value, in the field's type:
 
@@ -111,7 +122,7 @@ Each key is a field's `target`, exactly as STEP 2 returned it. Each value is the
 | `STRING` with `format` `DATE`, `TIME` or `DATE_TIME` | `"2027-06-12"`, `"14:30:00"`, `"2027-06-12T14:30:00"`. If the visitor gave no exact day ("in June"), ask for one |
 | `ARRAY` | An array of `allowed` values, even for one choice |
 | `NUMBER`, `BOOLEAN` | `3`, `true`: no quotes |
-| `ADDRESS` | `{ "country": "US", "subdivision": "US-NY", "city": "New York", "postalCode": "10011", "addressLine": "235 West 23rd Street" }` |
+| `ADDRESS` | `{ "country": "US", "subdivision": "NY", "city": "New York", "postalCode": "10011", "addressLine": "235 West 23rd Street" }`. See below |
 | Optional, no answer | Leave the key out |
 
 Tick a consent or newsletter box only when the visitor agreed to it.
@@ -130,6 +141,12 @@ Convert the number **before the first send**. Visitors write it the local way, a
 | `020 7946 0958`, in London | `+442079460958` |
 | `(212) 555-0100`, in New York | `+12125550100` |
 | `+44 20 7946 0958` | `+442079460958` |
+
+### Addresses
+
+- `subdivision` is the state or region code **without the country**: `"NY"`, not `"US-NY"`. Most countries need it, and it is the widest region: `"ENG"` for London, `"ARA"` for Lyon, `"MD"` for Madrid. A county, department or province is rejected. Work it out from the city; don't ask the visitor.
+- Some countries, such as Germany and Israel, take the street as `"streetName": "Herzl"` and `"streetNumber": "12"`, and reject `addressLine`.
+- When an address is rejected, the error names the missing keys and lists the codes it accepts in `params.allowedValues`. Correct those and send once more (verified 2026-12-28).
 
 ### After sending
 
@@ -154,10 +171,12 @@ A rejected form answers `400` "Submission doesnt satisfy form requirements", and
 | `TYPE_ERROR` "must be string" | A number or an object was sent for a `STRING` field | Send the plain string |
 | `UNKNOWN_VALUE_ERROR` | The key is not a field's `target` (`phone` for `phone_3cdc`) | Copy the `target` from STEP 2 |
 | `NOT_ALLOWED_VALUE_ERROR` | The value is not in the field's list, or the phone's country is not one the form accepts | Use an `allowed` value; for a phone, ask for another number |
+| `NOT_ALLOWED_VALUE_ERROR` on `…/subdivision` | The region has the country in front (`US-NY`), or is a smaller area | Use a code from `params.allowedValues` |
 | `REQUIRED_VALUE_ERROR` | A required answer is missing | Ask the visitor for it (STEP 3) |
 
 Other answers:
 
+- **`400` "submission must not be empty"** → the payload was not in `body` (STEP 4). Nothing was sent.
 - **`400` "namespace must not be empty"** → add `?namespace=wix.form_app.form` (STEP 1).
 - **`400` "Permissions for given namespace not found: wix.form_app.form"** → the site has no Wix Forms. Don't try another namespace: follow the decision tree.
 - **`403` on a submissions query, count, confirm or update** → a visitor is refused. A new token doesn't help.
