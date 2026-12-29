@@ -152,8 +152,10 @@ buyer's name and email; say so in the list.
 
 **New registrations since a time** ("how many RSVPs today", "who signed up this week"). Both
 calls filter on `createdDate`, an ISO time in UTC. For "today", start at midnight in the event's
-`dateAndTimeSettings.timeZoneId` and convert it to UTC: midnight on 2 November 2026 in
-`America/New_York` (UTC−5) is `2026-11-02T05:00:00Z`.
+`dateAndTimeSettings.timeZoneId` and convert it to UTC
+[in code](https://dev.wix.com/docs/api-reference/business-solutions/events/skills/create-event#date-and-time),
+never with an offset you remember: midnight on 2 November 2026 in `America/New_York` is
+`2026-11-02T05:00:00Z`.
 - RSVP event: `POST https://www.wixapis.com/events/v2/rsvps/search` with
   `{ "search": { "filter": { "eventId": "<EVENT_ID>", "status": "YES", "createdDate": { "$gte": "2026-11-02T05:00:00Z" } }, "cursorPaging": { "limit": 100 } }, "fields": ["DETAILS"] }`.
   The count is the number of `rsvps[]` across pages (the response has no total); the number of

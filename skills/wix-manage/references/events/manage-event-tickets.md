@@ -119,7 +119,8 @@ curl -X POST 'https://www.wixapis.com/events/v3/ticket-definitions' \
 `salePeriod` dates are instants: "stop selling on November 15" for a New York event is the start
 of that day in `America/New_York` — `2026-11-15T05:00:00Z` — not `T00:00:00Z`, which is 7pm the
 evening before. Convert
-from the event's `dateAndTimeSettings.timeZoneId`, and say the local date and time you set.
+from the event's `dateAndTimeSettings.timeZoneId` [in code](https://dev.wix.com/docs/api-reference/business-solutions/events/skills/create-event#date-and-time),
+never with an offset you remember, and say the local date and time you set.
 Before sending, check the instant: converted back to the event's time zone it must read 00:00 on
 the requested date. If it doesn't, fix it before the create — not with a follow-up update.
 
