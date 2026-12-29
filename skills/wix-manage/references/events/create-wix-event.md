@@ -50,8 +50,8 @@ curl -X POST 'https://www.wixapis.com/events/v3/events' \
       "title": "Summer Gala",
       "location": { "name": "Grand Hall", "type": "VENUE" },
       "dateAndTimeSettings": {
-        "startDate": "2026-09-15T19:00:00.000Z",
-        "endDate": "2026-09-15T22:00:00.000Z",
+        "startDate": "2026-09-15T23:00:00.000Z",
+        "endDate": "2026-09-16T02:00:00.000Z",
         "timeZoneId": "America/New_York"
       },
       "registration": { "initialType": "RSVP" }
@@ -60,7 +60,7 @@ curl -X POST 'https://www.wixapis.com/events/v3/events' \
 ```
 
 `title`, `location`, `dateAndTimeSettings` and `registration.initialType` are required. The event
-is created published (`status: "UPCOMING"`).
+is created published (`status: "UPCOMING"`). The dates are UTC: this gala runs 7–10pm in New York.
 
 **What comes back** — the created event under `event`; the id you need for every follow-up call is
 `event.id`:
@@ -74,8 +74,9 @@ is created published (`status: "UPCOMING"`).
     "status": "UPCOMING",
     "location": { "name": "Grand Hall", "type": "VENUE", "locationTbd": true },
     "dateAndTimeSettings": {
-      "startDate": "2026-09-15T19:00:00Z", "endDate": "2026-09-15T22:00:00Z",
-      "timeZoneId": "America/New_York", "recurrenceStatus": "ONE_TIME"
+      "startDate": "2026-09-15T23:00:00Z", "endDate": "2026-09-16T02:00:00Z",
+      "timeZoneId": "America/New_York", "recurrenceStatus": "ONE_TIME",
+      "formatted": { "startDate": "September 15, 2026", "startTime": "7:00 PM", "...": "..." }
     },
     "createdDate": "...", "updatedDate": "..."
   }
@@ -110,13 +111,33 @@ the schema references `google.protobuf.Timestamp`.
 
 Midnight is `00:00` of the next day. `2026-08-18T24:00:00.000Z` is not a valid ISO time.
 
+**Convert local time to UTC in code, never with an offset you remember.** Governments change the
+rules: British Columbia, for example, moved to UTC−7 all year in 2026
+([time zone database, release 2026b](https://data.iana.org/time-zones/tzdb/NEWS)), so the UTC−8
+you may remember for its winter stores an event an hour late. Look the offset up for each date:
+
+```js
+function toUtc(local, timeZone) { // toUtc("2027-01-23T19:00", "America/New_York")
+  const wall = Date.parse(`${local}Z`);
+  const offsetAt = (ms) =>
+    Date.parse(new Date(ms).toLocaleString("sv-SE", { timeZone }).replace(" ", "T") + "Z") - ms;
+  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
+}
+```
+
 **Relative dates** ("next month", "the last Saturday", "this Friday") are counted from today in the
 event's time zone. Before creating, write down the local date and weekday you computed and check
 them against the request — for example, on 20 October "the last Saturday of next month" is
 Saturday 28 November. In JavaScript, `getMonth()` and the month argument of `Date.UTC()` are
-0-based, so `getMonth() + 1` passed back to `Date.UTC()` lands a month late. After the create,
-`dateAndTimeSettings.formatted.startDate` in the response shows the stored local date; if it
-isn't the date you meant, fix it before reporting.
+0-based, so `getMonth() + 1` passed back to `Date.UTC()` lands a month late.
+
+**After the create, check the date and the time.** `dateAndTimeSettings.formatted.startDate` and
+`formatted.startTime` in the response show the stored start in the event's time zone. If either isn't
+what the user asked for, trust the response: the zone data where your code runs can be older than the
+rule change. Move both dates by the difference with
+`PATCH https://www.wixapis.com/events/v3/events/{event.id}` and body
+`{ "event": { "dateAndTimeSettings": { "startDate": "...", "endDate": "..." } } }`, then check again
+before reporting. Don't recreate the event.
 
 **Date to be announced:** send `dateAndTimeSettings` as
 `{ "dateAndTimeTbd": true, "dateAndTimeTbdMessage": "Date coming soon" }` and nothing else. The
@@ -268,11 +289,12 @@ That example creates **three** events: 20 Oct, 27 Oct and 3 Nov. **Do not repeat
 occurrence inside `individualEventDates`** — it then exists twice (four events for three dates, one of
 them marked `RECURRING_UPCOMING`). Leaving out the top-level `startDate`/`endDate` fails `400`.
 
-**Work out each occurrence's date in the event's own time zone, then convert to UTC.** "Every
-Thursday 7–9pm Pacific" is Thursday 19:00 in `America/Los_Angeles` — which is Friday 02:00 or 03:00
-UTC, depending on daylight saving. Deriving the weekday from the UTC date, or applying one fixed
-offset across a daylight-saving change, puts occurrences on the wrong day or hour. Check the local
-weekday of every generated `startDate` before sending.
+**Work out each occurrence's date in the event's own time zone, then convert each one with
+[`toUtc`](#date-and-time).** "Every Thursday 7–9pm Pacific" is Thursday 19:00 in
+`America/Los_Angeles` — which is Friday 02:00 or 03:00 UTC, depending on daylight saving. Deriving the
+weekday from the UTC date, or applying one fixed offset across a daylight-saving change, puts
+occurrences on the wrong day or hour. Check the local weekday of every generated `startDate` before
+sending.
 
 Don't query for an existing series before creating unless the user says one may exist — the
 read-back below is the one check this flow needs.
@@ -289,6 +311,7 @@ POST https://www.wixapis.com/events/v3/events/query
 { "query": { "filter": { "dateAndTimeSettings.recurringEvents.categoryId": { "$eq": "<CATEGORY_ID>" } }, "paging": { "limit": 100 } } }
 ```
 
+Check that every occurrence's `dateAndTimeSettings.formatted.startTime` is the time the user asked for.
 Report `pagingMetadata.total` — the number of events that exist — not the number you intended. If
 it is lower, wait a few seconds and query once more; occurrences appear shortly after the first.
 Don't count by title: other events can share it.

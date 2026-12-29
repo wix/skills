@@ -71,7 +71,8 @@ fields: `status` (`UPCOMING`, `STARTED`, `ENDED`, `CANCELED`, `DRAFT`), `registr
 object with both `$gte` and `$lt` fails `400 ... is invalid for field start of type DateTime`.
 Write the bounds in UTC from midnight in the time zone the user named, or else the site's
 (`properties.timeZone` from `GET https://www.wixapis.com/site-properties/v4/properties`): "December"
-in `America/New_York` starts at `2026-12-01T05:00:00Z`. Don't rely on the default order; send `sort`:
+in `America/New_York` starts at `2026-12-01T05:00:00Z`. Convert [in code](#update-an-event), never with
+an offset you remember. Don't rely on the default order; send `sort`:
 
 ```json
 {
@@ -334,7 +335,8 @@ permission for every later call on it.
 
 Then check the result's local time: `dateAndTimeSettings.formatted.startTime` in the response must
 equal the original's (and the date must be the one asked for). If it doesn't, your UTC conversion
-was off — fix the dates with an update before reporting.
+was off — move both dates by the difference with [an update](#update-an-event) and check again before
+reporting.
 
 ## Update an event
 
@@ -348,8 +350,8 @@ curl -X PATCH 'https://www.wixapis.com/events/v3/events/<EVENT_ID>' \
   --data-binary '{
     "event": {
       "dateAndTimeSettings": {
-        "startDate": "2026-10-15T19:00:00.000Z",
-        "endDate": "2026-10-15T22:00:00.000Z",
+        "startDate": "2026-10-15T23:00:00.000Z",
+        "endDate": "2026-10-16T02:00:00.000Z",
         "timeZoneId": "America/New_York"
       }
     }
@@ -364,11 +366,27 @@ display settings, dates and registration settings all apply as sent. The excepti
 
 **Moving a date: send `startDate` and `endDate` together.** With `startDate` alone, a move to a
 later day puts the start after the stored end and fails `400 event cannot have negative duration`.
-`timeZoneId` is optional here, unlike on create; the stored one is kept. Express the
-times in the event's own time zone before converting to UTC — see
-[Create an Event](https://dev.wix.com/docs/api-reference/business-solutions/events/skills/create-event#date-and-time).
-After the update, the response's `dateAndTimeSettings.formatted.startTime` must still be the original
-local time when the user asked for the same time; if not, correct it before reporting.
+`timeZoneId` is optional here, unlike on create; the stored one is kept. The dates are UTC: the
+example is 7–10pm in New York.
+
+**Convert the new local time to UTC in code, never with an offset you remember.** Governments change
+the rules: British Columbia, for example, moved to UTC−7 all year in 2026
+([time zone database, release 2026b](https://data.iana.org/time-zones/tzdb/NEWS)).
+
+```js
+function toUtc(local, timeZone) { // toUtc("2027-01-23T19:00", "America/New_York")
+  const wall = Date.parse(`${local}Z`);
+  const offsetAt = (ms) =>
+    Date.parse(new Date(ms).toLocaleString("sv-SE", { timeZone }).replace(" ", "T") + "Z") - ms;
+  return new Date(wall - offsetAt(wall - offsetAt(wall))).toISOString();
+}
+```
+
+The event's current local times are in `dateAndTimeSettings.formatted`: if the start, the end and the
+date already are what the user wants, don't send dates. After the update, the response's
+`formatted.startTime` must be the local time the user asked for (the original one for "same time"). If
+it isn't, trust the response — the zone data where your code runs can be older than the rule change —
+and move both dates by the difference before reporting.
 
 **Changing the venue needs a `fieldmask`.** The reference schema does not list `fieldmask` — send it
 anyway. Without it a `location` update returns `200` but saves only the name: the address is dropped

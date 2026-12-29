@@ -76,7 +76,9 @@ curl -X POST 'https://www.wixapis.com/events/v1/schedule/draft' \
 ```
 
 - `name` (up to 120 characters) and `timeSlot.start` / `timeSlot.end` are required. Times are
-  ISO-8601; work them out in the event's time zone and send that `timeZoneId` (the default is UTC).
+  ISO-8601; work them out in the event's time zone, convert them to UTC
+  [in code](https://dev.wix.com/docs/api-reference/business-solutions/events/skills/create-event#date-and-time),
+  never with an offset you remember, and send that `timeZoneId` (the default is UTC).
 - Optional: `description` (up to 10,000), `stageName` (up to 30), `tags` (up to 5, each up to 30),
   `hidden`. Several items can share a time slot.
 - The response is `{ "item": { "id", ... } }`.
