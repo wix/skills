@@ -1,6 +1,6 @@
 ---
 name: "Upload Media to Wix"
-description: Uploads images and files to the Wix Media Manager. Covers importing from an external URL, uploading a file that is not at a URL (such as a file the user attached, including one that arrives as base64 text), checking file status, and using the returned wixstatic.com URL in other APIs.
+description: Uploads images and files to the Wix Media Manager. Covers importing from an external URL, uploading a file that is not at a URL (such as a file the user attached, including one that arrives as base64 text), checking file status, and using the returned wixstatic.com URL in other APIs. Also gives the direct link that opens a site's Media Manager, for when the user asks to open it or see their images and files.
 ---
 # RECIPE: Upload Media to Wix Media Manager
 
@@ -215,6 +215,18 @@ async function() {
 ```
 
 **Check what was stored before you use it.** An image comes back with `mediaType: "IMAGE"` and a `static.wixstatic.com/media/...` URL. A URL that ends in `.txt`, or a `mediaType` that is not the kind of file you sent, means the text was uploaded and not the file: do not use that URL and do not report the upload as done. Decode and upload again.
+
+---
+
+## Link to the Media Manager
+
+When a file the user asked for is saved, or the user asks to open or see their media, give them this link:
+
+```
+https://manage.wix.com/dashboard/{metaSiteId}/media-manager
+```
+
+`{metaSiteId}` is the ID of the site that holds the file. The link opens that site's Media Manager, with the newest files first under **Recent Site Files**. It works from anywhere, including from another site's dashboard or from the account's own pages, so give the link itself: the user does not have to switch to the site first.
 
 ---
 
