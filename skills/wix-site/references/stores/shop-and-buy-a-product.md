@@ -43,7 +43,7 @@ Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only 
 - **"Add X to my cart"** → STEP 2 → STEP 4 (resolve `variantId`) → STEP 5 → STEP 6 (totals).
 - **"Change quantity / remove"** → STEP 6 with the line `id`s from the last cart response.
 - **"I have a coupon code"** → add the product (STEP 5), then the coupon (STEP 6a).
-- **"What would X cost, delivered to <place>?"** → STEP 2 → STEP 4 → STEP 5 → STEP 8a with that product and place → set the method → STEP 9 for the total. Give the price, the delivery cost and the total. For the address send only what they told you (country, state, city); never make up a street or postal code. The product is already in the cart, so always finish with the checkout link (STEP 10) and say they can buy it there.
+- **"What would X cost, delivered to <place>?"** → STEP 2 → STEP 4 → STEP 5 → STEP 8a with that product and place → set the method → STEP 9 for the total. Give the price, the delivery cost and the total. For the address send only what they told you (country, city) and the region it is in (`subdivision`, STEP 7); never make up a street or postal code. The product is already in the cart, so always finish with the checkout link (STEP 10) and say they can buy it there.
 - **"I'm ready to pay" / "buy it for me"** → STEP 7 (buyer and address) → STEP 8 (delivery) → STEP 9 (calculate) → STEP 9a (confirmed free order only) or STEP 10 (checkout URL). Send the URL the API returns; never build one yourself, and do not create a redirect session (Common errors #7).
 - **"Do you ship or can I pick up?" / "How much is shipping?"** → STEP 8a. Don't ask which product: if the cart is empty, put any in-stock product in it to check, then take it out. Ask only where they want it delivered if they didn't say, set the country (and city if they give it), then list the methods. Don't ask for a name, email or phone for this question.
 
@@ -338,7 +338,7 @@ curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>' \
 ```
 
 - The street goes in `addressLine`. `addressLine1` is dropped without an error.
-- `subdivision`: send the ISO code where the country has states (`"US-CA"`). When you don't know it, leave it empty.
+- `subdivision`: the state or region, with the country in front: `"US-CA"`, `"FR-ARA"` for Lyon, `"ES-MD"` for Madrid, `"GB-ENG"` for London. Work it out from the city; don't ask the visitor. Send the widest region, never a department, province or county: `FR-69` and `ES-M` are refused. A store that delivers to parts of a country lists no delivery method without it (`428 INVALID_SUBDIVISION`). Leave it empty only for a country with no regions, or when you have no city.
 - Use the visitor's own details only. Never make up an email or phone to get past a required field: ask.
 
 ---
@@ -357,7 +357,7 @@ curl -X PATCH 'https://www.wixapis.com/ecom/v2/carts/<CART_ID>' \
 -d '{ "cart": { "id": "<CART_ID>", "deliveryInfo": { "address": { "country": "IL" } } } }'
 ```
 
-A country is enough to list the methods (verified in review, 16 Dec 2026, and again 2026-12-22 with a visitor token). Then list them as below. If you added a product only to check, remove its line afterwards (STEP 6) unless the visitor wants it, and say the costs are for a sample item: prices can still depend on the order's weight or total.
+A country is enough to list the methods in most stores (verified in review, 16 Dec 2026, and again 2026-12-22 with a visitor token). When the visitor named a city, send `city` and `subdivision` with it from the start (STEP 7): some stores deliver to parts of a country only. If the country alone answers `428 INVALID_SUBDIVISION`, ask which city it goes to. Then list them as below. If you added a product only to check, remove its line afterwards (STEP 6) unless the visitor wants it, and say the costs are for a sample item: prices can still depend on the order's weight or total.
 
 ```bash
 # list
@@ -518,6 +518,8 @@ The store is on Catalog V1. Switch to STEP 2-V1; do not retry V3 endpoints or fa
 ### 11. `428 MISSING_DELIVERY_ADDRESS` / an empty delivery list
 
 `428 MISSING_DELIVERY_ADDRESS` from `available-delivery-methods` means the cart has no address yet: set one first (STEP 7, or only the country for STEP 8a), with the street in `addressLine`. An empty `availableDeliveryMethods` list with an address set is different: the store doesn't deliver there. Say so and give the business contact details; don't loop back to STEP 7.
+
+`428 INVALID_SUBDIVISION` ("missing a subdivision, or its subdivision isn't recognized") means the store delivers to parts of that country, and the address has no region or a smaller area than a region. Set `subdivision` as STEP 7 says and list the methods again (verified 2026-12-28). It does not mean the store doesn't deliver there.
 
 ### 12. `400 Field 'productData' is not declared as filterable` (or `'directCategoriesInfo'`)
 
