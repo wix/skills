@@ -1,17 +1,18 @@
 ---
 name: "Manage Site Collaborators"
-description: Manages who has access to a Wix site as a collaborator (contributor) — finds the site's current collaborators, invites someone, removes a collaborator, and resends or revokes a pending collaborator invite. Use when the user wants to give someone access to the site, take it away, or follow up on an invitation that has not been accepted.
+description: Manages who has access to a Wix site as a collaborator (contributor) — checks the site's collaborator seats (how many it can have, how many are used, how many are left), finds the site's current collaborators, invites someone, removes a collaborator, and resends or revokes a pending collaborator invite. Use when the user asks how many collaborators they can add or have, how many seats are used or left, wants to give someone access to the site, take it away, or follow up on an invitation that has not been accepted.
 ---
 # Manage Site Collaborators
 
 ## Description
-Changes who can work on a site: invite a collaborator, remove one, or resend / revoke an invitation that has not been accepted yet.
+Changes who can work on a site: invite a collaborator, remove one, or resend / revoke an invitation that has not been accepted yet. Also reports the site's collaborator seats: the limit, how many are used and how many are left.
 
 ## API Endpoints
 Each call runs at one of two scopes. Use the scope shown. A site call is made with site scope and the site ID in the tool's site ID parameter; that is the only way the site reaches Wix, so never add a site ID to the request body. An account call is made with account scope, which ignores the site ID.
 
 | Scope | Call | Purpose |
 |---|---|---|
+| Site | `GET https://www.wixapis.com/roles-management/v2/contributors/quota` | collaborator seats: limit and used |
 | Site | `GET https://www.wixapis.com/roles-management/v2/contributors/query` | list the site's collaborators |
 | Site | `POST https://www.wixapis.com/roles-management/contributor/remove` | remove a collaborator |
 | Account | `GET https://www.wixapis.com/roles-management/roles` | look up role IDs for invites |
@@ -40,6 +41,7 @@ Docs: [Contributors](https://dev.wix.com/docs/api-reference/account-level/user-m
 | Invite someone new | their email(s) and a role (`policyIds`) | Step 6 |
 | Cancel an invite not yet accepted | the `inviteId` | Step 4 |
 | Resend an invite not yet accepted | the `inviteId` | Step 5 |
+| Know how many collaborators they can add, or how many seats are used or left | nothing | Step 8 |
 
 Removal works only on existing collaborators; revoke and resend work only on pending invites. Do not use one for the other.
 
@@ -116,6 +118,25 @@ The APIs cannot tell who is talking to you, so you need the user's own `accountI
 1. Run Step 2. If their account is not in the contributors list, stop: the site owner is not listed as a collaborator, and an owner can leave only after transferring ownership to another user. Tell them that and do not call Remove Contributor.
 2. Call Remove Contributor (Step 3) with their `accountId`. The user asked for this, so do not ask for confirmation, but do not soften it afterwards: removal cannot be undone.
 3. On success, state clearly and in bold that they can no longer use this site's dashboard, and should close the tab or click the Wix logo at the top left to go to All Sites. For example: **You have been removed from this site. The dashboard will no longer work for you — close this tab or click the Wix logo at the top left to go to All Sites.**
+
+### 8. Check collaborator seats
+
+A site can have only so many collaborators. For any question about the limit, seats used or seats left, make this one call and answer from it:
+
+```
+GET https://www.wixapis.com/roles-management/v2/contributors/quota
+```
+
+No body or parameters. Response:
+
+```json
+{ "contributorsQuota": { "type": "LIMITED", "limitedOptions": { "limit": 5, "used": 6 } } }
+```
+
+- `limit` is the number of collaborators the site can have, and `used` the number it has now. A missing `used` means 0.
+- Seats left = `limit` − `used`. When `used` is more than `limit`, no seats are left and the site is over its limit by the difference: say that plainly ("Your site has 6 collaborators, 1 more than its limit of 5, so there are no seats left"). Never word it as "6 collaborators using 5 seats".
+- When `type` is not `LIMITED` there is no `limitedOptions`: tell the user the type you got and do not make up a number.
+- Do not count the list from Step 2 instead. That list includes the site owner, who does not take a seat, so its length is not the number of seats used.
 
 ## Reporting back
 

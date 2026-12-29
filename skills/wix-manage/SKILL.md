@@ -165,6 +165,13 @@ Create and modify CMS collection structures. Covers listing collections, creatin
 
 ---
 
+## Collaborators
+
+### [Manage Site Collaborators](references/collaborators/manage-site-collaborators.md)
+Manages who has access to a Wix site as a collaborator (contributor) — checks the site's collaborator seats (how many it can have, how many are used, how many are left), finds the site's current collaborators, invites someone, removes a collaborator, and resends or revokes a pending collaborator invite. Use when the user asks how many collaborators they can add or have, how many seats are used or left, wants to give someone access to the site, take it away, or follow up on an invitation that has not been accepted.
+
+---
+
 ## Contacts
 
 - **Site members** (is someone a member, list or count members, approve a join request, block or unblock a member, change the name a member shows on the site, add a member) → use [Find and Manage Site Members](references/contacts/find-and-manage-site-members.md). A contact is not always a member: for people who are not members, use the contacts recipes below.
@@ -249,6 +256,7 @@ Buy a domain through Wix — domain ideas and suggestions, site and plan, regist
 - **Tax, every request, also for one small change** (set up or finish tax or VAT, create or change a tax region such as "Create a tax region for Ireland", set or update a tax rate such as "Set the tax rates for Ireland", create a tax group such as "Create a tax group for books", "show me how to update my tax rates", prices with or without tax, tax regions, tax groups, tax rates and their names, automatic tax with Avalara, which address tax is based on), why an order was charged a certain tax, or where the tax report is ("where is my tax report?") → use [Set Up Tax](references/ecommerce/tax/set-up-tax.md). Open it before you search the API docs or change anything: a new region or rate needs a question to the merchant first, and the API docs do not say so.
 - **Orders** (find an order by its number, order history, what a customer bought, unpaid or unshipped orders, units sold, sales reports and exports) → use [Find and Report on Orders](references/ecommerce/find-and-report-on-orders.md). Totals and trends that are already aggregated (revenue over time, order count, AOV) → use [Query Site Analytics](references/analytics/query-site-analytics.md).
 - **Gift cards** ("should I sell gift cards", "add a gift card", "what amounts should my gift card have") → these are recommendations, so they go through [Recommend: eCommerce Strategy](references/ecommerce/recommend-ecommerce-strategy.md), which activates its GIFT_CARDS domain and loads the gift-cards goal itself. Issuing/redeeming an individual gift card is the Gift Cards API, not a recommendation.
+- **Testing the checkout, placing a test order, or turning test mode on or off**, on a computer or a phone ("I want to test my checkout on my phone", "turn off test mode") → use [Test Purchases and Payments](references/get-paid/test-purchases-and-payments.md). It changes test mode for them, so never answer with manual steps only.
 
 ### [eCommerce: Load Context](references/ecommerce/ecom-load-context.md)
 **L1 loader** — loads general site data (siteId, country, currency, industry, catalog analytics) needed by every eCommerce category. Each category dispatcher loads this before tag-matching; runs once per session.
@@ -369,7 +377,7 @@ Creates payment links for unpaid bookings using Payment Links API. Links booking
 "Builds direct links to Wix payments and invoicing dashboard pages on manage.wix.com — payment links, invoices (list, create, settings), recurring invoices, and the accept-payments settings page. Pairs each main get-paid entity with its read API so you can fetch an entity and hand back a 'view it in your dashboard' link. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
 ### [Test Purchases and Payments](references/get-paid/test-purchases-and-payments.md)
-Turns on checkout test mode so the user can try a full purchase on their Wix site, headless or not, without a real payment, also before the site has a premium plan or a payment method, and cleans up the test orders. Use when the user wants to test their checkout or payments, or place a test order.
+Turns checkout test mode on or off, so the user can try a full purchase on their Wix site, headless or not, without a real payment, also before the site has a premium plan or a payment method, and cleans up the test orders. Use when the user wants to test their checkout or payments, on a computer or a phone, place a test order, or turn test mode off.
 
 ---
 
