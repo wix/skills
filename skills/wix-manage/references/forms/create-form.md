@@ -11,6 +11,9 @@ Each call's method page and the response fields the next step reads are below. C
 | Step | Call | Method page | Read from the response |
 |---|---|---|---|
 | 0 · 2 | `GET https://www.wixapis.com/form-app-service/v4/restrictions` | [Get Restrictions](https://dev.wix.com/docs/api-reference/crm/forms/form-restrictions/get-restrictions) | `restrictions.formsLimit.limit`, `restrictions.fieldsLimit.limit`, `totalFormCount` |
+| 0 · 3 | `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA&paging.limit=100`, and again with `&enabled=false` | [List Forms](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms) | `forms[].id`, `forms[].name` |
+| 0 · 3 | `DELETE https://www.wixapis.com/form-schema-service/v4/forms/<formId>` | [Delete Form](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/delete-form) | `200` with an empty body |
+| 0 · 2 | `POST https://www.wixapis.com/site-list/v2/sites/query` | [Query Sites](https://dev.wix.com/docs/api-reference/account-level/sites/sites/query-sites) | `sites[0].premium`, `sites[0].editorType` |
 | 2 | `POST https://www.wixapis.com/form-schema-service/v4/forms` | [Create Form](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/create-form) | `form.id`, `form.name` |
 | 3 · 1 | `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&formIds=<formId>` | [List Forms](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms) | `forms[0].formFields`, `forms[0].steps` |
 | 3 · 2 | `GET https://www.wixapis.com/form-schema-service/v4/forms/<formId>/summary` | [Get Form Summary](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary) | `formSummary.fields` |
@@ -60,24 +63,30 @@ curl -X GET \
 
 Look for `225dd912-7dea-4738-8688-4b8c6955ffc2` in the response — see [List Installed Apps](../app-installation/list-installed-apps.md). If it isn't installed, install **`225dd912-7dea-4738-8688-4b8c6955ffc2`** via the [Install Wix Apps](../app-installation/install-wix-apps.md) recipe. A fresh install returns `appInstance.status: "UNKNOWN"` until it propagates; if the first create fails with an identity/propagation error, retry **once** — do not loop.
 
-**2 · Read the site's caps** — [Get Restrictions](https://dev.wix.com/docs/api-reference/crm/forms/form-restrictions/get-restrictions):
+**2 · Read the site's caps and plan** — [Get Restrictions](https://dev.wix.com/docs/api-reference/crm/forms/form-restrictions/get-restrictions) and [Query Sites](https://dev.wix.com/docs/api-reference/account-level/sites/sites/query-sites). Send both before the create, also when one script runs them with the create: the site's `premium` and `editorType` pick the plans-page link when a cap blocks the form (§ Offering the upgrade), and nothing else in the run tells you them. `<siteId>` is the site's ID, the one the dashboard links of STEP 3 · 4 use.
 
 ```bash
 curl -X GET \
   'https://www.wixapis.com/form-app-service/v4/restrictions' \
   -H 'Authorization: <AUTH>'
+
+curl -X POST 'https://www.wixapis.com/site-list/v2/sites/query' \
+  -H 'Authorization: <ACCOUNT_TOKEN>' -H 'Content-Type: application/json' \
+  -d '{ "query": { "filter": { "id": { "$in": ["<siteId>"] }, "namespace": { "$in": ["WIX", "HEADLESS"] } } } }'
 ```
+
+Keep `sites[0].premium` and `sites[0].editorType` from the second call.
 
 The response holds the plan's limits and the form count. A free site returned `restrictions.formsLimit.limit: 4`, `fieldsLimit.limit: 10`, `stepsLimit.limit: 3`, `rulesLimit.limit: 3`, `features: []` and `totalFormCount: 1`.
 
 - `fieldsLimit` counts `INPUT` fields per form; display fields and the submit button do not count. A request with more input fields than the limit fails, so put the choice to the user before the create (§ Plan caps).
-- `totalFormCount` equal to `formsLimit.limit` means no free slot (STEP 0 · 3).
+- `totalFormCount` equal to or above `formsLimit.limit` means no free slot: do not send the create. Put the choice to the user (§ Plan caps), with the link that `premium` and `editorType` pick (§ Offering the upgrade). A `formsLimit.limit` of `null` means the plan has no cap on forms. Forms in the trash bin are not counted. A `totalFormCount` of `0` can also mean the count could not be read, so do not report the site as having no forms from it; the create is then the check (§ Plan caps).
 - `totalFormCount` counts `wix.form_app.form` forms only: a site with one such form and three forms from the Old app (§ Silent breakers · 1) returned `totalFormCount: 1` (verified live on 2026-12-09). So when the user says how many forms they have used, or that they are at their form limit ("4 of 4"), return `totalFormCount` and `formsLimit.limit` from this call, and **do not tell them slots are free or that their count is wrong**: STEP 3 · 4 says what to report. When they name a form to remove, run the STEP 0 · 3 listing to check the name even when a slot is free; if it is not there, follow [Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app.
 - `features` was empty on a free site. Do not decide plan gating from it: the create's error is the gate for premium fields (§ Plan caps).
 
 > **⚠️ Do not read the caps from List Forms Providers Configs.** Its `restrictions` (`maxFields: 151` on a free site) are what the app declares for all sites, not this site's limits.
 
-**3 · Only if you need a free slot:** list what exists — `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA` (repeat with `&enabled=false`) — and `DELETE https://www.wixapis.com/form-schema-service/v4/forms/{formId}` **only** for forms that are obviously the install's own default sample (a "Get in touch" form with `first_name` / `email` / `message`). The site may hold the owner's **real** forms. If it isn't obviously sample data, **ask the user first** — never delete real content unprompted. **Never delete a CMS collection to free a slot:** it is not a form ([Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app).
+**3 · Only when the user chose to free a slot** (§ Plan caps): list what exists — `GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA&paging.limit=100` (repeat with `&enabled=false`) — and read each form's `id` and `name` from `forms[]`. Work out how many forms have to go (the sum is in § Plan caps). When the user has named fewer forms than that, delete nothing yet: list the forms by name, say how many have to go, and ask which ones; when a form named "Get in touch" is there (the install's own default sample), suggest it first. Match each name the user gave against `forms[].name`, ignoring case. If a name matches no form, it may be a form from the Old app: follow [Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app and delete nothing. If a name matches more than one form, ask which one they mean and delete nothing until they answer. Then `DELETE https://www.wixapis.com/form-schema-service/v4/forms/<formId>` once for each matched `id`, and for no other form: the rest may be the owner's **real** forms. The delete returns `200` with an empty body, and `totalFormCount` drops at once: call Get Restrictions again (STEP 0 · 2) and send the create only when `totalFormCount` is below `formsLimit.limit`. When the count was not read (it is still `0`), send the create once the number of forms left in the two listings is below the limit. **Never delete a CMS collection to free a slot:** it is not a form ([Read Forms and Submissions](./read-forms-and-submissions.md) § Forms from the Wix Forms (Old) app).
 
 ---
 
@@ -340,14 +349,25 @@ Adding, relabelling, re-requiring, reordering or retiring a field on a live form
 
 ## Plan caps — surface the choice, never engineer around it
 
-These limits return a real `400` on create. **Do not work around any of them. Put the choice to the user — reduce, or upgrade — with the MSID and the upgrade link, wait for their answer, then create and verify.**
+These limits return a real `400` on create. **Do not work around any of them. Put the choice to the user — reduce, or upgrade (§ Offering the upgrade) — and wait for their answer, then create and verify.**
 
-- **Field count** — `Field count reached its limit of N` is the plan cap (`fieldsLimit`, 10 on a free site), counting `INPUT` fields only. `FORM_FIELDS_COUNT_EXCEEDED` is the schema-service ceiling, counting all fields. For either, **do NOT split the form across several schemas**: reduce the fields, or upgrade.
+- **Field count** — `Field count reached its limit of N` is the plan cap (`fieldsLimit`, 10 on a free site), counting `INPUT` fields only: reduce the fields, or upgrade. `FORM_FIELDS_COUNT_EXCEEDED` is the schema-service ceiling, counting all fields, and it is the same on every plan: reduce the fields. For either, **do NOT split the form across several schemas**.
 - **Step count** (`Steps count reached its limit of N`, `stepsLimit`) and **condition count** (`formRules.length`, `rulesLimit`) — collapse into fewer pages or rules, or upgrade.
-- **Form count** (`NAMESPACE_FORMS_COUNT_EXCEEDED`, `NAMESPACE_DELETED_FORMS_COUNT_EXCEEDED`, or `FORM_SIZE_EXCEEDED` for a single oversized schema) — the site hit its total-form (or trash-bin) cap. Independently of the plan, `formFields` has a hard ceiling of 500 items. Upgrade, or free a slot per STEP 0 · 3 — deleting only what is clearly install sample data.
+- **Form count** — a create on a site with no free slot returns `400` with `ruleName: "FORMS_COUNT_RESTRICTIONS_ERROR"`, `description: "Form count reached its limit of 4"` and `data.limit: 4` in `details.validationError.fieldViolations[0]`. It is the plan cap (`formsLimit`, 4 on a free site), and STEP 0 · 2 shows it before the create. The choice is to upgrade, or to free a slot by deleting forms (STEP 0 · 3). Offer the upgrade first, with the link § Offering the upgrade picks, and say how many forms would have to go: `totalFormCount - formsLimit.limit + 1`. When `totalFormCount` is `0` although the create returned this error, the count was not read: list the forms (the two calls of STEP 0 · 3) and use the number of forms in the two listings in its place. The sum is more than one on a site that holds more forms than its limit, which happens (seen live: sites with 9 and 44 forms on a limit of 4, where the create returns the same error). Delete only the forms the user names. If the create still returns this error afterwards, stop and offer the upgrade again: **never delete a form the user did not name to get under the cap.**
+- **Ceilings no plan lifts** — `NAMESPACE_FORMS_COUNT_EXCEEDED` (the app's own maximum number of forms, `maxForms` in List Forms Providers Configs), `NAMESPACE_DELETED_FORMS_COUNT_EXCEEDED` (returned by a `DELETE` when the trash bin of deleted forms is full) and `FORM_SIZE_EXCEEDED` (one oversized schema) are the same on every plan, as is the hard ceiling of 500 items in `formFields`. Do not offer an upgrade for these: tell the user which ceiling was reached.
 - **Premium fields** — file upload, signature and all four payment fields need a **Core plan or higher**; payment fields additionally need **Wix eCommerce**. Appointment needs **Wix Meetings**; the service pickers need **Wix Services**. A create including one of these on a site without the plan or app **fails**. **Do NOT suggest inlining files as base64** — it stores no real file. Drop the field, or upgrade.
 
 > **⚠️ A plan cap is a hard block on the run.** The form does not exist, so nothing that depends on its `formId` or `target`s can be built "in the meantime".
+
+### Offering the upgrade
+
+The owner buys or changes a plan on the site's plans page; no API does it. When the session lists a skill or recipe that shows the site's Premium plans and offers, make the offer with it. Otherwise **the reply that offers the upgrade must contain the site's plans-page link.** Which link depends on `sites[0].premium` and `sites[0].editorType` from the site query of STEP 0 · 2; if that query was not sent, send it before you answer. When the call fails or returns no site, treat the site as having no plan and not Studio. Then give exactly one link, and never answer with "upgrade your plan" and no link:
+
+| Site | Link |
+|---|---|
+| `premium: false`, `editorType: STUDIO` | `https://manage.wix.com/premium-pricing/studio/select-plan?siteGuid=<siteId>` |
+| `premium: false`, any other editor | `https://manage.wix.com/premium-pricing/sunrise/select-plan?siteGuid=<siteId>` |
+| `premium: true` (a change of plan) | `https://manage.wix.com/premium-pricing/wix/select-plan?v=1&siteGuid=<siteId>&isChangePlan=true` |
 
 ---
 
@@ -378,7 +398,8 @@ To confirm the pair on the site, use [Query Triggers](https://dev.wix.com/docs/a
 | Form lists and summarizes fine, but **every** submission returns `400` | ARRAY field with malformed `arrayOptions.validation.items` — missing `itemType`, or empty/omitted `items` | Set both `items.itemType` and `items.stringOptions.enum`; prove it with STEP 3 · 3 |
 | `400 namespace has size 0, expected 10 or more` / `namespace must not be empty` on a read | The `namespace` **query parameter** was omitted from `GET .../v4/forms` (or from the `query` filter) — it is required on every read, and the violation naming a field makes it look like a body problem | Add `?namespace=wix.form_app.form` to the read; leave the payload alone |
 | `Unrecognized value passed for enum` | Invented `componentType` (e.g. `LONG_TEXT_INPUT`) | Use the `componentType` from § Field types — a long answer is `identifier: TEXT_AREA` with `componentType: TEXT_INPUT` |
-| `Field count reached its limit of N` / `FORM_FIELDS_COUNT_EXCEEDED` | `Field count reached its limit of N` is the plan cap on `INPUT` fields (`fieldsLimit` in STEP 0 · 2). `FORM_FIELDS_COUNT_EXCEEDED` is the schema-service ceiling, counting all fields | § Plan caps: reduce or upgrade. Never split across schemas |
+| `Field count reached its limit of N` / `FORM_FIELDS_COUNT_EXCEEDED` | `Field count reached its limit of N` is the plan cap on `INPUT` fields (`fieldsLimit` in STEP 0 · 2). `FORM_FIELDS_COUNT_EXCEEDED` is the schema-service ceiling, counting all fields | § Plan caps: reduce the fields; an upgrade lifts the plan cap only. Never split across schemas |
+| `FORMS_COUNT_RESTRICTIONS_ERROR` — `Form count reached its limit of N` | The plan's cap on the number of forms (`formsLimit` in STEP 0 · 2). On a site above its limit, deleting one form does not free a slot | § Plan caps: offer the upgrade first; free a slot only by deleting forms the user names, as many as it takes (STEP 0 · 3) |
 | `Upsert contact trigger SUBSCRIPTION field with target … doesn't have correct validation set` | The `CONTACTS_SUBSCRIBE` field has no `booleanOptions.validation`, often because `validation` was put inside `checkboxOptions` | Send `"validation": {}` in `booleanOptions`, beside `componentType` (§ Checkboxes) |
 | `submitSuccessAction and the corresponding thank_you_message_options field must be passed together` | `submitSettings.submitSuccessAction` sent without its options block | Send `thankYouMessageOptions` with `THANK_YOU_MESSAGE` (STEP 2), or leave `submitSettings` out |
 | `DUPLICATED_FIELD_TARGETS` / `DUPLICATED_FIELD_IDS` / `MISSING_FIELD_TARGETS` | Reused `target` or `id`, or omitted `target` | Give every field a unique lowercase GUID `id` and a unique `snake_case` `target` |
