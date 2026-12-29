@@ -197,7 +197,7 @@ Updates an existing contact's email, phone, name, or address with the Contacts A
 **Dashboard URLs are recipe data, not general knowledge.** A `manage.wix.com` route is an app-registered slug that appears in no API reference and cannot be derived from the entity's name or its API path (Forms pages live under `wix-forms`, not `contacts/forms`; Stores products under `wix-stores/products`). So for **every** request for a dashboard link — even one that needs no API call, and even when a route feels obvious — open the solution's dashboard-navigation recipe below and copy the route from its table. Answering from memory is the one failure mode these recipes exist to prevent.
 
 ### [Dashboard Navigation](references/dashboard-navigation/dashboard-navigation.md)
-"Entry point for building direct links into a site's Wix dashboard (manage.wix.com). Documents the shared URL structure for all dashboard pages (site and account level, app-ID fallback, entity deep links, machine-readable routes.json) and routes to a per-business-solution recipe for every covered solution — bookings, stores/ecommerce, events, blog, pricing plans, restaurants, CMS, contacts, forms, marketing, get paid, analytics, google ads, app management, site settings, sites, and domains. Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
+"Entry point for building direct links into a site's Wix dashboard (manage.wix.com). Documents the shared URL structure for all dashboard pages (site and account level, app-ID fallback, entity deep links, machine-readable routes.json) and routes to a per-business-solution recipe for every covered solution — bookings, stores/ecommerce, events, blog, pricing plans, restaurants, CMS, contacts, forms, marketing, get paid, analytics, google ads, app management, site settings, sites, media manager, domains, and premium (account). Use when the user asks where something is in the Wix dashboard, wants a direct link to a dashboard page, or you need a dashboard URL to include with the result of an API operation."
 
 ---
 
@@ -447,7 +447,7 @@ Read a Wix site's Google reviews and rating, write replies for the owner to appr
 ## Media
 
 ### [Upload Media to Wix](references/media/upload-media-to-wix.md)
-Uploads images and files to the Wix Media Manager. Covers importing from an external URL, uploading a file that is not at a URL (such as a file the user attached, including one that arrives as base64 text), checking file status, and using the returned wixstatic.com URL in other APIs.
+Uploads images and files to the Wix Media Manager. Covers importing from an external URL, uploading a file that is not at a URL (such as a file the user attached, including one that arrives as base64 text), checking file status, and using the returned wixstatic.com URL in other APIs. Also gives the direct link that opens a site's Media Manager, for when the user asks to open it or see their images and files.
 
 ### [Generate an Image with AI](references/media/generate-image-with-ai.md)
 Generates an image from a text prompt with the Wix AI APIs (Runware). Returns a short-lived URL that must be imported to be kept — importing is Upload Media to Wix's job, and this recipe hands off to it. Covers choosing a model and its cost/latency/content-filter trade-off, the accepted output sizes, per-model batching limits, the AI credit each call spends, and why a content refusal arrives as a success response with no image.
