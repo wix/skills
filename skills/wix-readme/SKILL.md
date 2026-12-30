@@ -21,11 +21,11 @@ Throughout: nothing Wix-specific from memory. Every URL, id, setting location, p
 
 ## Creating a site
 
-A new Wix site is written in code and uploaded. `StartHeadlessBuild` returns the guide, for a site the agent writes or files the user brought, with or without Wix business features (a store, bookings, a CMS, members, payments and the rest). The guide creates the site, uploads it and says what comes next; call it and follow it.
+A new Wix site is written in code and uploaded. `StartDeployWebsite` returns the guide for a site the agent writes or files the user brought; `StartHeadlessBuild` returns the guide for a site that needs Wix business features (a store, bookings, a CMS, members, payments and the rest). Each guide creates the site, uploads it and says what comes next; call one and follow it.
 
 A Wix Studio Two site, which the user keeps designing in Wix Studio, is the exception: to create one, to change an existing Studio Two site's pages, theme or components, or to import another site or project into one, follow `wix-studio-two` instead.
 
-What the guide stands on:
+What the guides stand on:
 
 - **One site, created once**, by the provision call (`POST .../headless-business-setup/v1/headless-business/provision`, `origin: 'agent'`), which returns `metaSiteId`, the id every later call takes. A site made earlier is found with `ListWixSites` and uploaded to again; the URL never changes.
 - **Static pages are dropped, a Wix Astro build is released.** A drop through `UploadHeadlessWebsiteFiles` sends the whole site the first time and then the files that change, each one complete; a drop over REST sends the complete file set each time. A build (`.wix/build-metadata.json` beside `dist/`) is released to Wix hosting, server-rendered, through `UploadHeadlessWebsiteFiles` only: as an attachment, or in two calls (`prepare: true` with the zip's `size`, then `uploadKey`) from a shell that reaches the internet. The project's source is stored with the release, and a later session continues the site from it.
@@ -38,7 +38,7 @@ To read more: the recipe, `wix-manage/references/sites/upload-static-site.md` (h
 
 ### The plugin with the Wix MCP
 
-The preferred way. The plugin's MCP configuration connects the Wix MCP server at `https://mcp.wix.com/mcp`; the client signs the user in on the first call and the tools below are in the tool list, with nothing to install. The flow above runs on them: `WixREADME` for the context, the documentation tools to find a method and its shape, `CallWixSiteAPI` or `ExecuteWixAPI` to call it, `StartHeadlessBuild` with `UploadHeadlessWebsiteFiles` to create a site and put it live. The skills are read from the plugin's folder, and `ReadFullDocsArticle` reads them online when they are not there.
+The preferred way. The plugin's MCP configuration connects the Wix MCP server at `https://mcp.wix.com/mcp`; the client signs the user in on the first call and the tools below are in the tool list, with nothing to install. The flow above runs on them: `WixREADME` for the context, the documentation tools to find a method and its shape, `CallWixSiteAPI` or `ExecuteWixAPI` to call it, `StartDeployWebsite` and `StartHeadlessBuild` with `UploadHeadlessWebsiteFiles` to create a site and put it live. The skills are read from the plugin's folder, and `ReadFullDocsArticle` reads them online when they are not there.
 
 Context first:
 
@@ -52,8 +52,9 @@ Building and deploying a site:
 
 | Tool | What it does |
 |---|---|
-| `StartHeadlessBuild` | Returns the headless guide, to create a site on Wix and put it live, or change one deployed earlier: a site written in code or files the user brought (HTML, CSS and JS, a static build, a zip, another builder's export), with or without Wix business features (a store, bookings, events, a restaurant menu, a blog, pricing plans, donations, forms, members, a CMS, payments). Updates keep the site and URL. Works with or without a Wix login. |
-| `UploadHeadlessWebsiteFiles` | The upload step of that guide: puts a static site or a Wix Astro build onto an existing Wix Headless site by its metaSiteId, as files, as attachments, or in two calls with presigned URLs. |
+| `StartDeployWebsite` | Returns the guide to create a site on Wix and put files on it: HTML, CSS and JS, a static build, a zip, another builder's export. Updates keep the site and URL. Works with or without a Wix login. |
+| `StartHeadlessBuild` | Returns the headless guide, for a site that needs Wix business features: a store, bookings, events, a restaurant menu, a blog, pricing plans, donations, forms, members, a CMS, payments. |
+| `UploadHeadlessWebsiteFiles` | The upload step of those two guides: puts a static site or a Wix Astro build onto an existing Wix Headless site by its metaSiteId, as files, as attachments, or in two calls with presigned URLs. |
 | `GetSuggestedDomains` | Domain name suggestions for a site. |
 
 Calling Wix APIs:
@@ -114,7 +115,7 @@ Without the MCP, each tool is a plain HTTP call to the same backend. `wix-docs` 
 | `ReadFullDocsArticle` | Append `.md` to any `https://dev.wix.com/docs/...` URL; a skill's file is `https://www.wix.com/skills/<skill>/<path>`. |
 | `SearchWixAPISpec`, `ReadFullDocsMethodSchema` | `POST https://mcp.wix.com/api/code-mode/search` with the same JavaScript and the admin token `ExecuteWixAPI`'s REST call takes (`wix-docs/references/CALLING.md`). |
 | `CallWixSiteAPI`, `ManageWixSite`, `ExecuteWixAPI` | The REST call itself, to `https://www.wixapis.com`, with a token: which identity a method takes and how to mint the token are in `wix-docs/references/CALLING.md`. |
-| `StartHeadlessBuild`, `UploadHeadlessWebsiteFiles` | `create`, `build` and `release` from a shell; the `wix-manage` recipe `references/sites/upload-static-site.md` creates a site and drops files over REST. |
+| `StartDeployWebsite`, `StartHeadlessBuild`, `UploadHeadlessWebsiteFiles` | `create`, `build` and `release` from a shell; the `wix-manage` recipe `references/sites/upload-static-site.md` creates a site and drops files over REST. |
 
 ## Skills
 
