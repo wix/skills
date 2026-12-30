@@ -772,8 +772,8 @@ State the **delivery mode** explicitly (see `wix-replatform` → "Delivery mode"
   backend** — data migrated and manageable from the dashboard, with **no customer-facing
   website built (by design)**. Do not frame the missing storefront as an incomplete result.
   You may note that a storefront can be generated on request (website mode, via
-  `wix-headless`), but do not build one unless the user asks.
-- **`website` mode:** report the **storefront URL** produced by `wix-headless` and confirm
+  `wix-headless-kit`), but do not build one unless the user asks.
+- **`website` mode:** report the **storefront URL** produced by `wix-headless-kit` and confirm
   the released site serves the migrated catalog (not demo data).
 
 ## Inventory completion and resume

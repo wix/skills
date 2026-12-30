@@ -21,8 +21,7 @@
 //   await seed.attachBookingsCoverage(ctx, plans[0].id, plans[0].coveredServiceIds);
 //
 // If any call fails with a shape the caller didn't expect, fall back to the documentation skill available in your environment
-// (search + read the live Wix API reference) — never guess. Source recipe (authoritative):
-// wix-headless/references/inline-recipes/setup-pricing-plans.md.
+// (search + read the live Wix API reference) — never guess.
 
 const { randomUUID } = require("crypto");
 
@@ -220,7 +219,7 @@ async function attachBookingsCoverage(ctx, planId, serviceIds, { creditAmount } 
  * @returns { plans: [{id,name,coveredServiceIds}], coverageAttached: [{planId,itemSetId,serviceIds}], benefitsCreated }
  */
 // Install the Wix Pricing Plans app before seeding — base44 sites aren't guaranteed to have it (no
-// separate Setup step here, unlike the wix-headless recipe). Idempotent: re-installing returns 200.
+// separate Setup step here). Idempotent: re-installing returns 200.
 async function installPricingPlansApp(ctx) {
   return req(ctx, "/apps-installer-service/v1/app-instance/install", { body: {
     tenant: { tenantType: "SITE", id: ctx.siteId },

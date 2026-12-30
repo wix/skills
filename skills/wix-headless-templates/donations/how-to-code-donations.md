@@ -5,7 +5,7 @@ description: Read Wix Donations campaigns and accept one-time or recurring donat
 # Accept a donation on a Headless site
 
 Use existing Wix Donations campaigns; setup/editing belongs to
-[the management recipe](../../../wix-manage/references/donations/create-and-update-donation-campaigns.md).
+[the management recipe](../../wix-manage/references/donations/create-and-update-donation-campaigns.md).
 Read the [donor-experience guidance](experience-donations.md) when building
 the UI. Resolve sibling links locally when installed; otherwise read the same repository path under
 `https://www.wix.com/skills/`. This contract is independent of framework and hosting.

@@ -215,7 +215,7 @@ small; a page's code travels as text in the upload call.
 ## Verify before the close
 
 Follow the anonymous smoke test in the published recipe
-`https://www.wix.com/skills/wix-headless/references/inline-recipes/how-to-code-donations.md`
+`https://www.wix.com/skills/wix-headless-templates/donations/how-to-code-donations.md`
 (section 5): a campaign read, one cart, calculated totals, a redirect session, on one visitor. A
 session URL is proof of the handoff, not of a payment. Report the API check, the hosted checkout
 and the payment separately.

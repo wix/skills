@@ -4,7 +4,7 @@ Seed a Wix Bookings catalog by **calling `seed-bookings.cjs`** — don't hand-wr
 It's a build-time module (run via `exec_tool`, not shipped in the app) that abstracts every Wix
 Bookings seed operation. Load it and call **`setupBookings` — the one-call path** — with plain data.
 
-> **Transcribed from `wix-headless/references/inline-recipes/setup-bookings.md` — NOT yet live-verified.**
+> **NOT yet live-verified.**
 
 ```js
 // build-time exec_tool
@@ -140,8 +140,7 @@ don't pass `workingHours`.
 
 ## Reference
 If a call returns a shape you didn't expect, or you need an operation this module doesn't cover,
-use the documentation skill available in your environment to search + read the live Wix API reference — never guess. The
-authoritative source recipe is `wix-headless/references/inline-recipes/setup-bookings.md`.
+use the documentation skill available in your environment to search + read the live Wix API reference — never guess.
 
 Read a method's page before writing its call: it carries the exact body shape, the required
 permission scope, and the response envelope.

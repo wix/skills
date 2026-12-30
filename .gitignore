@@ -2,7 +2,7 @@
 # and dependencies, and the actions' `dist/index.js` is committed on purpose — CI runs that bundle
 # directly. So nothing here may ignore `dist`.
 
-# OS cruft. `skills/wix-headless/.DS_Store` was committed before this file existed.
+# OS cruft.
 .DS_Store
 ._*
 Thumbs.db

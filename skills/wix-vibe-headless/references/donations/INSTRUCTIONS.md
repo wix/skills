@@ -4,9 +4,9 @@ Connect the existing site's campaigns to the donor UI. No SDK, backend, Editor w
 site. The public `WIX_CLIENT_ID` and shared visitor transport select the content site; never put owner
 credentials in the app. Do not gate donating behind member login.
 
-Read [How to Code Donations](../../../wix-headless/references/inline-recipes/how-to-code-donations.md)
+Read [How to Code Donations](../../../wix-headless-templates/donations/how-to-code-donations.md)
 for the exact contract/troubleshooting/verification, and
-[Donations experience](../../../wix-headless/references/inline-recipes/experience-donations.md) for the donor journey.
+[Donations experience](../../../wix-headless-templates/donations/experience-donations.md) for the donor journey.
 If a sibling skill is absent, read the same path under `https://www.wix.com/skills/`.
 
 ## Shipped helper, presentation yours

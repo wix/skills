@@ -84,8 +84,7 @@ first** (`installBlogApp`, idempotent), so seeding works even if the site doesn'
 
 ## Reference
 If a call returns a shape you didn't expect, or you need an operation this module doesn't cover,
-use the documentation skill available in your environment to search + read the live Wix Blog API reference — never guess. The
-authoritative source recipe is `wix-headless/references/inline-recipes/setup-blog.md`.
+use the documentation skill available in your environment to search + read the live Wix Blog API reference — never guess.
 
 Read a method's page before writing its call: it carries the exact body shape, the required
 permission scope, and the response envelope.

@@ -20,8 +20,7 @@
 //
 // **NOT yet live-verified — transcribed from setup-portfolio.md.** If any call fails with a
 // shape the caller didn't expect, fall back to the documentation skill available in your environment (search + read the live Wix
-// API reference) — never guess. Source recipe (authoritative):
-// wix-headless/references/inline-recipes/setup-portfolio.md.
+// API reference) — never guess.
 
 const API = "https://www.wixapis.com";
 const PORTFOLIO_APP_ID = "d90652a2-f5a1-4c7c-84c4-d4cdcc41f130"; // installPortfolioApp installs this before seeding
@@ -159,7 +158,7 @@ async function createProjectItems(ctx, items) {
  * @returns { collections:[{id,slug,revision}], projects:[{id,slug,revision}], itemsCreated, coversAttached }
  */
 // Install the Wix Portfolio app before seeding — base44 sites aren't guaranteed to have it (no
-// separate Setup step here, unlike the wix-headless recipe). Idempotent: re-installing returns 200.
+// separate Setup step here). Idempotent: re-installing returns 200.
 async function installPortfolioApp(ctx) {
   return req(ctx, "/apps-installer-service/v1/app-instance/install", { body: {
     tenant: { tenantType: "SITE", id: ctx.siteId },

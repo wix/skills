@@ -28,7 +28,6 @@
 //   3. No category — a rental is surfaced by its `appId`, not by a Bookings category.
 //
 // Images are reused from seed-bookings.cjs — require both.
-// Source recipe: wix-headless/references/inline-recipes/setup-rentals.md.
 
 const API = "https://www.wixapis.com";
 

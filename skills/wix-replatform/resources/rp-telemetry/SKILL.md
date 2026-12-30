@@ -231,7 +231,7 @@ running the migration, and never blocks the run.
    | `codegen` | `rp-import-codegen` |
    | `approval_gate` | The execution-plan approval gate (user-facing) |
    | `setup_provisioning` | Site creation, app installs, collections — `rp-execute-setup` |
-   | `storefront_build` | The `website`-mode `wix-headless` build + release; `skipped` in `management` mode |
+   | `storefront_build` | The `website`-mode `wix-headless-kit` build + release; `skipped` in `management` mode |
    | `extract` | Source extraction to disk, before any write (`rp-execute-import`) |
    | `import` | The import writes (`rp-execute-import`) |
    | `finish` | Verification spot-checks, completion reporting, handoff |
