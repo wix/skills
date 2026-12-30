@@ -1,6 +1,6 @@
 # Layout guide
 
-Each bundle's `layout.css` (paths: SKILL.md). Component nesting: [components](components.md#nesting). Breakpoints: [responsive](responsive.md).
+Each bundle's `layout.css` (see [Workspace](../README.md#workspace)). Component nesting: [components](components.md#nesting). Breakpoints: [responsive](responsive.md).
 
 Design the layout for every breakpoint already used on the page. Place builder components only after the layout is in place.
 
@@ -33,7 +33,7 @@ When you add a Section, add an `auto` track on the Page (`grid-template-rows`) a
     width: auto;
     height: auto;
     min-width: 0px;
-    min-height: 0px;
+    min-height: --spx(0); /* section_min_height: literal */
     grid-row: 2 / 3; /* section_grid_row: Header is 1 / 2; Footer moves down one track */
     grid-column: 1 / 2;
     align-self: stretch;
@@ -44,7 +44,7 @@ When you add a Section, add an `auto` track on the Page (`grid-template-rows`) a
     --spx-ref-width: 1280; /* same canvas_ref_width */
     --spx-resolver-type: scale;
     width: 100%;
-    min-height: --spx(0); /* section_min_height: literal */
+    min-height: 0px;
     @origami-target internal-container-content-wrapper {
         display: grid;
         grid-template-columns: minmax(0px, 1fr);
@@ -58,7 +58,7 @@ When you add a Section, add an `auto` track on the Page (`grid-template-rows`) a
 }
 ```
 
-Replace the `--spx(0)` comments with this design’s literal numbers.
+Replace the `--spx(0)` comments with this design’s literal numbers. Keep the InternalContainer’s `min-height: 0px` at every breakpoint: the editor can’t change it.
 
 A BoxContainer that is the only child of this canvas is a Grid item: it sets `grid-row`, `grid-column` and a `%` width.
 
@@ -176,7 +176,7 @@ If a later breakpoint wraps a **row** Stack to `flex-direction: column`, that br
     --spx-resolver-type: scale;
     align-self: start; /* schema: start | end | center | stretch | content — not flex-start */
     order: 1; /* this child’s index along flex-direction; next sibling is 2, then 3 */
-    width: --spx(210); /* not % on a row Stack child; column Stack children may use % */
+    width: --spx(210);
     height: auto;
     margin-right: --spx(12); /* row: margin-right; column: margin-bottom; omit on the last child */
     position: relative;
@@ -194,10 +194,8 @@ Stack children do not set `grid-row` or `grid-column`.
 When a width follows the content, write `width: max-content`. Do not write that as `--spx()`, `px`, or `calc()`; those import as a fixed scaled length (`max(0.5px, …)`), not `max-content`.
 
 - Prefer `--spx()`, `px`, or `max-content` for a Stack child’s width.
-- Use `--spx()`, `px`, `vw`, `vh`, `calc()`, or `max-content` for a row Stack child’s width.
-- Allow `%` width only for a column Stack child.
-- Use `--spx()`, `px`, `vw`, or `vh` for a row Stack child’s margins.
-- Allow `%` margins only for a column Stack child.
+- Use `--spx()`, `px`, `vw`, `vh`, `%`, `calc()`, or `max-content` for a Stack child’s width, in a row or a column Stack.
+- Use `--spx()`, `px`, `vw`, `vh`, or `%` for a Stack child’s margins, in a row or a column Stack.
 - Never use `calc()` for a Stack child’s margin.
 - Never use `auto`, `fr`, `min-content`, or `fit-content` for a Stack child’s width or margin.
 - Center a child with `align-self`, not `margin: auto`.

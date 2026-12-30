@@ -13,7 +13,8 @@ write scroll, hover and tilt motion in `interactions.ts`, not in CSS.
 `interactions.ts`.
 
 - A page the export wrote with animations already has both files: add your interactions to the `interactions` array
-  and keep the ones there.
+  and keep the ones there. In a file whose config holds `entries`, that array is in the `reactions` entry
+  ([section experiences](#a-page-with-section-experiences)).
 - A page without animations has no `interactions.ts`: create it, and in `servicesConfigs/index.ts` add its import and the
   `'@wix/site-service-interactions'` key beside the entries the file already has, as below.
 
@@ -68,9 +69,11 @@ export default {
 }
 ```
 
-The import parses `interactions.ts` without running it, so the file is exactly that shape: the one type import,
-then one `export const interactions` whose value is a literal of objects, arrays, strings, numbers, booleans and
-`null`. No variable, function call, spread, template string or `satisfies`, and no second statement.
+The import parses `interactions.ts` without running it, so a file without `entries` is exactly that shape: the one
+type import, then one `export const interactions` whose value is a literal of objects, arrays, strings, numbers,
+booleans and `null`. No variable, function call, spread, template string or `satisfies`, and no second statement.
+What you write keeps to that in either form. A [page with section experiences](#a-page-with-section-experiences) also
+holds the export's section constants and the expressions that reference them, which you keep as they are.
 
 - `key` is a component id of this page's `structure.jsx`, and `selector` is `.<key>`, on the interaction and on each
   of its effects. An effect with a different `key` plays on that component (a click on `comp-btn` fading in `comp-card`).
@@ -79,6 +82,48 @@ then one `export const interactions` whose value is a literal of objects, arrays
   export again before the next edit.
 - Times are milliseconds. `fill: 'backwards'` keeps an entrance hidden until it plays.
 - The config has no `version`.
+
+## A page with section experiences
+
+A section can carry an experience: a section animation made in the Editor, with controls of its own. The export
+writes the `interactions.ts` of a page with one in the `entries` form, with an entry for each experience. Before the
+config, a constant holds the elements and controls an entry references; an entry that references none has no
+constant:
+
+```ts
+import type {IInteractionsServiceConfig} from '@wix/site-service-interactions'
+import type {ExperienceConstant} from '@wix/origami-runtime'
+
+const hero = {
+    elements: {self: 'comp-hero', title: 'comp-title'},
+    controls: {speed: {label: 'Speed', controlType: 'range', value: 800}}
+} satisfies ExperienceConstant
+
+export const interactions: IInteractionsServiceConfig = {
+    entries: [
+        {namespace: 'reactions', interact: {effects: {}, interactions: []}},
+        {
+            namespace: 'comp-hero',
+            interact: {
+                interactions: [
+                    {
+                        key: hero.elements.self,
+                        trigger: 'viewEnter',
+                        effects: [{key: hero.elements.title, duration: hero.controls.speed.value, namedEffect: {type: 'FadeIn'}}]
+                    }
+                ]
+            }
+        }
+    ]
+}
+```
+
+- Write your interactions in the `reactions` entry's `interact`, with the same `effects` and `interactions` as a file
+  without `entries`. When the file has no `reactions` entry, add one as the first entry.
+- Keep each section constant, every `@wix/origami-runtime` import and every other entry as the export wrote them:
+  `import type {ExperienceConstant}`, and `import {bind}` when a value goes through `bind(…)`. The import reads their
+  references, such as `hero.elements.title`, `hero.controls.speed.value` and `bind(hero.controls.speed, …)`, back into
+  the section's experience. Don't write a constant, a reference or `bind()` yourself.
 
 ## Vocabulary
 

@@ -5,7 +5,7 @@ Use one when a prop needs a value computed, formatted or converted, and no insta
 
 ## Generate it
 
-Without `packages/site-code/package.json`, get it as [Site code](../../wix-site-edit/SKILL.md#site-code) says. Then, from `packages/site-code`, signed in to the Wix CLI:
+Without `packages/site-code/package.json`, get it as described in [Site code](../../site-edit/README.md#site-code). Then, from `packages/site-code`, signed in to the Wix CLI:
 
 ```bash
 yarn wix generate --params '{"extensionType":"FUNCTION_LIBRARY","name":"my-functions"}'
@@ -20,7 +20,7 @@ Read both, then make them yours:
 
 1. Replace the sample with your functions, in `my-functions.ts` and in `functions` together.
 
-A page imports it from `@site/site-code/<name>`, `<name>` being the part of `type` after `companionApp.` ([Bindings and context](../../wix-site-edit/references/bindings.md#find-the-provider)).
+A page imports it from `@site/site-code/<name>`, `<name>` being the part of `type` after `companionApp.` (see [Find the provider](../../site-edit/references/bindings.md#find-the-provider)).
 
 ## Use it on a page
 
@@ -38,4 +38,4 @@ import { ctx, fn } from '@wix/origami-runtime'
 </MyContext>
 ```
 
-Where to import an installed library from, what a function returns for a rich-text prop, and the rest of `fn()`: [Bindings and context](../../wix-site-edit/references/bindings.md).
+Where to import an installed library from, what a function returns for a rich-text prop, and the rest of `fn()`: [Bindings and context](../../site-edit/references/bindings.md).

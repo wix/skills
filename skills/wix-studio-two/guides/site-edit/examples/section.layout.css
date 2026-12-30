@@ -39,11 +39,13 @@
 .s1-a {
     width: --spx(140);
     align-self: center;
+    order: 1;
     margin-right: --spx(12);
 }
 .s1-b {
     width: --spx(140);
     align-self: center;
+    order: 2;
 }
 @media (--variants-mqxfr2bo1) {
     .s1-ic {

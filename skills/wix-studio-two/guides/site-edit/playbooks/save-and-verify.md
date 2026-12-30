@@ -2,6 +2,8 @@
 
 Use this for a full-bundle import after any local change, to the msid the user supplied or had created at their request.
 
+If a calling skill supplies validation and save steps for this workspace, follow that sequence in full. For a standalone CLI import, follow the steps below.
+
 ## Validate local files
 
 Run `yarn lint` and `yarn tsc` (typecheck) from the workspace root after each change, and correct reported errors until both pass. `import-site` runs both, and a failure of either stops the import.
@@ -18,7 +20,7 @@ Run `yarn lint` and `yarn tsc` (typecheck) from the workspace root after each ch
 ## Local render
 
 - Optional: to inspect the site visually, build and run it with the export's package scripts (`yarn build` builds it).
-- A build error in a line you changed stops the work: report it, except S2-STACK-001 ([known limits](../references/supplement.md#known-limits)); one in the export's own lines is reported as [Validate local files](#validate-local-files) says. A failure in the running preview that your lines don't cause (blank text, a crash) is reported and does not change authored files.
+- A build error in a line you changed stops the work: report it; one in the export's own lines is reported as [Validate local files](#validate-local-files) says. A failure in the running preview that your lines don't cause (blank text, a crash) is reported and does not change authored files.
 - When you can run a headless browser, load each changed page at 1440px and 375px wide before reporting a new site, a redesign or a layout change done, and check for horizontal scroll, zero-height sections, broken images, clipped text, fonts and changed navigation; images lazy-load, so wait 2–3 s before judging an empty one.
 - If the renderer fails to build or display the bundle, stop the render attempt and report the command, package versions, exact diagnostic or visible symptom, affected files or components, and checks left unverified.
 - Preserve the original bundle and available logs or screenshots for reproduction.
@@ -28,7 +30,7 @@ Run `yarn lint` and `yarn tsc` (typecheck) from the workspace root after each ch
 ## Import behavior
 
 `wix origami import-site --site <msid> -d <site>` saves the bundle without publishing. It writes only the pages, popups and globals changed since the last export or import, keeps the ids of the site's pages, and prints its plan (`Add`, `Update`, `Delete`) as it applies it.
-The import compares the site folder with its sync point, which each export and import records: `git rev-parse --verify refs/origami/synced/<msid>` succeeds. Without it, the import writes every page, deletes the site's other pages and gives non-Home pages new ids; check it before every import and export the site again when it fails.
+The import compares the site folder with its sync point, which each export and import records. Without one it stops with `no_sync_point`: follow the steps it prints. If the `.env` names a different site, it goes on instead: it rewrites every page and deletes the site's others (not those in `skipped-pages.json`). Do that only if the user asks.
 A page or popup folder deleted locally deletes it on the site; a deleted global stays. Deleting an exported `src/global/pagesContext/index.ts` stops the import with `pages_context_deleted` before anything is written; to clear the popup on every page, keep it as `export default {} satisfies Pick<PageProps, 'autoOpenPopup'>` ([Popups](../references/popups.md#open-a-popup)). Before importing, run `git status` and restore any deleted page or popup folder the user did not ask to remove.
 A page the import adds gets a new id and may get new anchor ids: link to it by route ([links](../references/links-and-menu.md#links)), and to its Sections after the next export.
 When the import stops with `max is 10`, hold some changed or added page folders back with `git stash push -u -- <page folders>`, import, run `git stash pop`, and import again.

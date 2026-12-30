@@ -1,11 +1,11 @@
 ---
 name: editor-react-component
-description: Build a component when no line of `packages/site-app/component-catalog.md` names `{Name}` (and the type is not Page / PopupRoot / Section / Header / HeaderSection / Footer / FooterSection), when the user asks for a custom component, or to change a `companionApp` component. Use for a missing component or behavior on this exported site, or inside a Wix CLI app. Read the wix-app skill's references. If the catalog has the type under any module but `companionApp` and its wrapper is missing, fetch the wrapper — do not use this skill.
+description: Build a component when `wix origami component <words>` finds nothing that fits, or the command fails and no line of `packages/site-app/component-catalog.md` names `{Name}` (and the type is not Page / PopupRoot / Section / Header / HeaderSection / Footer / FooterSection), when the user asks for a custom component, or to change a `companionApp` component. Use for a missing component or behavior on this exported site, or inside a Wix CLI app. Read the wix-app skill's references. If the catalog has the type under any module but `companionApp`, use that component (print its card with `wix origami component <module>.{Name}`) and do not use this guide.
 ---
 
 # Editor React component
 
-The docs and scripts are in the `wix-app` skill of [wix/skills](https://github.com/wix/skills/tree/main/skills/wix-app). If that skill is installed, read its local files. If not, read them from `https://raw.githubusercontent.com/wix/skills/main/skills/wix-app/<path>`.
+Use the `wix-app` skill for its component guides and scanner. If the skill is unavailable, read the [official wix-app guide](https://raw.githubusercontent.com/wix/skills/main/skills/wix-app/SKILL.md).
 
 In those files, `<SKILL_ROOT>` is that `wix-app` directory (it contains `scripts/` and `references/`). Links such as `editor-react-component/ACCESSIBILITY.md` resolve under `references/`.
 
@@ -16,7 +16,7 @@ In those files, `<SKILL_ROOT>` is that `wix-app` directory (it contains `scripts
 
 ## This exported site
 
-0. Confirm no `<module>.{Name}` line is in `packages/site-app/component-catalog.md`. A `companionApp` line is this site's own component: to change it, edit its files under `packages/site-code/src/extensions/site/components/` and keep its `id`, registration and import, skip steps 2 and 4, and go on from step 3. A line of any other module: stop and fetch the wrapper ([origami-component-usage](../origami-component-usage/SKILL.md)). If there is no `packages/site-code/package.json`, get it as [Site code](../wix-site-edit/SKILL.md#site-code) says; when an import of this site has said "code import is not enabled for this site", stop and tell the user this site does not accept code imports.
+0. Search the site's components with `wix origami component <words>`; if the command fails, read `packages/site-app/component-catalog.md`. Build a new component only when neither the search nor any line of `component-catalog.md` names it. A `companionApp` component is this site's own: to change it, edit its files under `packages/site-code/src/extensions/site/components/` and keep its `id`, registration and import, skip steps 2 and 4, and go on from step 3. A component of any other module: stop and use it, as [Component usage](../component-usage/README.md) says. If there is no `packages/site-code/package.json`, get it as described in [Site code](../site-edit/README.md#site-code); when an import of this site has said "code import is not enabled for this site", stop and tell the user this site does not accept code imports.
 
 1. Read only the matching rows in `references/EDITOR_REACT_COMPONENT.md`. The reference policy in that file still applies: read the required and triggered docs, and do not expand scope.
 2. Generate it from `packages/site-code`, signed in to the Wix CLI:
@@ -27,7 +27,7 @@ In those files, `<SKILL_ROOT>` is that `wix-app` directory (it contains `scripts
 
    It writes `src/extensions/site/components/my-component/` (the component, its props, styles, preview, `my-component.extension.ts` with type `companionApp.MyComponent`, and `my-component.generated.ts`, which you do not edit) and registers it in `src/extensions.ts`. Replace the sample's props and markup with the component's own.
 3. Declare every package it imports in the `dependencies` of `packages/site-code/package.json` and run `yarn install` from the workspace root.
-4. Import it from `@site/site-code/<Name>` in `packages/site-app/src/pages/<page>/structure.jsx`, the way the page imports existing site-code components, and place it inside a Section ([pinned elements](../wix-site-edit/references/layout.md#pinned) aside), with a `className` and only the props that differ from its defaults. Style its parts in `style.css` with [inner-part selectors](../wix-site-edit/references/style.md#selectors).
+4. Import it from `@site/site-code/<Name>` in `packages/site-app/src/pages/<page>/structure.jsx`, the way the page imports existing site-code components, and place it inside a Section unless it is pinned (see [Pinned](../site-edit/references/layout.md#pinned)), with a `className` and only the props that differ from its defaults. Style its parts in `style.css` with inner-part selectors (see [Selectors](../site-edit/references/style.md#selectors)).
 
    Prefer a separate component for each piece that neither the catalog nor boxes, text and images can provide, each placed on its own in the Section, with the rest of the section in catalog elements, so the user can move and edit every part in the Editor. Build a whole section as one component only when its parts can't work apart.
 5. After the component is written, run the scanner from the wix-app skill (skip it, and say so, if the skill is not installed):
