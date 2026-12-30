@@ -1,0 +1,8 @@
+apiDoc:
+  title: Wix CMS Visitor Recipes
+
+  docs:
+    - file: ../../../skills/wix-site/references/cms/look-up-a-listing-and-its-details.md
+      title: Look Up a Listing and Its Details
+      docsEntry: https://dev.wix.com/docs/api-reference/business-solutions/cms
+      tags: [visitors]
