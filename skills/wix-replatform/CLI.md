@@ -111,12 +111,22 @@ byte counts.
 - `--delivery-mode management` migrates backend data; `website` migrates the frontend only;
   `management_and_website` performs both.
 - `--management-import-mode standard` uses the full discovery and mapping flow; `quick` uses a
-  bounded public adapter and plan. A quick import of a Shopify or WooCommerce store into a new site runs
-  as one command: `node scripts/quick-run.js <projectDir> --source-url <url> --platform shopify|woocommerce --site-type <type>`.
-- `--site-type headless|studio|harmony|studio2` chooses the type of a new destination site (with
-  `--destination new`). Headless is a website developed in code; Studio, Studio 2 and Harmony are
+  bounded public adapter and plan. A quick import of a Shopify or WooCommerce store, or the blog of a WordPress
+  site with no store, into a new site runs as one command: `node scripts/quick-run.js <projectDir> --source-url <url> --platform shopify|woocommerce|wordpress --site-type <type>`.
+  Its result holds `makeover`: whether to offer a new design for the store next. `node scripts/makeover-offer.js <projectDir>`
+  prints the same for any finished import.
+- `--site-type headless|harmony|studio2` chooses the type of a new destination site (with
+  `--destination new`). Headless is a website developed in code; Studio 2 and Harmony are
   websites designed in a Wix editor. A Studio 2 website is copied after the backend with the
-  `wix-studio2-editor` skill. There is no default: without it, a new-site run raises a
+  `wix-studio2-editor` skill. For a new site, `--branches` accepts only `studio2,studio2`, `studio2,studio2,studio2` or `harmony,studio2`.
+  The first entry replaces `--site-type` and each later entry adds a Studio 2 design sharing the same data.
+  A later Studio 2 branch can be built from a coded design instead of the first copy:
+  `node scripts/site-branches.js prepare --project-dir <dir> --index <n> --design <built folder|https address>` gives it its
+  own capture, records the design and names the branch "Makeover" (a refused rename is reported, not retried).
+  `node scripts/site-branches.js add --project-dir <dir> --design <built folder|https address>` puts such a branch on the list later,
+  also after an import that listed none, and `create` makes it. A store makeover's design must be finished.
+  `node scripts/site-catalog.js --project-dir <dir> --index <n>` saves the site's product and category addresses for it.
+  Lists other than the three above stop before setup. Use `--site-type` for one design. There is no default: without it, a new-site run raises a
   durable site-type request before anything is created. The type cannot be changed later.
 - `--notification-mute on|off` is valid only with `--destination existing:<site-id>`. `on`
   mutes all site notifications, including customer emails, until someone unmutes; the live
@@ -126,7 +136,7 @@ byte counts.
 - `--site-business-type store|bookings|other` is valid only with `--site-type harmony`. It
   records the business context for the run; it does not change how the site is created:
   Harmony always starts from the blank template (Harmony site generation is not used).
-- Before the first Studio or Harmony site is created, a request shows the account the Wix CLI
+- Before the first Harmony or Studio 2 site is created, a request shows the account the Wix CLI
   is logged into and the site name; nothing is created until that account is confirmed.
 - Destination recovery requests (uncertain creation, editor or publication checks) are
   answered like any other request; an answer only triggers one new bounded check, never a

@@ -545,10 +545,12 @@ async function importOrderHistoryUnlocked(wix, {
   // the target no longer has. Only a readable 404 proves absence; an unreadable gateway
   // response must not authorize Import Order, which can replace an existing order.
   let orderId = derivedId;
+  // The number the order has ON WIX: an adopted order keeps its own, whatever the source body says now.
+  let orderNumber = null;
   const readPacer = pacer || w.sharedTargetReadPacer(wix);
   const existsOnTarget = async (id) => {
     const read = await readPacer.read(() => w.getOrder(wix, id));
-    if (read.ok) return { exists: true };
+    if (read.ok) return { exists: true, number: read.value?.number ?? null };
     if (read.error && read.error.status === 404 && read.error.outcomeKnown !== false) return { exists: false };
     return { exists: null, error: read.error };
   };
@@ -576,12 +578,14 @@ async function importOrderHistoryUnlocked(wix, {
     orderId = candidateId;
     if (known && orderId !== derivedId) findings.push({ code: 'order-id-from-crosswalk', sourceId: String(sourceId), orderId });
     outcomes.order = ORDER_OUTCOMES.ALREADY_IMPORTED;
+    orderNumber = probe.number;
     if (!known) {
       // The crosswalk had lost it; adopt it.
       try { await crosswalk.set(sourceId, orderId); } catch (error) { errors.crosswalk = describeError(error); }
     }
   } else {
     let derivedExists = false;
+    let derivedNumber = null;
     if (known) {
       // The crosswalk points at an order the target no longer has -- a cleared migration, or a
       // stale row. Before importing under the derived id, ask whether THAT order already exists:
@@ -595,12 +599,14 @@ async function importOrderHistoryUnlocked(wix, {
         return { orderId: null, derivedId, outcomes, findings, errors, paymentId: null, invoice: null };
       }
       derivedExists = derivedProbe.exists === true;
+      derivedNumber = derivedProbe.number ?? null;
       findings.push(derivedExists
         ? { code: 'order-crosswalk-row-stale', sourceId: String(sourceId), previousOrderId: String(known), orderId: derivedId }
         : { code: 'order-reimported-after-deletion', sourceId: String(sourceId), previousOrderId: String(known) });
     }
     if (derivedExists) {
       orderId = derivedId;
+      orderNumber = derivedNumber;
       outcomes.order = ORDER_OUTCOMES.ALREADY_IMPORTED;
     } else {
       try {
@@ -658,6 +664,7 @@ async function importOrderHistoryUnlocked(wix, {
           findings.push({ code: 'order-id-not-derived', sourceId: String(sourceId), orderId, derivedId });
         }
         outcomes.order = ORDER_OUTCOMES.IMPORTED;
+        orderNumber = imported.number ?? order.number ?? null;
         // One drop finding per removed path, only once the order landed without it. Field and
         // reason, never the value, the member id or the rejection's wording.
         const kinds = new Map(orderContactFields().map((field) => [field.targetPath, field.kind]));
@@ -845,7 +852,7 @@ async function importOrderHistoryUnlocked(wix, {
     }
   }
 
-  return { orderId, derivedId, outcomes, findings, errors, paymentId, invoice };
+  return { orderId, orderNumber: orderNumber == null ? null : String(orderNumber), derivedId, outcomes, findings, errors, paymentId, invoice };
 }
 
 // A crosswalk over the project's own state/crosswalk/crosswalk.ndjson, in the row shape and key

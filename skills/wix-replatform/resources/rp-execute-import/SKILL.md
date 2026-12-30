@@ -631,6 +631,19 @@ so. A voucher spent at source since the import is neither a new record nor a cha
 anything `selectRerunRecords` compares. That obligation is workflow step 6b, it is separate,
 and it is deadlined at cutover.
 
+**Order numbers.** Every order pass, first or later, ends by telling Wix the highest imported
+order number, so the next order placed on Wix continues from it, and by listing numbers that an
+imported order shares with an order placed on Wix (`execution/order-numbers.json`, shown in the
+completion report). Do not call the counter API yourself. Orders already imported are never
+changed. While both stores sell, both hand out the same next numbers, so run the last import
+after the source store stops taking orders.
+
+**Supported importers only.** First run the importer's `--describe`. If its
+`unsupportedSelectionModes` names `rerun` (the WordPress/CSV project adapter does), catch-up is
+not available for this import: tell the user that new and changed records since the import are
+not carried over and give the declared reason. Do not run a full pass or `--missing-only` as a
+substitute; neither catches up changed records.
+
 **Selection.** Refresh the agreed scope and bucket it against the crosswalk with
 `lib/import-recovery.js`'s `selectRerunRecords` — create missing, skip unchanged, update
 changed, and report `unknown` where there is no usable comparison evidence. The pre-existing
@@ -871,6 +884,10 @@ adds the heartbeats as `rp-import-codegen` describes. It prints one JSON line an
 Read results with `write-log-summary.js`, never the raw ledger.
 
 ### Entity-by-entity QA is mandatory before treating an import phase as done
+
+Quick mode: `quick-run` performs this check by scripted reconciliation and writes its own attestation;
+it ends `completed_with_issues` on a mismatch. Do not dispatch a QA subagent for quick mode.
+The independent QA actor requirements below apply to standard mode.
 
 `wix-replatform`'s router requires a phase-level QA pass at the end of the import phase (its
 "Route before acting" step 5). On non-Codex hosts, this is a dedicated QA subagent; on a
@@ -1521,6 +1538,21 @@ invented outcomes. Once the importer has exited, the existing Migration review s
 under the same canonical owner and retained capture IDs. Read actual import boundaries
 before enrichment; incomplete deferred scope is not a failure of unrelated resolved scope.
 All-deferred/no-importer runs retain ledger/handoff facts and report publication unavailable.
+
+## Product tags saved by a quick pass
+
+On a standard continuation after a quick pass, when `quick-mode/deferred-product-tags.json` exists,
+run `node scripts/quick-deferred-tags.js --project-dir <projectDir>` after `run-import.js` has
+finished every import task (its `execution/completion-report.json` is already written) and before
+the migration completion step. It adds the saved tags to the products the
+quick pass made: a tag the site already has (case ignored) is reused, the rest are created once, and
+each product's saved tags are added to the public tags it already has. It may write only product tags
+and the tags of products in the quick crosswalk, and a rerun sends nothing new. Its result is
+`quick-mode/deferred-product-tags-applied.json`: report its product counts, any failed rows, and
+`tags.leftOutForSiteLimit` (tags Wix refused because the site holds no more; also in
+`execution/quick-limit-recoveries.ndjson`). Product tags are not shown on the storefront, so none of
+this is a cutover item. Generated importers never do this step: their adopt-only product task writes
+nothing.
 
 ## Discovered-set outcome handoff
 

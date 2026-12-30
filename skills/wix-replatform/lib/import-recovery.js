@@ -102,6 +102,13 @@ function sourceStableKey(sourceSystem, sourceEntityType, sourceId) {
   return `${sourceSystem}:${sourceEntityType}:${sourceId}`;
 }
 
+// The journal and the crosswalk may key a record differently (an order's journal row carries the
+// binding key `order:<id>`, its crosswalk row `<sourceSystem>:order:<id>`): `stableKeyOf` names
+// the journal key, `crosswalkKeyOf(record)` the crosswalk key. Both default to the canonical key.
+function crosswalkKeyOf(options, record, stableKey) {
+  return options.crosswalkKeyOf ? options.crosswalkKeyOf(record) : stableKey;
+}
+
 function defaultSourceId(record) {
   return record && (record.id ?? record.ID ?? record.sourceId);
 }
@@ -207,12 +214,12 @@ function selectRerunRecords(records, options = {}) {
       excluded.push({ record, reason: 'missing_source_id' });
       continue;
     }
-    const stableKey = sourceStableKey(sourceSystem, sourceEntityType, String(sourceId));
+    const stableKey = options.stableKeyOf ? options.stableKeyOf(String(sourceId)) : sourceStableKey(sourceSystem, sourceEntityType, String(sourceId));
     if (inScope && !inScope(record)) {
       outOfScope.push({ sourceStableKey: stableKey, reason: 'excluded_by_accepted_scope' });
       continue;
     }
-    const crosswalkRow = crosswalkBySource[stableKey] || null;
+    const crosswalkRow = crosswalkBySource[crosswalkKeyOf(options, record, stableKey)] || null;
     const latestAttempt = attemptsBySource[stableKey] || null;
     const decision = rerunDecision({
       crosswalkRow,
@@ -334,9 +341,9 @@ function selectImportRecords(records, options = {}) {
       excluded.push({ record, reason: 'missing_source_id' });
       continue;
     }
-    const stableKey = sourceStableKey(sourceSystem, sourceEntityType, String(sourceId));
+    const stableKey = options.stableKeyOf ? options.stableKeyOf(String(sourceId)) : sourceStableKey(sourceSystem, sourceEntityType, String(sourceId));
     const sourceType = getSourceType(record);
-    const existing = crosswalkBySource[stableKey] || null;
+    const existing = crosswalkBySource[crosswalkKeyOf(options, record, stableKey)] || null;
     const latestAttempt = attemptsBySource[stableKey] || null;
 
     if (filters.sourceType && String(sourceType) !== String(filters.sourceType)) {
@@ -1096,6 +1103,12 @@ const REQUIRED_SELECTION_MODES = [
   'rerun',
 ];
 
+// The one required mode an importer may declare it does not support, with a reason, in
+// `unsupportedSelectionModes` instead of listing it. Every other mode stays mandatory. A
+// declared-unsupported mode must refuse before its pass starts; it is never substituted by
+// another mode (missing-only and a full pass do not compare source versions).
+const DECLARABLE_UNSUPPORTED_SELECTION_MODES = ['rerun'];
+
 // Project-relative, forward-slashed. These are the paths the shared helpers actually write, so
 // a descriptor that names something else describes an importer keeping a private ledger.
 const REQUIRED_LEDGER_PATHS = {
@@ -1122,8 +1135,25 @@ function assertGeneratedImporterContract(descriptor, {mappingPlan=null,projectDi
   if (!modes) {
     problems.push('selectionModes must be an array of mode names');
   } else {
+    const declared = descriptor.unsupportedSelectionModes;
+    const unsupported = new Set();
+    if (declared !== undefined && !Array.isArray(declared)) {
+      problems.push('unsupportedSelectionModes must be an array of { mode, reason }');
+    }
+    for (const row of Array.isArray(declared) ? declared : []) {
+      const mode = row && row.mode;
+      if (!DECLARABLE_UNSUPPORTED_SELECTION_MODES.includes(mode)) {
+        problems.push(`selection mode ${JSON.stringify(mode)} cannot be declared unsupported; only ${DECLARABLE_UNSUPPORTED_SELECTION_MODES.join(', ')} may`);
+      } else if (typeof row.reason !== 'string' || !row.reason.trim()) {
+        problems.push(`unsupported selection mode ${mode} must state its reason`);
+      } else if (modes.includes(mode)) {
+        problems.push(`selection mode ${mode} is both listed and declared unsupported`);
+      } else {
+        unsupported.add(mode);
+      }
+    }
     for (const mode of REQUIRED_SELECTION_MODES) {
-      if (!modes.includes(mode)) {
+      if (!modes.includes(mode) && !unsupported.has(mode)) {
         problems.push(`missing selection mode: ${mode}`);
       }
     }
@@ -1170,6 +1200,7 @@ module.exports = {
   landedUnverified,
   GENERATED_IMPORTER_CONTRACT_VERSION,
   REQUIRED_SELECTION_MODES,
+  DECLARABLE_UNSUPPORTED_SELECTION_MODES,
   REQUIRED_LEDGER_PATHS,
   assertGeneratedImporterContract,
   recoveryLogPath,

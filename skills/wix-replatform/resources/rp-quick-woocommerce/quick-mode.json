@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "quick-woocommerce",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "platform": "woocommerce",
   "minimumProbeConfidence": "high",
   "requiredProbeStrategies": [
@@ -9,6 +9,8 @@
     "wp.posts"
   ],
   "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-mode.json",
+  "sourceUrlKey": "WP_BASE_URL",
   "entities": [
     {
       "id": "product_category",
@@ -89,6 +91,8 @@
     "unreferenced-media": "source-scope.unreferenced-media"
   },
   "setupOperations": [
-    "blog-fallback-author"
+    "blog-fallback-author",
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
   ]
 }

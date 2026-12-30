@@ -188,16 +188,32 @@ function buildQuickWooCommerceRegional({ products = null, page = null, generated
   const currency = first
     ? { value: text(first.prices.currency_code).toUpperCase(), evidence: currencyEvidence }
     : { reason: Array.isArray(products) ? 'not-exposed' : 'unreadable', evidence: currencyEvidence };
-  const languageEvidence = 'storefront page <html lang>';
-  const language = htmlLanguage(page && page.html);
   return buildSourceRegional({
     adapter: 'quick-woocommerce',
     generatedAt,
     currency,
     timeZone: inferTimeZone({ country: null, gmtOffset: null, evidence: 'quick WooCommerce public reads (no time zone or country)' }),
-    primaryLanguage: language
-      ? { ...language, evidence: languageEvidence }
-      : { reason: page ? 'not-exposed' : 'unreadable', evidence: languageEvidence },
+    primaryLanguage: pageLanguage(page),
+  });
+}
+
+// The home page's `<html lang>`, or an explicit unknown.
+function pageLanguage(page) {
+  const evidence = 'storefront page <html lang>';
+  const language = htmlLanguage(page && page.html);
+  return language ? { ...language, evidence } : { reason: page ? 'not-exposed' : 'unreadable', evidence };
+}
+
+// A WordPress site with no store: the home page only. There is no price, so the currency is an
+// unknown (setup keeps the site's own when the plan writes nothing priced); the time zone is the same
+// "keep the site's own zone" inference as quick WooCommerce.
+function buildQuickWordPressRegional({ page = null, generatedAt } = {}) {
+  return buildSourceRegional({
+    adapter: 'quick-wordpress',
+    generatedAt,
+    currency: { reason: 'not-exposed', evidence: 'no store: a WordPress site with no store states no currency' },
+    timeZone: inferTimeZone({ country: null, gmtOffset: null, evidence: 'quick WordPress public reads (no time zone or country)' }),
+    primaryLanguage: pageLanguage(page),
   });
 }
 
@@ -215,4 +231,5 @@ module.exports = {
   buildWordPressRegional,
   htmlLanguage,
   buildQuickWooCommerceRegional,
+  buildQuickWordPressRegional,
 };

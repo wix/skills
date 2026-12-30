@@ -29,6 +29,11 @@ function receiptIsCurrent(projectDir, siteId, verification, row) {
   return core.SETTINGS.every((field) => row.regional.fields?.[field]?.verified === true);
 }
 
+function unstatedIsSite(projectDir) {
+  const adapter = sr.readSourceRegionalSync(projectDir)?.adapter;
+  return Boolean(adapter && require('./quick-platforms.js').byAdapterId(adapter)?.unstatedRegional === 'site');
+}
+
 function regionalDependency({ projectDir, siteId, entityRefs }) {
   const refuse = (code, extra = {}) => ({ ok: false, gated: true, code, ...GATE_CODES[code], ...extra });
   try {
@@ -44,7 +49,11 @@ function regionalDependency({ projectDir, siteId, entityRefs }) {
   const fields = row.regional.fields || {};
   const keptFields = [];
   const affectedRefs = new Set();
-  if (fields.currency?.action === 'kept') {
+  // The site's own currency, kept because the plan writes nothing priced, never prices a record either.
+  // An adapter whose source states no currency and whose contract says such a setting is the site's
+  // own (`unstatedRegional: "site"`, a product file) prices its records in the site's currency.
+  const pricesInSiteCurrency = fields.currency?.action === 'kept-site-default' && unstatedIsSite(projectDir);
+  if (fields.currency?.action === 'kept' || (fields.currency?.action === 'kept-site-default' && !pricesInSiteCurrency)) {
     keptFields.push('currency');
     for (const ref of parts.moneyBearingRefs) affectedRefs.add(ref);
   }

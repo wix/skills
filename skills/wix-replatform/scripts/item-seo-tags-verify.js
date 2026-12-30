@@ -146,7 +146,7 @@ async function main() {
       ),
     });
     draftPostId = draft.id;
-    await publishDraftPost(wix, draftPostId);
+    await publishDraftPost(wix, draftPostId, { memberId });
 
     const setResult = await bulkSetItemSeoTags(
       wix,

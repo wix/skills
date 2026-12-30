@@ -108,8 +108,40 @@ function normalizeBaseUrl(input) {
   return input.replace(/\/+$/, '');
 }
 
+// A site hosted on WordPress.com at `<name>.wordpress.com` serves no `/wp-json/` on its own address
+// (verified live 2026-12-20). Its public content is the same WP REST data at WordPress.com's
+// public API, with the site inserted after the namespace:
+//   <site>/wp-json/wp/v2/posts  ->  https://public-api.wordpress.com/wp/v2/sites/<site>/posts
+// Only the host decides, so the answer is the same for discovery, the generated reader and quick mode.
+const WPCOM_PUBLIC_API = 'https://public-api.wordpress.com';
+const WPCOM_RESERVED_HOSTS = new Set(['wordpress.com', 'www.wordpress.com', 'public-api.wordpress.com']);
+
+/** The WordPress.com site name (its host) when the source is a `*.wordpress.com` address, else null. */
+function wordpressComSite(baseUrl) {
+  let host;
+  try { host = new URL(baseUrl).hostname.toLowerCase(); } catch { return null; }
+  if (WPCOM_RESERVED_HOSTS.has(host) || !/^[a-z0-9-]+(\.[a-z0-9-]+)*\.wordpress\.com$/.test(host)) return null;
+  return host;
+}
+
+/**
+ * The URL of a WP REST route (without `/wp-json`, e.g. `/wp/v2/posts`) for this source: the site's
+ * own `/wp-json` route, or WordPress.com's public API for a `*.wordpress.com` site. A route whose
+ * namespace is not two segments (`/wc/store/v1/...`) or the bare index has no known WordPress.com
+ * address and keeps the site's own `/wp-json` one.
+ */
+function wpRestUrl(baseUrl, routePath = '') {
+  const site = wordpressComSite(baseUrl);
+  const segments = String(routePath).split('/').filter(Boolean);
+  if (site && segments.length >= 2 && /^v\d+$/.test(segments[1])) {
+    const rest = segments.slice(2).join('/');
+    return new URL(`${WPCOM_PUBLIC_API}/${segments[0]}/${segments[1]}/sites/${site}${rest ? `/${rest}` : ''}`);
+  }
+  return new URL(`${normalizeBaseUrl(baseUrl)}/wp-json${routePath}`);
+}
+
 function buildApiUrl(baseUrl, routePath, query = {}) {
-  const url = new URL(`${normalizeBaseUrl(baseUrl)}/wp-json${routePath}`);
+  const url = wpRestUrl(baseUrl, routePath);
   for (const [key, value] of Object.entries(query)) {
     if (value === undefined || value === null || value === '') {
       continue;
@@ -430,6 +462,9 @@ module.exports = {
   retryAfterMs,
   buildHeaders,
   normalizeBaseUrl,
+  WPCOM_PUBLIC_API,
+  wordpressComSite,
+  wpRestUrl,
   buildApiUrl,
   fetchJson,
   // NOTE what is deliberately NOT here: the undenied transport, under any name. The gateway

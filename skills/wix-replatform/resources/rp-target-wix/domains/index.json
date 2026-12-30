@@ -226,7 +226,7 @@
           "classification": "native-plus-cms",
           "reliabilityStatus": "partially-reliable",
           "reliabilityFlags": [],
-          "summary": "Never route historical orders through createOrder — it decrements inventory, emails the buyer, and auto-creates contacts; importOrder is the only import-safe writer."
+          "summary": "VERIFIED LIVE 2026-12-24: importing orders never moves Wix's order number counter, and the first order placed on a new store is 10001 whatever was imported. The toolkit sets the counter at the end of every order pass (lib/order-numbers.js, POST /ecom/v1/orders/import/set-order-number-counter): the counter is the LAST number used, so 500 makes the next order 501. A lower value is refused with 428 CANNOT_SET_LOWER_ORDER_NUMBER_COUNTER, which means Wix is already past the import; never send allowLowerCounter. The entity choice order-number-counter (continue, or leave) turns it off."
         },
         "pickup-location": {
           "path": "domains/ecom/entities/pickup-location.json",
@@ -1222,9 +1222,6 @@
     ],
     "Tags API scoped to product FQDN": [
       "stores/product-tag"
-    ],
-    "Stores Catalog V1 Products": [
-      "stores/product"
     ],
     "Stores Catalog V3 Products": [
       "stores/product"

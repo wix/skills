@@ -1,0 +1,66 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-csv",
+  "version": "1.0.0",
+  "platform": "csv",
+  "crosswalk": "state/crosswalk/quick-csv.json",
+  "sourceUrlKey": "CSV_FILES",
+  "sourceInput": "files",
+  "fileLinks": true,
+  "existingSite": true,
+  "unstatedRegional": "site",
+  "publicAuth": "none",
+  "sourceApi": "local-csv-files",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "the category columns of the product file: each distinct last level",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "the product rows of the file, variant rows grouped under their product",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "product-tags",
+    "category-nesting",
+    "inventory-quantities",
+    "customers",
+    "orders",
+    "discounts",
+    "gift-cards",
+    "pages",
+    "blogs",
+    "reviews",
+    "non-product-files"
+  ],
+  "excludedCapabilities": {
+    "product-tags": "source-scope.product-tags",
+    "category-nesting": "source-scope.category-nesting",
+    "inventory-quantities": "commerce.inventory",
+    "customers": "crm.contact",
+    "orders": "commerce.orders",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "pages": "source-scope.pages",
+    "blogs": "content.blog-post",
+    "reviews": "commerce.product-reviews",
+    "non-product-files": "source-scope.non-product-files"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ]
+}

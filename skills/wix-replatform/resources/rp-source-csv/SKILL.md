@@ -8,6 +8,10 @@ description: >-
 
 # rp-source-csv
 
+A file of products is a quick-mode source: `resources/rp-quick-csv/` reads it with fixed code
+(using this skill's parser, fingerprint and vendor profiles) and the shared quick writer imports it.
+What follows is the standard path, for a file of other records.
+
 CSV **source adapter**. Owns every CSV-specific detail the platform-agnostic skills must not
 hardcode: how to parse a file, how to identify which vendor produced it, how its rows group
 into entities, how a set of files resolves into entity streams, and what a generated reader

@@ -1481,7 +1481,9 @@ async function withStateLock(projectDir, fn, { script, reentrant = false } = {})
           try {
             await fs.link(quarantine, holderPath);
           } catch (restoreError) {
-            if (!restoreError || restoreError.code !== 'EEXIST') throw restoreError;
+            // EEXIST: another contender restored it. ENOENT: the live takeover finished and
+            // removed its quarantine first. Either way the refusal below is the right answer.
+            if (!restoreError || (restoreError.code !== 'EEXIST' && restoreError.code !== 'ENOENT')) throw restoreError;
           }
         }
         throw lockOwnerError(`PID ${quarantined.pid} (quarantined holder ${entry})`, lockPath);

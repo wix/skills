@@ -1,13 +1,15 @@
 {
   "schemaVersion": 1,
   "id": "quick-shopify",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "platform": "shopify",
   "minimumProbeConfidence": "high",
   "requiredProbeStrategies": [
     "shopify.products"
   ],
   "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-shopify.json",
+  "sourceUrlKey": "SHOPIFY_STORE_URL",
   "sourceApi": "storefront-graphql-tokenless",
   "storefrontApiVersion": "2026-10",
   "entities": [
@@ -120,5 +122,9 @@
     "apps": "source-scope.apps",
     "private-content": "source-scope.private-content",
     "collection-ordering": "source-scope.collection-ordering"
-  }
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ]
 }

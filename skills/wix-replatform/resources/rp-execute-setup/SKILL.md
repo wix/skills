@@ -40,12 +40,12 @@ verification/provisioning begins. If the strategy is `new` and no site has been 
 yet, halt to needs-user and route back to the site-creation step rather than asking for an
 existing site ID.
 
-**Studio/Harmony destinations.** A new Editor site is bound only after
+**Harmony and Studio 2 destinations.** A new Editor site is bound only after
 `orchestration/destination.json` is `verified` (actual editor and an `unpublished` readback).
 Setup treats it like any new site: mint `WIX_AUTH_TOKEN` for that `WIX_SITE_ID` through
 `mint-token.sh`, confirm it with a harmless target read before the first write, mute site
 notifications first (`WIX_SITE_STRATEGY=new` regardless of site type), and install/verify
-every required app — never infer installed apps, Catalog version or backend readiness from the
+every required app — never infer installed apps or backend readiness from the
 editor type or template. Never publish the Editor site; its website and publication remain
 operator handoff items.
 
@@ -70,22 +70,25 @@ destination hand-off asks the site owner to confirm each app's pages. The route 
 temporary workaround for an eCommerce feature closed on Harmony: re-check both once it reopens.
 
 **An install that Wix has not proven stops setup, and you ask the user.** An install call that the service ends with a timeout
-or a server error, or that drops, after running 25 s or more is sent again by setup itself (three calls in all, the repeat going out about 50 s after the failed call was sent; the
-install service's own 30 s limit can end a call while the install finishes). An HTTP 409 "an installation is
-already in progress" (another install still holds the site, often a new one) is waited out by setup itself: it
-waits 15, 20, then 25 s, reads the list again and sends only the apps still missing, at most four calls, its waits
-ending within 75 s of the first such call; do not ask the user while it waits. An install that still has no answer or is still refused
+or a server error, or that drops, after running 25 s or more makes setup read the installed-apps list every 5 s.
+It sends nothing for that app until it is listed or 180 s have passed since it was sent; then it sends one
+confirming call (at most three calls without an answer). An HTTP 409 "an installation is already in progress"
+on that confirming call means setup reads the list and confirms again every 5 s, within 75 s of the first such
+call. For any other app, that whole-call 409 keeps the 15, 20, then 25 s waits, reading the list again and sending
+only the apps still missing, at most four calls within 75 s. Do not ask the user while setup waits. An install that still has no answer or is still refused
 then, or leaves the app off the installed-apps list, ends the step with
 `APP_INSTALL_OUTCOME_UNCERTAIN` or `APP_INSTALL_NOT_VERIFIED` (a login that expires mid-call is the exception,
 below). The app may then be missing from
 Business Manager and the editor even though the site's app list shows it on the editor route (the list says
-"on the site", never "installed"). On Harmony, setup writes every app
-down in `setup/harmony-app-pages.json` (`unconfirmed`) before it sends the call and clears it only once proven,
-so any stop leaves it there. The one exception is a call Wix refused as a whole with HTTP 409 "an installation
+"on the site", never "installed"). On Harmony and Studio 2, setup writes every app
+down in `setup/harmony-app-pages.json` (`unconfirmed`) with the time the call was sent before it sends the call,
+and clears it only once proven, so any stop leaves it there. A restarted run waits only the remainder of that
+180 s window instead of sending a second install at once. Studio 2 writes only `unconfirmed` rows; it creates no
+page-confirmation action. The one exception is a call Wix refused as a whole with HTTP 409 "an installation
 is already in progress": Wix installed nothing for it, so the apps only that call wrote down leave the record again, and an app
-an earlier call or run left unproven stays. Tell the
+an earlier call or run left unproven stays with its earlier send time (a refused call does not count as a send). Tell the
 user in plain words what happened and ask whether to retry. **Never run setup again on your own.** When
-the user says retry, run setup again: it sends every recorded app to Wix again even if listed, and every wanted app not yet listed, and a
+the user says retry, run setup again: it continues the recorded wait and confirms every recorded app with Wix even if listed, installs every other wanted app not yet listed, and a
 Wix "installed" answer clears the record. A retry that is refused stops again with Wix's own words. Put
 the blocker's `diagnostic` object on the last line of your question, unchanged, as one line of JSON. When
 the run is in Wix's managed migration sandbox, the sandbox's site-import service (`com.wixpress.ecom.bix-site-import`)
@@ -105,9 +108,6 @@ everything in it as pre-existing state to work around rather than a blank slate:
 - **Never delete or recreate an entity to "fix" a mismatch.** A collection whose schema
   differs from what the mapping expects is a `blocked` requirement with a remediation note
   — the owner decides, not this skill.
-- **A `V1_CATALOG` verdict is terminal here.** The replacement-site recovery in
-  `resources/rp-destination/` applies only to a site this run scaffolded. Record the
-  blocker, write nothing to Stores, halt to needs-user.
 - **When the approved plan requests a CMS mirror, provision the on-site `ImportCrosswalk`
   collection** (see "Import crosswalk CMS mirror" below). Whether a mirror is requested at all
   is the owner's call and the mapper's setting — it is optional by design. Once it *has* been
@@ -231,7 +231,7 @@ after every bound setup step passes; successful partial setup never unlocks a de
 Every passed requirement in the receipt carries `verification: { method, checkedAt, observed }`
 for the check `execute-setup.js` actually ran — for example `status-read` (mute state read
 back), `installed-apps-read` or `install-response` (an install with no read-back),
-`collection-read`, `catalog-version-read`. The shared validator rejects a passed row without
+`collection-read`. The shared validator rejects a passed row without
 a known method, a valid timestamp and an observed-state object. A receipt written before
 these fields existed is invalid: re-run setup; never add the fields by hand.
 
@@ -338,7 +338,7 @@ Concrete mechanisms:
        appear while it deletes, the step is blocked with `CATALOG_NOT_SETTLED` before (or
        instead of further) deletes; re-run setup to finish.
      - The record is written before any delete call, so a crash or failed check keeps it.
-     - On a site this run created (destination receipt `verified`, `strategy: new`), it
+     - On a site this run created (destination receipt `created` or `verified`, `strategy: new`), it
        deletes exactly the `install_seeded` items, keeping the built-in `All Products`
        category, then reads the catalog again and records each id as `deleted` or
        `delete_failed`. It asks nothing. On any other site it deletes nothing: a reinstall
@@ -351,6 +351,11 @@ Concrete mechanisms:
        prices or customer data). The step's `installed-apps-read` check carries
        `observed.catalogBaseline` with the file's digest and counts. If a catalog read fails
        the step is blocked with `CATALOG_BASELINE_UNREADABLE`.
+     - Wix can add the samples after these reads agree (live: about 90 s after the install).
+       Quick mode then records and deletes them before it matches categories or products
+       (`appeared_after_setup`: on a site this run created, not in any record, created before
+       setup began); if it cannot read the catalog it stops with `CATALOG_SWEEP_UNREADABLE`
+       and a re-run reads it again. The standard import does not look for them.
      - Never delete products or categories by hand or with a project-local script. A dry run
        makes no delete call.
   - **Ground `appDefId` from the official "Apps Created by Wix" table**
@@ -358,12 +363,8 @@ Concrete mechanisms:
     NOT from a docs *example* — e.g. the install-app example uses
     `1380b703-…`, which is **Wix eCommerce**, not Blog. Installing the wrong app on a
     live site is a real hazard; verify the ID maps to the app you intend.
-  - **Installing Wix Stores on a site this run created provisions Catalog V3
-    unconditionally** — Catalog V3 is now guaranteed at provisioning regardless of
-    scaffold template, so there is no
-    verification step here for that case. This does not apply to an existing site this
-    run did not create — see "A `V1_CATALOG` verdict is terminal here" above for that
-    case, which is unchanged.
+  - **Every Wix Stores site is on Catalog V3** — a site this run created and an existing
+    one alike — so there is no catalog-version verification step.
 - **Wix Data / CMS collections (the `WDE0110: Wix Code not enabled` case).** Enable Wix
   Data by **installing the Wix Data app `appDefId e593b0bd-b783-45b8-97c2-873d42aacaf4`**
   via the App Installation API (same `/install` body shape as any other app; it also

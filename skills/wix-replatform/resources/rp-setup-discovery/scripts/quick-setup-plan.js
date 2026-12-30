@@ -17,13 +17,12 @@ async function targetSiteType(projectDir) {
   const entry = decisions && decisions.targetSiteType;
   return entry && typeof entry === 'object' ? entry.value || null : entry || null;
 }
-function requirementsFor(plan, strategy, muteInEffect, siteType, sourceFeatures = []) {
+function requirementsFor(plan, muteInEffect, siteType, sourceFeatures = []) {
   const capabilities = new Set(plan.requiredWixCapabilities || []);
   const hasPosts = (plan.entities || []).some((entity) => entity.id === 'post');
   const result = [];
   if (muteInEffect) result.push({ id: 'mute-site-notifications', order: 10, severity: 'blocker', automation: 'automatable', expected: 'site notifications are muted', verification: 'getSiteMuteState returns muted=true' });
   if (capabilities.has('stores')) result.push({ id: 'wix-stores', order: 20, severity: 'blocker', automation: 'automatable', expected: 'Wix Stores is installed', verification: 'app installation state is enabled' });
-  if (capabilities.has('stores') && strategy === 'existing') result.push({ id: 'stores-catalog-v3', order: 30, severity: 'blocker', automation: 'automatable', expected: 'catalogVersion is V3_CATALOG', verification: 'GET /stores/v3/provision/version' });
   if (capabilities.has('blog')) result.push({ id: 'wix-blog', order: 40, severity: 'blocker', automation: 'automatable', expected: 'Wix Blog is installed', verification: 'app installation state is enabled' });
   // A Studio 2 copy follows the source: each feature the source home page shows that a Wix app does gets
   // that app before the copy's export. No feature found, no app.
@@ -48,10 +47,13 @@ async function main() {
   const mute = await require('../../../lib/notification-mute.js').readNotificationMute(projectDir);
   if (mute.errors.length) throw new Error(`notification mute config is invalid: ${mute.errors.map((error) => error.code).join(', ')}`);
   if (mute.needsAnswer) throw new Error('the operator has not answered whether to mute this existing site\'s notifications (decision notificationMute); ask at intake before setup discovery');
-  const siteType = await targetSiteType(projectDir);
+  // Apps belong to the site: a Studio 2 branch (--branches) needs the same feature apps as a Studio 2 site.
+  const branches = await require('../../../lib/site-branches.js').readBranches(projectDir);
+  const anyStudio2 = Boolean(branches && Array.isArray(branches.branches) && branches.branches.some((entry) => entry.type === 'studio2'));
+  const siteType = anyStudio2 ? 'studio2' : await targetSiteType(projectDir);
   // Only a Studio 2 copy reads the source's features; its record is setup/source-features.json.
-  const sourceFeatures = siteType === 'studio2' ? (await readSourceFeatures(projectDir, { source: plan.sourceUrl || null })).features : [];
-  const requirements = requirementsFor(plan, strategy, mute.inEffect === true, siteType, sourceFeatures);
+  const sourceFeatures = siteType === 'studio2' ? (await readSourceFeatures(projectDir, { source: plan.sourceUrl || null, sourceIsBase: true })).features : [];
+  const requirements = requirementsFor(plan, mute.inEffect === true, siteType, sourceFeatures);
   const generatedAt = new Date().toISOString();
   const common = { schemaVersion: 1, generatedAt, managementImportMode: 'quick', adapter: plan.adapter, sourcePlan: 'quick-mode/plan.json', siteStrategy: strategy, requirements };
   await writeJson(path.join(projectDir, 'setup', 'setup-plan.json'), { ...common, steps: requirements.map((requirement) => ({ ...requirement, action: requirement.id })) });

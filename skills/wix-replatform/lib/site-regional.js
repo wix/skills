@@ -125,6 +125,18 @@ function stepConfiguresSiteRegional(step, declaredList) {
   return (declaredList || []).some((item) => item && item.kind === 'siteLocale' && (item.setupStepId === step.id || item.id === step.id));
 }
 
+// A quick plan that writes nothing priced does not need the source's currency: the site keeps its own,
+// as it keeps its own time zone. Fail closed: no quick plan, an entity with no target, or a target not
+// yet classified all need the currency.
+function quickPlanWritesNoMoney(projectDir) {
+  const plan = readJsonSync(path.join(projectDir, 'quick-mode', 'plan.json'));
+  const entities = plan && plan.managementImportMode === 'quick' && Array.isArray(plan.entities) ? plan.entities : [];
+  const refs = entities.flatMap((entity) => [entity && entity.target, ...((entity && entity.auxiliaryTargets) || [])]);
+  if (!refs.length || refs.some((ref) => typeof ref !== 'string')) return false;
+  const { moneyBearingRefs, unclassifiedRefs } = partitionRefs(refs);
+  return moneyBearingRefs.length === 0 && unclassifiedRefs.length === 0;
+}
+
 function planHasRegionalStep(projectDir) {
   const plan = setupPlan(projectDir);
   const declared = declaredRequirements(projectDir);
@@ -137,6 +149,14 @@ function planHasRegionalStep(projectDir) {
 function siteOriginFor(projectDir, siteId) {
   const receipt = readJsonSync(path.join(projectDir, 'orchestration', 'destination.json'));
   return receipt && receipt.status === 'verified' && receipt.strategy === 'new' && siteId && receipt.metaSiteId === siteId ? 'created' : 'existing';
+}
+
+// Whether this run created the site, for the Stores sample cleanup only. A new Headless site's
+// receipt stays `created` (there is no editor to verify), so `verified` alone would treat every
+// new Headless site as existing and keep the samples Wix Stores adds on install.
+function catalogSiteOriginFor(projectDir, siteId) {
+  const receipt = readJsonSync(path.join(projectDir, 'orchestration', 'destination.json'));
+  return receipt && ['created', 'verified'].includes(receipt.status) && receipt.strategy === 'new' && siteId && receipt.metaSiteId === siteId ? 'created' : 'existing';
 }
 
 // The requirement `rp-setup-discovery` (and the quick setup generator) emit next to the step.
@@ -170,8 +190,11 @@ function entityRefsForProject(projectDir) {
   const refs = new Set();
   const quick = readJsonSync(path.join(projectDir, 'quick-mode', 'plan.json'));
   if (quick && Array.isArray(quick.entities)) {
-    const contractFile = { 'quick-woocommerce': '../resources/rp-quick-woocommerce/quick-mode.json', 'quick-shopify': '../resources/rp-quick-shopify/quick-mode.json' }[quick.adapter];
-    const contract = contractFile ? readJsonSync(path.resolve(__dirname, contractFile)) : null;
+    // Every quick adapter, from its own contract. A missing entry used to mean no refs at all --
+    // the opposite of the conservative default this function documents.
+    // A plan stamps its adapter as { id, version, fingerprint }; an older plan stored the bare id.
+    const adapterId = quick.adapter && typeof quick.adapter === 'object' ? quick.adapter.id : quick.adapter;
+    const contract = require('./quick-platforms.js').byAdapterId(adapterId)?.contract || null;
     const wanted = new Set(quick.entities.map((entity) => entity.id));
     for (const entity of (contract && contract.entities) || []) {
       if (!wanted.has(entity.id)) continue;
@@ -543,7 +566,10 @@ async function ensureTimeZoneAction(projectDir, { siteId, row, siteValue }) {
   const ua = require('./user-actions.js');
   const inference = row.inference || {};
   const value = row.state === 'unknown' ? (siteValue || 'the site default') : row.value;
-  const subject = { type: TIME_ZONE_CONFIRMATION, siteId, value, basis: inference.basis || null, gmtOffset: inference.gmtOffset ?? null };
+  const subject = {
+    type: TIME_ZONE_CONFIRMATION, siteId, value, basis: inference.basis || null, gmtOffset: inference.gmtOffset ?? null,
+    ...(inference.basis === 'store-city-zone' ? { city: inference.city } : {}),
+  };
   for (const listed of await ua.listUserActions(projectDir)) {
     const request = await ua.readUserAction(projectDir, listed.requestId);
     if (request.subject && canonical(request.subject) === canonical(subject)) return request;
@@ -594,7 +620,11 @@ async function executeRegionalStep({ projectDir, wix, writers, siteId, requireme
   // An unresolved fixed-offset time zone keeps the site's zone and is confirmed at cutover; never
   // asked. In one-click an unknown language or locale does the same (it changes no record).
   const oneClick = require('./orchestration-decisions.js').isExplicitUserOneClick(readDecisions(projectDir));
-  const keepsSite = (field) => (field === 'timeZone' && sr.keepsSiteTimeZone(source)) || (oneClick && (field === 'language' || field === 'locale'));
+  const noMoney = quickPlanWritesNoMoney(projectDir);
+  // An adapter whose contract says a setting its source does not state is the site's own
+  // (`unstatedRegional: "site"`) keeps the site's value for every such field.
+  const unstatedIsSite = require('./quick-platforms.js').byAdapterId(source.adapter)?.unstatedRegional === 'site';
+  const keepsSite = (field) => unstatedIsSite || (field === 'timeZone' && sr.keepsSiteTimeZone(source)) || (oneClick && (field === 'language' || field === 'locale')) || (field === 'currency' && noMoney);
   const missing = SETTINGS.filter((field) => sr.settingValue(source, field) === null && !keepsSite(field));
   if (missing.length) throw regionalBlocker('SOURCE_LOCALE_REQUIRED', `source locale requires supplied values for: ${missing.join(', ')}`);
 
@@ -748,7 +778,9 @@ module.exports = {
   stepConfiguresSiteRegional,
   declaredRequirements,
   planHasRegionalStep,
+  quickPlanWritesNoMoney,
   siteOriginFor,
+  catalogSiteOriginFor,
   destinationSiteId,
   buildRegionalRequirement,
   buildRegionalStep,

@@ -15,7 +15,6 @@ const KNOWN_BUSINESS_TYPES = Object.freeze(['store', 'bookings', 'other']);
 
 const CHOICE_LABELS = Object.freeze({
   headless: { label: 'Headless', description: 'A website developed in code (Wix Managed Headless).' },
-  studio: { label: 'Wix Studio', description: 'A website designed in the Wix Studio editor.' },
   harmony_store: { label: 'Wix Harmony — store', description: 'Harmony editor; the business sells products.' },
   harmony_bookings: { label: 'Wix Harmony — bookings/services', description: 'Harmony editor; the business sells appointments, classes or services.' },
   harmony_other: { label: 'Wix Harmony — another kind of business', description: 'Harmony editor; neither a store nor a bookings business.' },
@@ -28,7 +27,7 @@ const CONTEXT_HARMONY_LABEL = { label: 'Wix Harmony', description: 'A website de
 // Validates and returns the decision pair a set of inputs describes. Throws on an unknown
 // value, a business type for a non-Harmony site, or a CLI-style business type with no type.
 function resolveSiteTypePair({ siteType, businessType = undefined, businessTypeSource = undefined, evidenceRef = null }) {
-  if (siteType === 'editor') throw new Error('site type "editor" is incomplete: choose studio or harmony');
+  if (siteType === 'editor') throw new Error('site type "editor" is incomplete: choose studio2 or harmony');
   if (!SITE_TYPES.includes(siteType)) throw new Error(`site type must be one of ${SITE_TYPES.join(', ')}`);
   if (siteType !== 'harmony') {
     if (businessType !== undefined && businessType !== null) throw new Error('a site business type is valid only with site type harmony');
@@ -81,10 +80,10 @@ async function recordSiteTypeDecision(projectDir, input, options = {}) {
 // collapses to one `harmony` choice that records the context value.
 function siteTypeRequestInput({ contextBusinessType = null, evidenceRef = null, siteName = null } = {}) {
   const fromContext = contextBusinessType && KNOWN_BUSINESS_TYPES.includes(contextBusinessType) && evidenceRef;
-  const ids = fromContext ? ['headless', 'studio', 'harmony', 'studio2'] : Object.keys(SITE_TYPE_CHOICES);
+  const ids = fromContext ? ['headless', 'harmony', 'studio2'] : Object.keys(SITE_TYPE_CHOICES);
   const choices = ids.map((id) => ({ id, ...(fromContext && id === 'harmony' ? CONTEXT_HARMONY_LABEL : CHOICE_LABELS[id]) }));
   const context = [
-    'A Studio, Studio 2 or Harmony site is created in the Wix account the Wix CLI is logged into; that account is shown for confirmation before anything is created.',
+    'A Studio 2 or Harmony site is created in the Wix account the Wix CLI is logged into; that account is shown for confirmation before anything is created.',
     siteName ? `Its name will be "${siteName}".` : null,
     fromContext ? `The business type is already known from the run (${contextBusinessType}).` : null,
   ].filter(Boolean).join(' ');
@@ -92,7 +91,7 @@ function siteTypeRequestInput({ contextBusinessType = null, evidenceRef = null, 
     kind: 'question',
     stage: 'destination',
     title: 'Choose the new site type',
-    prompt: `What kind of new Wix site should this migration create? This choice decides where the imported data will live and cannot be changed later as a setting. Headless is for a website developed in code; Studio, Studio 2 and Harmony are websites designed in a Wix editor.${context ? ` ${context}` : ''}`,
+    prompt: `What kind of new Wix site should this migration create? This choice decides where the imported data will live and cannot be changed later as a setting. Headless is for a website developed in code; Studio 2 and Harmony are websites designed in a Wix editor.${context ? ` ${context}` : ''}`,
     response: { mode: 'choice', required: true },
     choices,
     effect: {
@@ -130,7 +129,7 @@ function isValidSiteTypeEffect(effect, choices) {
 // Scope guard for management_and_website with an Editor choice.
 const EDITOR_WEBSITE_DECISIONS = Object.freeze(['management_only', 'separate_editor_handoff']);
 
-const EDITOR_SITE_LABEL = Object.freeze({ studio: 'Wix Studio', harmony: 'Wix Harmony', studio2: 'Wix Studio 2' });
+const EDITOR_SITE_LABEL = Object.freeze({ harmony: 'Wix Harmony', studio2: 'Wix Studio 2' });
 
 function editorWebsiteRequestInput({ siteType }) {
   const website = siteType === 'studio2'

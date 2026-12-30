@@ -5,6 +5,14 @@ const crypto = require('node:crypto');
 const STORES_PRODUCT_TAGS_MAX = 100;
 const STORES_CATEGORIES_MAX = 1000;
 const STORES_SKU_MAX = 40;
+// Wix Stores takes at most 50 media items on a product. LIVE-FOUND: two products of one Magento
+// catalog carried 51 and 73 gallery images; Wix refused the WHOLE batch create, so other products
+// in the same batch were lost with them.
+// ⚠️ Applied in `source-shape.js`'s canonical product, which is the path quick Magento and quick
+// Squarespace take. Quick Shopify and quick WooCommerce build their own payloads and do NOT pass
+// through it, so a 51-image product still refuses their batch; that is a pre-existing gap recorded
+// against the shared layer, not one this constant closes.
+const STORES_PRODUCT_MEDIA_MAX = 50;
 function truncate(value, limit, sourceId) { const chars = Array.from(String(value || '')); if (chars.length <= limit) return String(value || ''); const suffix = `-${crypto.createHash('sha256').update(String(sourceId)).digest('hex').slice(0, 7)}`; return `${chars.slice(0, Math.max(0, limit - suffix.length)).join('')}${suffix}`; }
 // Over a Wix cap: trim (never ask or skip); a half-cut tag is dropped. Reported via recoveries.
 // LIVE-VERIFIED (2026-11-15): Wix also caps the description's text at 10,000 bytes
@@ -25,12 +33,21 @@ function trimDescription(html) {
 const BLOG_POST_TAGS_MAX = 30;
 const BLOG_POST_CATEGORIES_MAX = 10;
 const BLOG_POST_EXCERPT_MAX = 500;
-function trimExcerpt(value) {
+function trimAtWord(value, max) {
   const chars = Array.from(String(value || ''));
-  if (chars.length <= BLOG_POST_EXCERPT_MAX) return String(value || '');
-  const head = chars.slice(0, BLOG_POST_EXCERPT_MAX + 1).join('');
+  if (chars.length <= max) return String(value || '');
+  const head = chars.slice(0, max + 1).join('');
   const space = head.search(/\s\S*$/);
-  return (space > 0 ? head.slice(0, space) : chars.slice(0, BLOG_POST_EXCERPT_MAX).join('')).trimEnd();
+  return (space > 0 ? head.slice(0, space) : chars.slice(0, max).join('')).trimEnd();
+}
+const trimExcerpt = (value) => trimAtWord(value, BLOG_POST_EXCERPT_MAX);
+// LIVE-VERIFIED (2026-12-05): Wix refuses a blog category whose description is over 500 characters.
+// Quick mode cuts it at a word and records the loss; the standard import is unchanged.
+const BLOG_CATEGORY_DESCRIPTION_MAX = 500;
+function normalizeBlogCategory({ description = '' }) {
+  const next = trimAtWord(description, BLOG_CATEGORY_DESCRIPTION_MAX);
+  const recoveries = next === String(description || '') ? [] : [{ code: 'blog_category_description_length', field: 'description', action: 'trimmed', originalLength: Array.from(String(description)).length, finalLength: Array.from(next).length }];
+  return { description: next, recoveries };
 }
 function normalizeBlogPost({ tagIds = [], categoryIds = [], excerpt = '' }) {
   const recoveries = [];
@@ -57,9 +74,12 @@ function renderFinalReport(summary) {
   if (unverified.length) out += `\n## Products to check\n\nThese products are on Wix with stock and categories, but a field differs from the source. Compare each with the source, then fix or accept it.\n\n${unverified.map((p) => `- ${p.name || p.sourceId} (source id ${p.sourceId}, Wix id ${p.targetId}): ${(p.failedFields || []).join(', ') || 'unspecified field'}`).join('\n')}\n`;
   const tagsLeftOut = ((summary.skipped && summary.skipped.product_tag) || []).filter((row) => row.reason === 'destination_tag_limit_reached');
   if (tagsLeftOut.length) out += `\n## Product tags not created\n\nThe site reached the Wix limit on product tags, so these ${tagsLeftOut.length} tags were not created and the products that used them were imported without them. To add the ones that matter, merge or delete tags on the site to free room, then add them in the dashboard.\n\n${tagsLeftOut.map((row) => `- ${row.name || row.sourceId}`).join('\n')}\n`;
+  const deferredTags = summary.deferred && summary.deferred.product_tag;
+  if (deferredTags && deferredTags.count) out += `\n## Product tags saved for the standard import\n\nQuick mode does not create product tags on Wix (they do not show on the storefront). The ${deferredTags.count} source tags of ${deferredTags.products} products are saved in ${deferredTags.file}; a standard import adds them.\n`;
   const beforeGoLive = (summary.operatorActions || []).filter((a) => String(a.actionId || '').startsWith('catalog-baseline:'));
   if (beforeGoLive.length) out += `\n## Store items from before this import\n\n${beforeGoLive.map((a) => `- ${a.code}: ${a.action} Ids: ${(a.affectedIds || []).join(', ')}`).join('\n')}\n`;
-  if (summary.inventory) out += `\n## Inventory\n\nStatus: ${summary.inventory.status}. Verified complete: ${summary.inventory.complete}. See ${summary.dryRun ? 'execution/dry-run-inventory-report.json' : 'state/inventory-report.json'}.\n`;
+  if (summary.inventory && summary.inventory.mode === 'sent_with_create') out += `\n## Inventory\n\nStatus: ${summary.inventory.status}. Each variant's stock was sent with its product and is not read back in quick mode; a standard import checks it. See state/inventory-report.json.\n`;
+  else if (summary.inventory) out += `\n## Inventory\n\nStatus: ${summary.inventory.status}. Verified complete: ${summary.inventory.complete}. See ${summary.dryRun ? 'execution/dry-run-inventory-report.json' : 'state/inventory-report.json'}.\n`;
   return out;
 }
 // A dry run owns its own report path so it can never overwrite, or stand in for, the live one.
@@ -72,4 +92,4 @@ async function writeFinalReport(projectDir, summary, { dryRun = false } = {}) {
 function countCategoriesToCreate({ rows, seen, existingSlugs, slugOf }) {
   return rows.filter((row) => { if (seen(row.id)) return false; try { return !existingSlugs.has(slugOf(row.handle)); } catch { return false; } }).length;
 }
-module.exports = { STORES_DESCRIPTION_MAX_CHARS, STORES_DESCRIPTION_TEXT_MAX_BYTES, trimDescription, BLOG_POST_TAGS_MAX, BLOG_POST_CATEGORIES_MAX, BLOG_POST_EXCERPT_MAX, trimExcerpt, normalizeBlogPost, STORES_PRODUCT_TAGS_MAX, STORES_CATEGORIES_MAX, STORES_SKU_MAX, LIVE_FINAL_REPORT, DRY_RUN_FINAL_REPORT, truncate, normalizeProduct, appendRecoveries, recordRecoveredRecord, renderFinalReport, writeFinalReport, writeFileAtomic, countCategoriesToCreate };
+module.exports = { STORES_PRODUCT_MEDIA_MAX, STORES_DESCRIPTION_MAX_CHARS, STORES_DESCRIPTION_TEXT_MAX_BYTES, trimDescription, BLOG_POST_TAGS_MAX, BLOG_POST_CATEGORIES_MAX, BLOG_POST_EXCERPT_MAX, trimExcerpt, normalizeBlogPost, BLOG_CATEGORY_DESCRIPTION_MAX, normalizeBlogCategory, STORES_PRODUCT_TAGS_MAX, STORES_CATEGORIES_MAX, STORES_SKU_MAX, LIVE_FINAL_REPORT, DRY_RUN_FINAL_REPORT, truncate, normalizeProduct, appendRecoveries, recordRecoveredRecord, renderFinalReport, writeFinalReport, writeFileAtomic, countCategoriesToCreate };

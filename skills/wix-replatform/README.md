@@ -42,11 +42,13 @@ own the new site (`wix login`).
 Open your agent in an empty folder (migration files are written to `migrations/<project>/`
 there), paste a prompt, replace the URL, and send it.
 
-### 1. Fastest path: one-click quick import of a public store
+### 1. Fastest path: one-click quick import of a public site
 
-Works for a public **Shopify** or **WooCommerce** store. It reads only public data, needs no
-credentials, and runs end to end without routine pauses. It imports products, categories,
-and (WooCommerce) blog posts, categories and tags.
+Works for the public store and site platforms registered by the bundled quick adapters, including
+Shopify, WooCommerce, WordPress blogs, Magento, Squarespace, Duda, GoDaddy Website Builder,
+Weebly/Square Online, Base44 and Lovable. It reads only public data, needs no credentials, and
+runs end to end without routine pauses. The exact products, categories, posts and tags imported
+depend on what the source exposes publicly.
 
 ```text
 Use wix-replatform in 1-click mode to migrate https://YOUR-STORE.example.com into a new
@@ -56,9 +58,10 @@ website. Ask me once, up front, for anything you still need.
 
 You will be asked once, in one grouped question, only for what your prompt did not already
 say. Some answers are never defaulted, including your confirmation that you have the right to
-transfer the site to Wix and the type of the new site (Headless, Wix Studio or Wix Harmony), plus
-the business type if you pick Harmony. After that the run continues on its own and finishes with a Migration review of what was imported and what
-needs your attention.
+transfer the site to Wix and the type of the new site (Headless, Wix Studio 2 or Wix Harmony), plus
+the business type if you pick Harmony. After that the run continues on its own. Quick mode finishes
+from its scripted completion checks and reports what was imported and what needs your attention;
+it does not run the separate Migration review used by standard mode.
 
 ### 2. Full migration with review before anything is imported
 
@@ -94,7 +97,7 @@ time, based on the saved state of the project:
 ```text
 intake → destination → source inputs → preflight → discovery → mapping → code generation
 → setup discovery → website handoff (continuation only for website modes) → review and approval → setup → import
-→ storefront (website modes only) → completion → Migration review
+→ storefront (website modes only) → completion → Migration review (standard mode only)
 ```
 
 1. **Intake.** Picks the project and records the delivery mode, source mode and import mode.
@@ -116,8 +119,9 @@ intake → destination → source inputs → preflight → discovery → mapping
 8. **Setup and import.** Installs required apps, then imports idempotently, deduplicating by
    source identity.
 9. **Completion and Migration review.** Completion is decided from validated artifacts, not
-   from the agent saying "done". The review then lists what moved, and what is left for you:
-   unresolved data, manual setup, missing apps and changed plugin behavior.
+   from the agent saying "done". Standard mode then runs Migration review, which lists what moved
+   and what is left for you: unresolved data, manual setup, missing apps and changed plugin behavior.
+   Quick mode instead finishes from deterministic reconciliation and completion evidence.
 
 ### Backend data and website
 
@@ -128,7 +132,7 @@ A migration has two parts, and you can run either one or both:
   the source platform.
 - **Website** is the storefront itself: your existing site's design, recreated in a new Wix
   site. This is done by the `wix-headless-replatform` skill and is built automatically as a
-  Wix Headless site. If you chose a Wix Studio or Harmony (editor) site, the skill does not
+  Wix Headless site. If you chose a Wix Harmony (editor) site, the skill does not
   copy the design into the editor automatically; it asks whether you want backend data only
   or a separate website handoff.
 
@@ -138,15 +142,16 @@ A migration has two parts, and you can run either one or both:
 | --- | --- | --- |
 | Delivery mode | `management` (default), `website`, `management_and_website` (also accepted as `both`) | `management` is backend data only. `website` is the website only. `management_and_website` (`both`) is backend data and website together. |
 | Source mode | `public_content`, `authenticated_api`, `private_data`, `files_only` | Public pages only; the source's normal API; protected credentials; or supplied files. |
-| Import mode | `standard` (default), `quick` | Quick is a bounded public import for supported platforms (currently Shopify and WooCommerce). It never asks for source credentials. If no adapter qualifies it stops and offers standard mode. It never switches silently. |
+| Import mode | `standard` (default), `quick` | Quick is a bounded public import for a platform with a bundled quick adapter. It never asks for source credentials. If no adapter qualifies it stops and offers standard mode. It never switches silently. |
 | Destination | `new`, or an existing site ID | A new site is always created with notifications muted. |
-| New site type | `headless`, `studio`, `harmony` | Headless is a website developed in code. Studio and Harmony are designed in a Wix editor. No default, and it cannot be changed later. For Harmony you also say whether the business is a store, bookings or other. |
+| New site type | `headless`, `studio2`, `harmony` | Headless is a website developed in code. Studio 2 and Harmony are designed in a Wix editor. No default, and it cannot be changed later. For Harmony you also say whether the business is a store, bookings or other. |
 | Notifications | mute `on` or `off` | Asked only for an existing site, before the first write. `on` mutes all site notifications, including customer emails, until someone unmutes; the live business may miss real notifications meanwhile. `off` leaves them on, so customers and the owner may get emails for imported records. |
 | Facelift | off (default) | Optional post-clone UI refresh, only when you ask for it. Applies only when a website is built. |
 
 Source credentials: Shopify private data uses your Shopify CLI session (no token is ever
-requested). WordPress and WooCommerce use an application password for an administrator or shop
-manager. CSV runs ask for the store's currency, time zone, language and country because a
+requested). Standard WordPress and WooCommerce migrations use an application password for an
+administrator or shop manager; a quick public WordPress-blog import uses no credentials. CSV runs
+ask for the store's currency, time zone, language and country because a
 file does not carry them; any you cannot answer is recorded as unknown, never guessed.
 
 ### 1-click mode

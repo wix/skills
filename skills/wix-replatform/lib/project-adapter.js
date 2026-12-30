@@ -29,6 +29,9 @@ const ARCHIVE_ENTITY = 'source-archive';
 const ZERO = { attempted: 0, imported: 0, alreadyPresent: 0, deferred: 0, failed: 0, unresolved: 0 };
 
 const OVERRIDES_FILE = 'src/project/overrides.js';
+// The handler runner writes only creates, so a rerun's update, unknown and report-for-review
+// buckets would be left untouched while the pass recorded itself as complete.
+const RERUN_UNSUPPORTED_REASON = 'changed-record catch-up is not available: the handler runner writes only creates, so changed and unresolved records would stay untouched. A full pass or --missing-only does not catch up changed records; report catch-up as unavailable.';
 
 function checkOverrides(overrides) {
   if (overrides === null || typeof overrides !== 'object') throw new Error(`${OVERRIDES_FILE} must export an object of step overrides`);
@@ -92,7 +95,9 @@ function createProjectAdapter({ projectDir, overrides = {} }) {
     const descriptor = {
       contractVersion: recovery.GENERATED_IMPORTER_CONTRACT_VERSION,
       runIdSource: 'process-start',
-      selectionModes: [...recovery.REQUIRED_SELECTION_MODES],
+      // --rerun is declared unsupported, matching the refusal in selectRecords/importEntity.
+      selectionModes: recovery.REQUIRED_SELECTION_MODES.filter((mode) => mode !== 'rerun'),
+      unsupportedSelectionModes: [{ mode: 'rerun', reason: RERUN_UNSUPPORTED_REASON }],
       ledger: { ...recovery.REQUIRED_LEDGER_PATHS, appendOnly: true },
       migrationReview: require('./migration-review.js').generatedImporterReviewContract(),
       entityOrder: entityOrder(),
@@ -192,26 +197,27 @@ function createProjectAdapter({ projectDir, overrides = {} }) {
 
   // Record selection: the toolkit's recovery selectors over recorded outcomes and the attempt
   // journal, as the runner's { mode, filter } over its `<keyPrefix><id>` keys.
+  // --rerun is refused here: the runner never writes the selector's update, unknown and
+  // report-for-review buckets, so a rerun pass would leave them untouched yet be recorded as a
+  // full pass. Nothing is read or written before the refusal.
+  const rerunRefused = () => Object.assign(new Error(`--rerun is not supported for a handler-based import (project adapter): ${RERUN_UNSUPPORTED_REASON}`), { code: 'rerun-not-supported' });
   function selectRecords(selection, sourceSystem) {
     return async (ctx, records, binding) => {
+      if (selection.rerun) throw rerunRefused();
       const recovery = require('./import-recovery.js');
       const modes = ['missingOnly', 'failedOnly', 'deferredOnly', 'unresolvedOnly'].filter((key) => selection[key]);
-      if (!modes.length && !selection.rerun) return { mode: 'full', filter: () => true };
+      if (!modes.length) return { mode: 'full', filter: () => true };
       const keyField = binding.keyField || 'id';
       const idOf = (record) => String(record[keyField]);
-      const options = { sourceSystem, entity: binding.sourceEntity, getSourceId: idOf, filters: selection };
-      const picked = new Set();
-      const add = (entry) => {
-        const id = entry && entry.record ? idOf(entry.record) : entry && entry.sourceStableKey ? String(entry.sourceStableKey).split(':').slice(2).join(':') : null;
-        if (id !== null) picked.add(id);
-      };
-      if (selection.rerun) {
-        const result = await recovery.selectRerunRecordsFromState(projectDir, records, options);
-        for (const bucket of ['create', 'update', 'unknown']) (result[bucket] || []).forEach(add);
-      } else {
-        (await recovery.selectImportRecordsFromState(projectDir, records, options)).selected.forEach(add);
-      }
-      return { mode: selection.rerun ? 'rerun' : modes[0], filter: (key) => picked.has(String(key).slice((binding.keyPrefix || '').length)) };
+      // The journal keys a record by its binding key (`<keyPrefix><id>`); the crosswalk by the key
+      // the runner reads for it (a composite's own key, e.g. an order's `<sourceSystem>:order:<id>`).
+      const keyPrefix = binding.keyPrefix || '';
+      const crosswalkKeyOf = require('./import-task-runner.js').bindingCrosswalkKey({ binding, sourceSystem, projectDir });
+      const options = { sourceSystem, sourceEntityType: binding.sourceEntity, getSourceId: idOf, stableKeyOf: (id) => `${keyPrefix}${id}`, crosswalkKeyOf, filters: { ...selection, entity: binding.sourceEntity } };
+      const picked = new Set((await recovery.selectImportRecordsFromState(projectDir, records, options)).selected.map((entry) => idOf(entry.record)));
+      // The readiness pass names a mode as the CLI does (`failed-only`).
+      const mode = modes[0].replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`);
+      return { mode, filter: (key) => picked.has(String(key).slice(keyPrefix.length)) };
     };
   }
 
@@ -236,6 +242,7 @@ function createProjectAdapter({ projectDir, overrides = {} }) {
   // One planned entity. A task binding several entities (forms, CMS rows) runs once per run; the
   // other entities report that task's result.
   async function importEntity({ entity, selection, runId, dryRun }) {
+    if (selection && selection.rerun) throw rerunRefused();
     const current = plan();
     const sourceEntity = entity.sourceEntity || entity.sourceEntityRef;
     const task = taskFor(sourceEntity, current);

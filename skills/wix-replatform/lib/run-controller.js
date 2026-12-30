@@ -3,6 +3,7 @@
 // The runner deliberately owns only process supervision and presentation. Routing, receipts,
 // and migration mutations remain owned by the existing skill artifacts.
 const fs = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { loadArtifacts, initArtifacts, writeJsonAtomic, updateDecisionObject, transitionRun } = require('./orchestration-state.js');
@@ -175,6 +176,23 @@ async function resumeStaleTelemetry(projectDir) {
   }
 }
 
+// A quick import that ended with items to check has no completion receipt: its own record says that it ended. Once the
+// user asked for a new design, only the design is left to do; the import must not run again, before or after it.
+async function quickEndedWithIssues(projectDir, route, decisions) {
+  if (route.nextState !== 'finalizing' || !['yes', 'branch'].includes(decisions?.makeover?.value)) return false;
+  if (require('./orchestration-decisions.js').getDecisionValue(decisions, 'managementImportMode') !== 'quick') return false;
+  return (await readJson(path.join(projectDir, 'execution', 'quick-run-steps.json')))?.status === 'completed_with_issues';
+}
+
+// The records of the makeover's finished phases and of its branch; they change when a design moves on.
+function designState(projectDir) {
+  const read = (...parts) => { try { return readFileSync(path.join(projectDir, ...parts), 'utf8'); } catch (error) { if (error.code === 'ENOENT') return null; throw error; } };
+  const list = read('orchestration', 'branches.json');
+  let branches = [];
+  try { branches = JSON.parse(list)?.branches || []; } catch { /* no list yet */ }
+  return JSON.stringify([read('makeover', 'run.json'), list, ...branches.filter((entry) => entry.design).map((entry) => read('frontend', 'branches', String(entry.index), 'frontend', 'frontend-copy.json'))]);
+}
+
 function bootstrap(projectDir, { hostAgent = null, nextResource = null } = {}) {
   // Only this already-validated absolute path is variable. Intake values stay in artifacts.
   const codexExecution = hostAgent === 'codex'
@@ -231,7 +249,7 @@ function makeResult({ id, projectDir, outcome, adapter = null, route = null, com
 }
 
 function exitCode(result) {
-  return ({ completed: 0, waiting_for_user: 3, blocked: 4, canceled: 5, interrupted: 5, timed_out: 6 })[result.outcome] ?? 1;
+  return ({ completed: 0, completed_with_issues: 16, waiting_for_user: 3, blocked: 4, canceled: 5, interrupted: 5, timed_out: 6 })[result.outcome] ?? 1;
 }
 
 class RunController {
@@ -305,7 +323,7 @@ class RunController {
     if (!result.agent && this.adapter) {
       result = { ...result, agent: { id: this.adapter.id || null, version: this.adapter.version || null, sessionId: null, selection: this.adapter.selection || null } };
     }
-    await this.updateTasks((state) => finishCurrent(state, result.outcome === 'waiting_for_user' ? 'waiting_for_input' : result.outcome === 'timed_out' ? 'interrupted' : result.outcome));
+    await this.updateTasks((state) => finishCurrent(state, result.outcome === 'waiting_for_user' ? 'waiting_for_input' : result.outcome === 'timed_out' ? 'interrupted' : result.outcome === 'completed_with_issues' ? 'completed' : result.outcome));
     await this.emit('result', result.outcome, 'Run result.', { result });
     await this.writeRecord({ status: result.outcome, result, endedAt: iso() });
     try { await fs.unlink(activePath(this.projectDir)); } catch (error) { if (error.code !== 'ENOENT') throw error; }
@@ -416,6 +434,7 @@ class RunController {
     let turns = 0;
     let sameRoute = 0;
     let priorRoute = null;
+    let designStopped = false;
     const workerStartupRetries = new Map();
     while (turns <= this.options.maxAgentTurns) {
       const cancellation = await this.cancellationRequested();
@@ -442,7 +461,8 @@ class RunController {
           : request.response.mode === 'text' ? '--text "<answer>"' : '--acknowledge';
         return this.finish(makeResult({ id: this.id, projectDir: this.projectDir, outcome: 'waiting_for_user', route, request, nextAction: `replatform answer --project ${this.projectDir} --request-id ${request.requestId} ${response} --continue` }));
       }
-      const route = await determineNextStep(this.projectDir, artifacts);
+      let route = await determineNextStep(this.projectDir, artifacts);
+      let importEnd = null;
       await this.updateTasks((state) => selectRoute(state, route));
       await this.emit('routed', 'running', route.reason, { evidence: { kind: 'router', ref: route.nextResource || route.reason }, route });
       if (!route.ok) return this.finish(makeResult({ id: this.id, projectDir: this.projectDir, outcome: 'failed', route, nextAction: 'Inspect orchestration artifacts and repair the reported validation error.' }));
@@ -455,7 +475,22 @@ class RunController {
       if (route.nextState === 'completed') {
         const completionInputs = await loadMigrationCompletionInputs(this.projectDir);
         const completion = validateMigrationCompletion(completionInputs.completion, { ...completionInputs, deliveryMode: require('./orchestration-decisions.js').getCompletionDeliveryMode(artifacts.decisions || {}) });
-        if (completion.ok) return this.finish(makeResult({ id: this.id, projectDir: this.projectDir, outcome: 'completed', route, completion }));
+        if (completion.ok) importEnd = { outcome: 'completed', completion };
+      } else if (await quickEndedWithIssues(this.projectDir, route, artifacts.decisions)) {
+        importEnd = { outcome: 'completed_with_issues' };
+      }
+      // The user also asked for a new design: it is the next stage. When it cannot run or does not move on, the import still ends as it did.
+      if (route.makeover && !designStopped && turns < this.options.maxAgentTurns) {
+        this.adapter ||= chooseAdapter(this.options.agent, { agentPath: this.options.agentPath });
+        if (this.adapter.ok) route = { ...route, nextResource: route.makeover.resource };
+        else this.adapter = null;
+      }
+      if (importEnd && route.nextResource !== route.makeover?.resource) {
+        const nextAction = [
+          importEnd.outcome === 'completed_with_issues' && 'The import is finished; the items to check are in execution/review/migration-handoff.md.',
+          route.makeover && `${importEnd.completion ? 'The import is finished. ' : ''}${route.makeover.next === 'branch' ? 'The branch with the new design is not ready yet' : 'The new design the user asked for is not made yet'}: use replatform resume <project> to continue it.`,
+        ].filter(Boolean).join(' ') || null;
+        return this.finish(makeResult({ id: this.id, projectDir: this.projectDir, route, ...importEnd, nextAction }));
       }
       if (['blocked', 'canceled', 'interrupted', 'cancel_requested'].includes(route.nextState)) {
         const outcome = route.nextState === 'cancel_requested' ? 'interrupted' : route.nextState;
@@ -465,6 +500,7 @@ class RunController {
       sameRoute = routeKey === priorRoute ? sameRoute + 1 : 0;
       priorRoute = routeKey;
       if (sameRoute > this.options.maxNoProgressContinuations) {
+        if (route.makeover && !designStopped) { designStopped = true; sameRoute = 0; priorRoute = null; continue; }
         // A route with a settler does not end the run: its leftover becomes a toolkit gap or cutover
         // task, the gates honor it, and the run routes again. Each settlement must cover something
         // new, so this ends (lib/route-settlement.js).
@@ -522,6 +558,7 @@ class RunController {
       // toolkit job alive (lib/background-work.js). The turn is idle only when neither holds.
       let lastProgressMark = activityMark(this.projectDir);
       const turnStartProgressMark = lastProgressMark;
+      const designAtStart = designState(this.projectDir);
       let liveCheckedAt = 0;
       let turnUsageLimit = null;
       let progressCheckedAt = Date.now();
@@ -662,7 +699,7 @@ class RunController {
       // A long step (an import) can outlive the agent turn that started it. A turn during which the
       // project's progress log grew made durable progress, so the same route next is a
       // continuation, not a no-progress repeat.
-      if (activityMark(this.projectDir) !== turnStartProgressMark) sameRoute = -1;
+      if (activityMark(this.projectDir) !== turnStartProgressMark || designState(this.projectDir) !== designAtStart) sameRoute = -1;
     }
     return this.finish(makeResult({ id: this.id, projectDir: this.projectDir, outcome: 'timed_out' }));
   }

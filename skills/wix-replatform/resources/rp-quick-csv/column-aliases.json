@@ -1,0 +1,195 @@
+{
+  "schemaVersion": 1,
+  "description": "Column names a product CSV commonly uses for each quick field, matched ignoring case, spaces and punctuation. Used when no known export layout matches the file. Each entry lists headers in preference order; the first one present in the file is used. nonProductColumns: a file with one of these columns and no price column is a file of customers or orders, not products.",
+  "fields": {
+    "id": [
+      "Handle",
+      "Product ID",
+      "ID",
+      "Item ID",
+      "Product Code ID"
+    ],
+    "name": [
+      "Name",
+      "Title",
+      "Product",
+      "Product Name",
+      "Product Title",
+      "Item Name",
+      "Item"
+    ],
+    "description": [
+      "Description",
+      "Body",
+      "Body (HTML)",
+      "Details",
+      "Product Description",
+      "Long Description"
+    ],
+    "short_description": [
+      "Short Description",
+      "Summary"
+    ],
+    "slug": [
+      "Slug",
+      "URL Key",
+      "URL Handle"
+    ],
+    "sku": [
+      "SKU",
+      "Variant SKU",
+      "Product Code",
+      "Item Code",
+      "Code"
+    ],
+    "price": [
+      "Price",
+      "Regular Price",
+      "Variant Price",
+      "Unit Price",
+      "Retail Price",
+      "Selling Price"
+    ],
+    "compare_at_price": [
+      "Compare At Price",
+      "Compare-at Price",
+      "MSRP",
+      "List Price",
+      "Original Price"
+    ],
+    "sale_price": [
+      "Sale Price",
+      "Special Price",
+      "Discounted Price"
+    ],
+    "stock_qty": [
+      "Stock",
+      "Quantity",
+      "Qty",
+      "Inventory",
+      "Stock Quantity",
+      "Inventory Quantity"
+    ],
+    "in_stock": [
+      "In Stock",
+      "In stock?",
+      "Available",
+      "Availability"
+    ],
+    "weight": [
+      "Weight",
+      "Variant Weight",
+      "Weight (kg)",
+      "Weight (lb)",
+      "Weight (g)",
+      "Weight (oz)",
+      "Shipping Weight"
+    ],
+    "weight_unit": [
+      "Weight Unit",
+      "Variant Weight Unit",
+      "Weight Units"
+    ],
+    "visible": [
+      "Published",
+      "Visible",
+      "Status",
+      "Active",
+      "Visibility"
+    ],
+    "images": [
+      "Image",
+      "Images",
+      "Image URL",
+      "Image Src",
+      "Image Link",
+      "Photo",
+      "Photos",
+      "Picture",
+      "Pictures"
+    ],
+    "image_alt": [
+      "Image Alt",
+      "Image Alt Text"
+    ],
+    "categories": [
+      "Category",
+      "Categories",
+      "Product Category",
+      "Collection",
+      "Collections",
+      "Department"
+    ],
+    "tags": [
+      "Tags",
+      "Tag",
+      "Keywords"
+    ],
+    "seo_title": [
+      "SEO Title",
+      "Meta Title",
+      "Page Title"
+    ],
+    "seo_description": [
+      "SEO Description",
+      "Meta Description"
+    ],
+    "option1_name": [
+      "Option1 Name",
+      "Option 1 Name",
+      "Attribute 1 Name"
+    ],
+    "option1_value": [
+      "Option1 Value",
+      "Option 1 Value",
+      "Attribute 1 Value",
+      "Attribute 1 Value(s)"
+    ],
+    "option2_name": [
+      "Option2 Name",
+      "Option 2 Name",
+      "Attribute 2 Name"
+    ],
+    "option2_value": [
+      "Option2 Value",
+      "Option 2 Value",
+      "Attribute 2 Value",
+      "Attribute 2 Value(s)"
+    ],
+    "option3_name": [
+      "Option3 Name",
+      "Option 3 Name",
+      "Attribute 3 Name"
+    ],
+    "option3_value": [
+      "Option3 Value",
+      "Option 3 Value",
+      "Attribute 3 Value",
+      "Attribute 3 Value(s)"
+    ],
+    "currency": [
+      "Currency",
+      "Currency Code",
+      "Price Currency"
+    ]
+  },
+  "optionColumns": [
+    "Size",
+    "Color",
+    "Colour",
+    "Material",
+    "Style"
+  ],
+  "nonProductColumns": [
+    "Email",
+    "E-mail",
+    "Email Address",
+    "Customer Email",
+    "Order",
+    "Order ID",
+    "Order Number",
+    "Order Name",
+    "Financial Status",
+    "Fulfillment Status"
+  ]
+}

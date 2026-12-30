@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-weebly-square-online",
+  "version": "1.0.0",
+  "platform": "weebly-square-online",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "weebly-square-online.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-weebly-square-online.json",
+  "sourceUrlKey": "SQUARE_ONLINE_SITE_URL",
+  "sourceApi": "square-online-storefront",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "GET /app/store/api/v28/editor/users/{uid}/sites/{sid}/categories",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "GET /app/store/api/v28/editor/users/{uid}/sites/{sid}/products",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "GET /app/store/api/v28/editor/users/{uid}/sites/{sid}/products",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "orders",
+    "customers",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "shipping",
+    "taxes",
+    "cms-pages",
+    "blog",
+    "product-tags",
+    "subscriptions-and-memberships",
+    "pickup",
+    "delivery",
+    "hidden-products"
+  ],
+  "excludedCapabilities": {
+    "orders": "commerce.orders",
+    "customers": "crm.contact",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "commerce.product-reviews",
+    "shipping": "commerce.shipping-rate",
+    "taxes": "commerce.tax-settings",
+    "cms-pages": "source-scope.cms-pages",
+    "blog": "content.blog-post",
+    "product-tags": "source-scope.product-tags",
+    "subscriptions-and-memberships": "source-scope.subscriptions-and-memberships",
+    "pickup": "commerce.shipping-rate",
+    "delivery": "commerce.shipping-rate",
+    "hidden-products": "source-scope.hidden-products"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ],
+  "existingSite": true,
+  "extractRefusals": {
+    "CATALOG_TOO_LARGE": {
+      "preflight": [
+        "count",
+        "ceiling"
+      ]
+    },
+    "CATALOG_PAGE_SHORT": {
+      "extract": []
+    },
+    "CATALOG_PAGE_COUNT_MISMATCH": {
+      "extract": []
+    },
+    "CATALOG_CHANGED_DURING_READ": {
+      "extract": []
+    },
+    "CATALOG_DUPLICATE_PRODUCT": {
+      "extract": []
+    },
+    "CATALOG_DUPLICATE_CATEGORY": {
+      "extract": []
+    },
+    "SOURCE_BLOCKED": {
+      "extract": []
+    },
+    "SOURCE_ORIGIN_CHANGED": {
+      "extract": []
+    },
+    "SOURCE_STORE_CHANGED": {
+      "extract": [
+        "changed"
+      ]
+    }
+  },
+  "userAgent": "product",
+  "singleOrigin": true
+}

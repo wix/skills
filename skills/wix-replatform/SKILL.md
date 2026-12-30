@@ -62,7 +62,7 @@ artifacts and let a later explicit `replatform resume` route recovery. Never cre
 intake → destination → source inputs → preflight → (standard: discovery → mapping → codegen;
 quick: adapter preflight → quick plan) → setup discovery → [integrated website handoff]
 → safety review/approval → setup → import
-→ storefront continuation (website only) → aggregate finalization → Migration review
+→ storefront continuation (website only) → aggregate finalization → Migration review (standard only)
 ```
 
 Delivery modes are `management` (backend only), `website` (frontend only), and
@@ -155,7 +155,8 @@ are user decisions even in 1-click mode.
 | backend completion report is missing | `resources/rp-execute-import/` |
 | frontend-only work, or integrated website handoff/build/gap loop/release receipt is incomplete | `resources/rp-website-continuation/` |
 | aggregate completion is missing | `resources/rp-execution-policy/` |
-| aggregate completion exists but the local review publication or current recap is missing | `resources/rp-migration-review/` |
+| standard mode: aggregate completion exists but the local review publication or current recap is missing | `resources/rp-migration-review/` |
+| the user asks for a new design or a makeover, or an import with products has ended (`makeover.next` is not `none`) | `resources/rp-makeover/` |
 
 The resource named by the route is the complete stage contract. In a non-Codex host it is
 dispatched as described in "Route before acting"; in a Codex-hosted CLI run the top-level
@@ -178,14 +179,13 @@ Before writes, preserve the mandatory execution-plan approval gate; read-only di
 
 ## Quick management import mode
 
-When `managementImportMode=quick`, select the platform adapter only after the deterministic
-source probe identifies a compatible platform. Quick mode is a bounded public-data import:
-the adapter's versioned `quick-mode.json` owns its source routes, entity graph, field matrix,
-and exclusions. Do not run agentic discovery, mapping, or project-specific code generation for
-the quick backend branch. Still run destination setup, application installation, Catalog-V3 and
-notification safety checks, execution approval, shared write runtime, crosswalks, and completion
-accounting. If no adapter qualifies, persist the unsupported-mode result and ask the user to
-select standard mode; never silently fall back. A Shopify or WooCommerce source into a new site runs as one command, `scripts/quick-run.js` (see `resources/rp-quick-runtime/`).
+For `managementImportMode=quick`, follow `resources/rp-quick-runtime/` for setup, safety, approval and completion. Skip agentic discovery, mapping and project-specific code generation for the quick backend.
+For quick imports from a URL (including CSV links), run `node scripts/source-detect.js <projectDir> --source-url <url>` first. Repeat for missing or changed URLs, including path or query changes.
+Run `scripts/quick-run.js` with the same `--source-url` and omit `--platform` to check `discovery/source-platform.json`. For local CSV use `--platform csv --source-file <file>` (see `resources/rp-quick-csv/`).
+Start a reader only for a matching `supported` result or named `hint` for a registered platform with `support.quick=true`. Describe hints as tentative and validate normally.
+Keep the durable `quick_mode_unsupported` result and evidence in `quick-mode/unsupported.json`. Offer neither mode for `none` (even a GoDaddy config 404), `blocked`, unknown ids, unnamed hints, invalid evidence or two false support flags.
+Offer standard only for a matching supported or named-hint registered platform with `support.quick=false` and `support.standard=true`. Ask the user and wait for their choice before switching.
+For a new site, `--branches` accepts only `studio2,studio2`, `studio2,studio2,studio2` or `harmony,studio2`. The first entry sets the site type. Use `--site-type` for one design. Follow the branch steps in `resources/rp-quick-runtime/` after the first copy.
 
 Halt only for missing/invalid required input, a manual action with no API, or a systemic
 failure/data-loss risk. A halt must persist the code, evidence, owner, and exact unblock
@@ -211,21 +211,16 @@ checkpoint:
   without explicit user-authored one-click, pause for the normal mapping review, sample
   preview validation, and execution approval;
 - default to a new isolated site unless an existing destination is explicitly supplied or
-  already pinned, but never default the new site's type (Headless, Studio, Studio 2 or Harmony): ask it
+  already pinned, but never default the new site's type (Headless, Studio 2 or Harmony): ask it
   in the grouped intake; choose website scope deterministically from discovered route families;
-- retry PATH/tool-resolution failures under the operator's compatible interactive login shell;
-  request required browser/network sandbox escalation and retry before calling it blocked;
-- retry the obvious recovery before stopping: aligned shell first for PATH/tool failures,
-  then the required escalation retry for sandboxed browser or network/API failures;
+- retry the obvious recovery before stopping: PATH/tool-resolution failures under the
+  operator's compatible interactive login shell first, then the required browser/network
+  sandbox escalation, before calling anything blocked;
 - continue through the complete selected deliverable. In `management_and_website` mode that includes
   frontend build, post-build gap analysis, bounded fix loop, and release receipt; when the
   user selected facelift at intake, it also includes the separate post-clone facelift review;
-- before yielding, re-route. A 1-click run is only `completed` with
+- before yielding, re-route, except after `quick-run`, whose `completed` / `completed_with_issues` ends the import (then `resources/rp-makeover/`). A route with `makeover` also goes there: the import is finished, the design the user asked for is not. A 1-click run is only `completed` with
   `completion/migration-completion.json`, or `blocked` with a typed durable blocker.
-
-Use the operator's compatible local Node/Yarn shell when recovering from a PATH or tool
-resolution failure. Machine-specific shell paths belong only in local, git-excluded agent
-instructions.
 
 **Repo-local interactive shell contract:** a PATH/tool-resolution failure on first attempt may
 mean the command ran under a plain, non-interactive shell that never sourced the operator's
@@ -236,12 +231,12 @@ loads. Do not hardcode a machine-specific shell path in this public skill. Only 
 durable blocker if the compatible-shell retry itself fails.
 
 ## Guardrails
-- Never bypass a validator, approval-state update, verified notification mute, or
-  Catalog-V3 gate to make a stage appear finished.
+- Never bypass a validator, approval-state update, or verified notification mute
+  to make a stage appear finished.
 - `website` means frontend only; `management_and_website` means the integrated backend and
   frontend migration. Never hand the integrated migration destination to the frontend skill
   or create a second frontend site in that mode.
-- A Studio, Studio 2 or Harmony destination (`targetSiteType`) is created and verified by
+- A Studio 2 or Harmony destination (`targetSiteType`) is created and verified by
   `rp-destination`'s coordinator and is never published, unpublished or handed to
   `wix-headless-replatform`; its website and publication remain operator handoff items.
 - Do not implement a storefront manually when `wix-headless-replatform` is unavailable;

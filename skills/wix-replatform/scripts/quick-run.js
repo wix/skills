@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict';
 
-// One command for a quick import (Shopify or WooCommerce, new Wix site). See lib/quick-run.js.
+// One command for a quick import (Shopify, WooCommerce or WordPress, new Wix site). See lib/quick-run.js.
 const { run, installStopHandlers } = require('../lib/quick-run.js');
 
 // A step must never keep running after this command is stopped: a second run would race it.

@@ -42,8 +42,17 @@ adapter.
 
 ### The connection: one dedicated staff account, checked before every read
 
-Inputs: `SHOPIFY_SHOP_DOMAIN=<shop>.myshopify.com` in `config/source.shopify.env` (not a
-secret). The operator's Node.js must be **22.12 or later**.
+Record the public store address as `SHOPIFY_STORE_URL` in `config/source.shopify.env`.
+Never guess `SHOPIFY_SHOP_DOMAIN=<shop>.myshopify.com` from a custom domain. Before checking
+or connecting, the session check reads the permanent domain from the storefront's public
+`/meta.json`. It uses the recorded `sourceUrl` if the address is missing and can also look up a
+custom domain in `SHOPIFY_SHOP_DOMAIN`. It fills or corrects that key and reports
+`shopDomainCorrectedFrom` even on a stop. The operator needs **Node.js 22.12 or later**.
+
+On `shopify_store_conflict`, the check leaves the project unchanged. If the connected store
+is correct, set `SHOPIFY_STORE_URL` to its own address and rerun the check. If the storefront
+is correct, migrate it in a new project. Keep the original project until the owner confirms
+staff account removal and you record it.
 
 1. The store owner creates a staff account for the migration (Administrator role, or a custom
    role with app and channel management) and gives it to the import operator. The owner's own

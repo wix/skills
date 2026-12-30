@@ -31,9 +31,14 @@ async function sourceUrlFor(projectDir, flag) {
 }
 
 // The source's home page, as an origin only: a login, path, query or fragment in the given URL is never fetched
-// or recorded (the record is a project file).
-function homeUrl(sourceUrl) {
-  try { const url = new URL(sourceUrl); return ['http:', 'https:'].includes(url.protocol) ? `${url.origin}/` : null; } catch { return null; }
+// or recorded (the record is a project file). `isBase` says the URL is the store's own base (the quick plan's
+// sourceUrl, which keeps a sub-path such as /shop1): its path is kept, so a sub-site is not read at the host's root.
+function homeUrl(sourceUrl, isBase = false) {
+  try {
+    const url = new URL(sourceUrl);
+    if (!['http:', 'https:'].includes(url.protocol)) return null;
+    return isBase ? `${url.origin}${url.pathname.replace(/\/*$/, '/')}` : `${url.origin}/`;
+  } catch { return null; }
 }
 
 // The table's features, in order: a record read against another table (one without a later row) is read again.
@@ -41,8 +46,8 @@ const checkedFeatures = () => FEATURE_APPS.map((row) => row.feature);
 const sameList = (a, b) => Array.isArray(a) && a.length === b.length && a.every((x, i) => x === b[i]);
 
 // Reads (or, for the same source home and the same table, reuses) the record. `fetchDocument` is injectable for tests.
-async function readSourceFeatures(projectDir, { source = null, fetchDocument = fetchPublicDocument, now = () => new Date() } = {}) {
-  const sourceUrl = homeUrl(await sourceUrlFor(projectDir, source));
+async function readSourceFeatures(projectDir, { source = null, sourceIsBase = false, fetchDocument = fetchPublicDocument, now = () => new Date() } = {}) {
+  const sourceUrl = homeUrl(await sourceUrlFor(projectDir, source), Boolean(source) && sourceIsBase);
   const file = path.join(projectDir, RECORD);
   const prior = await readJsonOrNull(file);
   const checked = checkedFeatures();

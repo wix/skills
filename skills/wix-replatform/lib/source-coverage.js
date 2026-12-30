@@ -22,14 +22,18 @@
 
 const fs = require('node:fs/promises');
 const path = require('node:path');
+const quickPlatforms = require('./quick-platforms.js');
 
 const SOURCE_COVERAGE_SCHEMA_VERSION = 1;
 const SOURCE_COVERAGE_CONTRACT = 1;
 
 // Every bundled adapter must emit a coverage file. An adapter outside this set cannot promote
-// discovery until it is added; there is no unstamped path for it.
-const COVERAGE_EMITTERS = Object.freeze(['wordpress', 'csv', 'shopify', 'quick-woocommerce', 'quick-shopify']);
-const QUICK_ADAPTERS = Object.freeze(['quick-woocommerce', 'quick-shopify']);
+// discovery until it is added; there is no unstamped path for it. The full adapters are listed;
+// the quick ones are every `resources/rp-quick-*` that carries a contract, so a new reader emits
+// coverage from the moment it exists rather than from the moment someone remembers this line.
+const FULL_COVERAGE_EMITTERS = Object.freeze(['wordpress', 'csv', 'shopify']);
+const QUICK_ADAPTERS = Object.freeze(quickPlatforms.adapterIds());
+const COVERAGE_EMITTERS = Object.freeze([...FULL_COVERAGE_EMITTERS, ...QUICK_ADAPTERS]);
 
 // Where each full adapter writes its raw capture; promotion reads the adapter file from here.
 const ADAPTER_RAW_DIRS = Object.freeze({

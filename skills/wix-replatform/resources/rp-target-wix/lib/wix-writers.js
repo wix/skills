@@ -44,6 +44,7 @@ const { assertWixCollectionId, buildCmsArchiveCollectionId } = require('../../..
 const contactExtendedFields = require('./contact-extended-fields.js');
 const invoiceContract = require('./order-invoice-contract.js');
 const documentUrlGuard = require('../../../lib/document-url-guard.js');
+const { fetchPublicSource } = require('../../../lib/public-source-fetch.js');
 const { editorTypeFromUrls } = require('../../../lib/editor-type.js');
 const approvalStamp = require('../../../lib/preservation-approval-stamp.js');
 const pricingPlanDefinition = require('./pricing-plan-definition.js');
@@ -184,7 +185,6 @@ function responseShapeFromRequest(request) {
   if (url.includes('/blog/v3/categories')) return method === 'GET' || url.includes('/query') ? { type: 'array', field: 'categories' } : { type: 'object', field: 'category' };
   if (url.includes('/blog/v3/tags')) return method === 'GET' || url.includes('/query') ? { type: 'array', field: 'tags' } : { type: 'object', field: 'tag' };
   if (url.includes('/tags/v1/tags')) return method === 'GET' || url.includes('/query') ? { type: 'array', field: 'tags' } : { type: 'object', field: 'tag' };
-  if (url.includes('/blog/v3/draft-posts') && url.includes('/publish')) return { type: 'raw' };
   if (url.includes('/blog/v3/draft-posts')) return { type: 'object', field: 'draftPost' };
   if (url.includes('/wix-data/v2/items/query')) return { type: 'array', field: 'dataItems' };
   if (url.includes('/wix-data/v2/bulk/items/insert') || url.includes('/wix-data/v2/bulk/items/save')) return { type: 'bulk-data-items' };
@@ -477,6 +477,24 @@ function buildBoundedReadRequest(request, readTimeoutMs = request.readTimeoutMs)
   if (endpoint.origin !== WIXAPIS || endpoint.username || endpoint.password || candidate.method === 'GET' && !/^\/(?:contacts\/v5\/contacts|contacts\/v4\/contacts|members\/v1\/members|stores\/v3\/products|ecom\/v1\/orders|site-media\/v1\/files)\/[^/]+$/.test(endpoint.pathname)) throw new Error('Bounded read endpoint is not registered');
   return markRequest(candidate, { read: true });
 }
+// Closed GET-only vocabulary for quick-run's presence check. No write capability is issued.
+function buildQuickReconcileReadRequest(kind, id) {
+  const paths = {
+    product: '/stores/v3/products/', collection: '/categories/v1/categories/',
+    product_category: '/categories/v1/categories/', blog_category: '/blog/v3/categories/',
+    blog_tag: '/blog/v3/tags/', post: '/blog/v3/posts/',
+  };
+  let url;
+  if (kind === 'site') url = `${WIXAPIS}/site-properties/v4/properties`;
+  else if (kind === 'apps') url = `${WIXAPIS}/apps-installer-service/v1/app-instances`;
+  else {
+    if (!paths[kind] || typeof id !== 'string' || !id) throw new Error('Unsupported quick reconcile read');
+    url = `${WIXAPIS}${paths[kind]}${encodeURIComponent(id)}`;
+    if (kind === 'collection' || kind === 'product_category') url += '?treeReference.appNamespace=%40wix%2Fstores';
+  }
+  return markRequest({ method: 'GET', url, readOnly: true, readTimeoutMs: 10000 }, { read: true });
+}
+
 function sanitizedRetryAfterMs(response, now) {
   let value;
   try { value = response && response.headers && response.headers.get('Retry-After'); }
@@ -613,6 +631,8 @@ function createWixClient(config) {
   const throttle = createRateLimitThrottle({ ...(config.now ? { now: config.now } : {}), ...(config.rateLimit || {}) });
   const client = {
     dryRun,
+    ...(typeof config.fetchPublicImage === 'function' ? { fetchPublicImage: config.fetchPublicImage } : {}),
+    ...(typeof config.putUpload === 'function' ? { putUpload: config.putUpload } : {}),
     rateLimitStats: throttle.stats,
     async send(request) {
       // Every refusal below happens before any byte leaves: its outcome is known (nothing was
@@ -625,7 +645,11 @@ function createWixClient(config) {
         if (authority && request.phase && request.phase !== phase) executionCapability.fail('REQUEST_PHASE_MISMATCH');
         if (!mark?.read) {
           if (!authority) executionCapability.fail('EXECUTION_CAPABILITY_REQUIRED');
-          if (authority.kind === 'import-task') {
+          if (authority.kind === 'import-task' && mark?.orderNumberCounter) {
+            // The one import write with no source record behind it: raising the order number counter
+            // at the end of an order task. It has no readiness grant, so it is admitted by its exact shape.
+            if (!orderNumberCounterAdmitted(request, authority)) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+          } else if (authority.kind === 'import-task') {
             // An adopt-only task is exempt from write-time dependencies because it writes nothing.
             if (authority.task.adoptOnly === true) executionCapability.fail('ADOPT_ONLY_TASK_WRITE_REFUSED');
             if (!mark?.entity) executionCapability.fail('DEPENDENCY_READINESS_REQUIRED');
@@ -665,6 +689,7 @@ function createWixClient(config) {
             if (mark.entity === 'stores/inventory-item') validateQuickInventoryWrite(client, request, mark);
           } else if (authority.kind === 'quick-setup') {
             if (mark?.setupOperation !== authority.operation) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+            if (authority.operation === DEFERRED_TAGS_OPERATION) validateDeferredTagsWrite(client, request, mark, authority);
           } else if (authority.kind !== 'dev-probe') executionCapability.fail('EXECUTION_CAPABILITY_REQUIRED');
         }
         readTimeoutMs = boundedReadTimeout(request);
@@ -775,6 +800,7 @@ function createWixClient(config) {
           // Another request may already have renewed the token this one was sent with.
           if (!tokenSource.replaced(sentToken)) await tokenSource.renew();
           requestHeaders = { ...headers, ...(await authorized()), ...(request.headers || {}) };
+          if (typeof client.onRetry === 'function') client.onRetry(request);
           exchanged = await attempt();
           if (exchanged.refusedStatus !== undefined) throw tokenSource.fail('still_rejected', { httpStatus: exchanged.refusedStatus });
         }
@@ -800,6 +826,8 @@ function createWixClient(config) {
         }
         if (retry >= throttle.maxRetries) break;
         await throttle.limited(endpoint, retry, limitedAfterMs);
+        // A caller that counts HTTP attempts (quick mode's timing file) is told of each resend.
+        if (typeof client.onRetry === 'function') client.onRetry(request);
       }
       const { res, text, retryAfterMs } = exchanged;
       let json = null;
@@ -1480,6 +1508,15 @@ async function provisionExtendedFieldRequirement(wix, { requirement, ...options 
 const INVOICE_DOWNLOAD_EXPIRY_MINUTES = 10;
 // One folder, so preserved documents never mix with the merchant's own media.
 const INVOICE_MEDIA_FOLDER = '/Imported invoices';
+const PRODUCT_IMAGE_MEDIA_FOLDER = '/Imported product images';
+const PUBLIC_IMAGE_MAX_BYTES = 10 * 1000 * 1000;
+const PUBLIC_IMAGE_TYPES = Object.freeze({
+  'image/avif': 'avif',
+  'image/gif': 'gif',
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+});
 
 function _buildImportPrivateDocumentRequest({ sourceUrl, invoiceNumber, orderId }) {
   if (!sourceUrl) throw new Error('importing a private document needs its source url');
@@ -1530,7 +1567,7 @@ const INVOICE_UPLOAD_MIME_TYPES = Object.freeze({
   'text/html': 'html',
 });
 
-function _buildGenerateUploadUrlRequest({ mimeType, fileName, sizeInBytes }) {
+function _buildGenerateUploadUrlRequest({ mimeType, fileName, sizeInBytes, private: privateFile = true, filePath = INVOICE_MEDIA_FOLDER }) {
   return {
     method: 'POST',
     url: `${WIXAPIS}/site-media/v1/files/generate-upload-url`,
@@ -1538,10 +1575,57 @@ function _buildGenerateUploadUrlRequest({ mimeType, fileName, sizeInBytes }) {
       mimeType,
       fileName,
       sizeInBytes: String(sizeInBytes),
-      private: true,
-      filePath: INVOICE_MEDIA_FOLDER,
+      private: privateFile,
+      filePath,
     },
   };
+}
+
+function rasterImageType(contentType, bytes) {
+  const stated = String(contentType || '').split(';')[0].trim().toLowerCase();
+  if (PUBLIC_IMAGE_TYPES[stated]) return stated;
+  if (bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]))) return 'image/jpeg';
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return 'image/png';
+  if (bytes.subarray(0, 6).toString('ascii') === 'GIF87a' || bytes.subarray(0, 6).toString('ascii') === 'GIF89a') return 'image/gif';
+  if (bytes.subarray(0, 4).toString('ascii') === 'RIFF' && bytes.subarray(8, 12).toString('ascii') === 'WEBP') return 'image/webp';
+  if (bytes.subarray(4, 12).toString('ascii').includes('ftypavif')) return 'image/avif';
+  return null;
+}
+
+// Rendered storefronts can put any URL in an <img>. Wix must never fetch that untrusted address
+// from its own network: read the bytes here through the pinned public-source boundary, then upload
+// them to the fixed Media endpoint. The caller receives only the Media Manager id.
+async function uploadPublicImage(wix, { sourceUrl, displayName = 'Imported product image' }) {
+  const baseName = String(displayName || 'Imported product image').trim()
+    .replace(/[\\/\u0000-\u001f\u007f]+/g, '-')
+    .slice(0, 64) || 'Imported product image';
+  if (wix && wix.dryRun) {
+    const planned = await wix.send(buildGenerateUploadUrlRequest({
+      mimeType: 'image/jpeg', fileName: `${baseName}.jpg`, sizeInBytes: 0, private: false, filePath: PRODUCT_IMAGE_MEDIA_FOLDER,
+    }));
+    return { fileId: planned?.file?.id, operationStatus: planned?.file?.operationStatus, dryRun: true };
+  }
+  let response;
+  try {
+    const fetchBytes = (wix && wix.fetchPublicImage) || fetchPublicSource;
+    response = await fetchBytes(sourceUrl, { accept: 'image/*', maxResponseBytes: PUBLIC_IMAGE_MAX_BYTES });
+  } catch (error) {
+    return { refused: { unsafe: /private|non-public|loopback|link-local/i.test(String(error?.message)), reason: String(error?.message || 'image-fetch-failed') } };
+  }
+  if (!response?.ok) return { refused: { unsafe: false, reason: `http-${response?.status || 0}` } };
+  const bytes = Buffer.from(await response.arrayBuffer());
+  if (!bytes.length) return { refused: { unsafe: false, reason: 'empty-image' } };
+  const mimeType = rasterImageType(response.headers?.get?.('content-type'), bytes);
+  if (!mimeType) return { refused: { unsafe: false, reason: 'unsupported-image-type' } };
+  const fileName = `${baseName}.${PUBLIC_IMAGE_TYPES[mimeType]}`;
+  const generated = await wix.send(buildGenerateUploadUrlRequest({
+    mimeType, fileName, sizeInBytes: bytes.length, private: false, filePath: PRODUCT_IMAGE_MEDIA_FOLDER,
+  }));
+  if (!generated?.uploadUrl) throw new Error('Media did not return an upload url for the product image');
+  const put = (wix && wix.putUpload) || defaultPutUpload;
+  const uploaded = await put(generated.uploadUrl, bytes, { mimeType, fileName });
+  const file = uploaded?.file || generated.file;
+  return { fileId: file?.id, operationStatus: file?.operationStatus, private: file?.private };
 }
 
 async function defaultPutUpload(uploadUrl, bytes, { mimeType, fileName }) {
@@ -1694,6 +1778,8 @@ async function preserveOrderInvoiceDocument(wix, {
   // one living in a provider's archive. Omitted, everything reads as third-party and needs an
   // explicit opt-in -- conservative on purpose.
   sourceSiteHost = null,
+  // Tests only: { tries, delayMs } for the media-ready poll (default 10 reads, 1.5 s apart).
+  fileSettle = null,
 } = {}) {
   if (!orderId) throw new Error('preserving an invoice document needs the order id');
   // A number that is not a string or a number is a caller bug, and String() would have written
@@ -1859,7 +1945,7 @@ async function preserveOrderInvoiceDocument(wix, {
     let status = imported.operationStatus;
     if (status !== 'READY') {
       try {
-        const settled = await waitUntilFileReady(wix, imported.fileId);
+        const settled = await waitUntilFileReady(wix, imported.fileId, fileSettle || {});
         status = settled ? settled.operationStatus : 'PENDING';
       } catch (error) {
         rethrowRunStop(error);
@@ -1970,7 +2056,8 @@ async function listBlogTags(wix, { limit = 500 } = {}) {
 }
 
 // --- blog posts ------------------------------------------------------------
-// VERIFIED: POST /blog/v3/draft-posts then POST /blog/v3/draft-posts/{id}/publish.
+// VERIFIED: POST /blog/v3/draft-posts creates the draft. publishDraftPost below publishes it with
+// Update Draft Post and action UPDATE_PUBLISH; Publish Draft Post (…/{id}/publish) will be deprecated.
 // memberId is REQUIRED for 3rd-party app creates. Visible custom cover media requires
 // BOTH `heroImage.id` and `media.{displayed,custom,wixMedia.image.id}` — `heroImage.id`
 // alone leaves the cover hidden in Wix Blog.
@@ -1983,7 +2070,7 @@ async function listBlogTags(wix, { limit = 500 } = {}) {
 // to skip author resolution altogether -- see the members section below for why
 // attribute-to-owner was wrongly treated as the default for every blog import. Author
 // is re-assignable AFTER publish: PATCH
-// /blog/v3/draft-posts/{id} { draftPost: { memberId } } then republish updates the
+// /blog/v3/draft-posts/{id} { draftPost: { memberId } } then republish (publishDraftPost) updates the
 // published post (post id == draft id). Republish events are NOT suppressed by
 // saveType=IMPORT — run author-upgrade passes inside the notification-mute window.
 // VERIFIED (2026-06-10): tags attach via `tagIds` (array of tag GUIDs) on create — the
@@ -2044,8 +2131,19 @@ function buildBlogBuildReadRequest(url) {
   if (!/^https:\/\/www\.wixapis\.com\/blog\/v3\/(?:draft-posts|posts)(?:[/?]|$)/.test(String(url))) throw new Error('buildBlogBuildReadRequest: not a Blog draft-posts or posts read');
   return markRequest({ method: 'GET', url }, { read: true });
 }
-async function publishDraftPost(wix, draftPostId) {
-  return wix.send(markRequest({ method: 'POST', url: `${WIXAPIS}/blog/v3/draft-posts/${draftPostId}/publish`, body: {} }, { entity: 'blog/post', partial: true }));
+// Publishes a draft, or republishes a post's draft changes, with Update Draft Post:
+// PATCH /blog/v3/draft-posts/{id} with top-level action UPDATE_PUBLISH. The body names the post's
+// memberId, because an app call without it is refused (400 "Missing post owner information").
+// Pass the memberId the draft was created with; without one, it is read from the draft first
+// (one extra GET). The response can still read hasUnpublishedChanges: true; read the live post
+// (GET /blog/v3/posts/{id}) to confirm what was published.
+async function publishDraftPost(wix, draftPostId, { memberId } = {}) {
+  if (!draftPostId) throw new Error('publishDraftPost: draft id is required');
+  const url = `${WIXAPIS}/blog/v3/draft-posts/${encodeURIComponent(draftPostId)}`;
+  const author = memberId || (await wix.send(buildBlogBuildReadRequest(url)))?.draftPost?.memberId;
+  if (!author) throw new Error(`publishDraftPost: draft ${draftPostId} has no memberId to publish with`);
+  return wix.send(markRequest({ method: 'PATCH', url,
+    body: { draftPost: { id: draftPostId, memberId: author }, action: 'UPDATE_PUBLISH' } }, { entity: 'blog/post', partial: true }));
 }
 
 // VERIFIED-TRAP (2026-10-05, live test matrix): Wix's own docs say DELETE
@@ -2339,12 +2437,8 @@ async function syncImportCrosswalk(wix, rows, { collectionId = 'ImportCrosswalk'
 }
 
 // --- Stores catalog (Catalog V3 ONLY) --------------------------------------
-// Catalog V1 is NOT a supported destination: these primitives target V3 exclusively, there is
-// no V1 fallback (it only masked real V3 errors as spurious 428s), and none should be added.
-// Catalog V3 is guaranteed at provisioning for a site this run creates, so callers need no pre-write check there; a
-// pre-existing site this run did not create is the one remaining case that can still be V1 —
-// see rp-execute-setup's "A V1_CATALOG verdict is terminal here". Wix Stores app id (installing it pulls in Wix
-// eCommerce): 215238eb-…
+// Every Wix Stores site is on Catalog V3, so these primitives target V3 only and callers need no
+// pre-write version check. Wix Stores app id (installing it pulls in Wix eCommerce): 215238eb-…
 const WIX_STORES_APP_ID = '215238eb-22a5-4c36-9e7b-e7c08025e04e';
 // Categories V3 require a top-level treeReference; appNamespace is always "@wix/stores".
 const STORES_TREE_REFERENCE = { appNamespace: '@wix/stores' };
@@ -2723,7 +2817,13 @@ async function createStoresProduct(wix, product, ...rest) {
   return (await wix.send(buildCreateStoresProductRequest(normalized, ...rest))).product;
 }
 // --- bulk product create (the scale path) ----------------------------------
-// UNVERIFIED: POST /stores/v3/bulk/products-with-inventory/create — up to 100 products with
+// VERIFIED LIVE (quick mode, batches of up to 100 products): POST
+// /stores/v3/bulk/products-with-inventory/create — per-item results correlate by
+// itemMetadata.originalIndex across many products in one request. Two refusals are for the WHOLE
+// request, not per item: HTTP 428 DUPLICATE_VARIANT_OPTION_CHOICE when one product repeats a
+// variant choice combination, and INVALID_ARGUMENT "Choice name x is not unique" when two products
+// in the request have choice names that differ only by letter case. product-batch.js guards both.
+// Up to 100 products with
 // their options, variants, inline brand/ribbon/infoSections AND per-variant inventory items
 // in ONE request. This is the path a migration of any real size must use; creating products
 // one at a time is only acceptable for a handful.
@@ -2789,6 +2889,15 @@ async function bulkCreateStoresProductsWithInventory(wix, products, { returnEnti
   const normalized = products.map((product) => normalizeStoresProductV3ForCreate(wix, product));
 
   const response = await wix.send(buildBulkCreateStoresProductsRequest(normalized, { returnEntity, fields }));
+  // A product the create returns (returnEntity) is what this client wrote, as Wix stored it: it is
+  // recorded as this client's evidence so the quick stock scope can take its variant ids from it
+  // instead of a read. Only a successful item of this client's own create counts.
+  const created = responseEvidence.get(response);
+  if (returnEntity && created && created.client === wix) {
+    for (const result of response?.productResults?.results || []) {
+      if (result?.item && result.itemMetadata?.success === true && result.item.id === result.itemMetadata.id) responseEvidence.set(result.item, { ...created, returnedByCreate: true, digest: executionCapability.digest(JSON.stringify(result.item)) });
+    }
+  }
   // This endpoint declares productResults; the sibling flat envelope is not a fallback.
   return { ...bulkResults.normalizeBulk(response, products, 'products'),
     inventoryResults: response?.inventoryResults || null };
@@ -3676,7 +3785,7 @@ function _buildBulkAddItemToCategoriesRequest({ productId, categoryIds }) {
 async function bulkAddItemToCategories(wix, payload) {
   const request = buildBulkAddItemToCategoriesRequest(payload);
   const ctx = executionCapability.clientContext(wix);
-  if (ctx?.kind === 'quick-entity' && ctx.adapterId === 'quick-woocommerce' && ctx.entityId === 'product') markRequest(request, { entity: 'stores/product', productMembership: true, auxiliary: true });
+  if (ctx?.kind === 'quick-entity' && ['quick-woocommerce', 'quick-csv'].includes(ctx.adapterId) && ctx.entityId === 'product') markRequest(request, { entity: 'stores/product', productMembership: true, auxiliary: true });
   return wix.send(request);
 }
 
@@ -5548,6 +5657,30 @@ function _buildCreateOrderRequest(order) {
 async function createOrder(wix, order) {
   return (await wix.send(buildCreateOrderRequest(order))).order;
 }
+const ORDER_NUMBER_COUNTER_URL = `${WIXAPIS}/ecom/v1/orders/import/set-order-number-counter`;
+// Raises the last used order number, so the next order placed on Wix gets counter + 1. Wix refuses a
+// lower value (428 CANNOT_SET_LOWER_ORDER_NUMBER_COUNTER); the override that allows it is never sent.
+function _buildSetOrderNumberCounterRequest(counter) {
+  if (!/^\d{1,9}$/.test(String(counter))) throw new Error('setOrderNumberCounter needs a number from 0 to 999999999');
+  return { method: 'POST', url: ORDER_NUMBER_COUNTER_URL, body: { counter: String(counter) } };
+}
+async function setOrderNumberCounter(wix, counter) {
+  const { oldCounter = null, newCounter = null } = (await wix.send(buildSetOrderNumberCounterRequest(counter))) || {};
+  return { oldCounter, newCounter };
+}
+function orderNumberCounterAdmitted(request, authority) {
+  return authority.task.adoptOnly !== true && authority.task.entityRefs.includes('ecom/order') && request.method === 'POST' && request.url === ORDER_NUMBER_COUNTER_URL
+    && Object.keys(request.body || {}).join() === 'counter';
+}
+function _buildSearchOrdersRequest(search) {
+  return { method: 'POST', url: `${WIXAPIS}/ecom/v1/orders/search`, body: { search } };
+}
+// One page. Leaves out orders whose status is INITIALIZED, PENDING or REJECTED unless the filter names a status.
+async function searchOrders(wix, search) {
+  const page = (await wix.send(buildSearchOrdersRequest(search))) || {};
+  if (!Array.isArray(page.orders)) throw new Error('Search Orders returned no orders list');
+  return { orders: page.orders, nextCursor: page.metadata?.cursors?.next || null };
+}
 function _buildQueryOrdersRequest(query = { paging: { limit: 100 } }) {
   return { method: 'POST', url: `${WIXAPIS}/ecom/v1/orders/query`, body: { query } };
 }
@@ -5579,7 +5712,8 @@ async function queryOrders(wix, query) {
 // History: purchasedDate/number are settable; createdDate is NOT (live-verified 2026-09-05 — it reads back as the import moment) on import (immutable after).
 // Re-runs: sending an existing imported order's `id` fully replaces it; overwriting a
 // non-imported order fails with CANNOT_OVERWRITE_NON_IMPORTED_ORDER. Cleanup exists via
-// Bulk Delete Imported Orders; live-order numbering continues via Set Order Number Counter.
+// Bulk Delete Imported Orders. Importing never moves the order number counter: order-numbers.js sets it
+// at the end of the order pass.
 // The two fields callers most often get wrong. NOT a validator: Import Order requires plenty more
 // (line items, price summary, channel), and this checks none of it, so passing here is not a
 // promise the request will be accepted. It is named for the traps it knows because implying
@@ -5968,7 +6102,7 @@ function isPendingRefund(error) {
 //
 // Returns an outcome rather than throwing, because every order must land in
 // exactly one counted bucket.
-async function ensureOrderPaymentAndRefund(wix, { orderId, payment = null, refundAmount, reason, sourceRefundId = null, sourceOccurrence = 1, pacer = null, reconciled = null }) {
+async function ensureOrderPaymentAndRefund(wix, { orderId, payment = null, refundAmount, reason, sourceRefundId = null, sourceOccurrence = 1, pacer = null, reconciled = null, sleep = null }) {
   // WITHOUT a mapped payment there is nothing to resolve BY IDENTITY, so there is nothing to
   // refund. An earlier version fell back to "the order carries exactly one payment, so use it",
   // which is selection by count, not by identity: given a source refund with no defensible
@@ -6026,7 +6160,7 @@ async function ensureOrderPaymentAndRefund(wix, { orderId, payment = null, refun
       rethrowRunStop(error);
       lastError = error;
       if (!isPendingRefund(error) || attempt === 6) break;
-      await pauseFor(wix)(1000 * attempt);
+      await pauseFor(wix, sleep)(1000 * attempt);
     }
   }
   if (lastError) {
@@ -8690,6 +8824,8 @@ const buildAddPickupLocationDeliveryRegionRequest = (...args) => markRequest(_bu
 const buildRemovePickupLocationDeliveryRegionRequest = (...args) => markRequest(_buildRemovePickupLocationDeliveryRegionRequest(...args), {"entity": "ecom/delivery-profile"});
 const buildCreateOrderRequest = (...args) => markRequest(_buildCreateOrderRequest(...args), {"entity": "ecom/order"});
 const buildQueryOrdersRequest = (...args) => markRequest(_buildQueryOrdersRequest(...args), {"read": true});
+const buildSearchOrdersRequest = (...args) => markRequest(_buildSearchOrdersRequest(...args), {"read": true});
+const buildSetOrderNumberCounterRequest = (...args) => markRequest(_buildSetOrderNumberCounterRequest(...args), {"orderNumberCounter": true});
 const buildImportOrderRequest = (...args) => markRequest(_buildImportOrderRequest(...args), {"entity": "ecom/order"});
 const buildListOrderTransactionsRequest = (...args) => markRequest(_buildListOrderTransactionsRequest(...args), {"read": true});
 const buildAddOrderPaymentRequest = (...args) => markRequest(_buildAddOrderPaymentRequest(...args), {"auxiliary": true, "entity": "ecom/order"});
@@ -8830,11 +8966,12 @@ function captureSetupReferenceBindings(wix, step) {
   return bindings;
 }
 const inventoryEvidence = new WeakMap();
-// The quick adapters whose product entity may write stock (their contracts name stores/inventory-item).
-const QUICK_STOCK_ADAPTERS = new Set(['quick-shopify', 'quick-woocommerce']);
+// Whether this entity may write stock is not a property of the adapter's name: the capability it
+// was bound with already carries the auxiliary targets its contract was granted, so ask that.
+const writesStock = (ctx) => Array.isArray(ctx?.auxiliaryTargets) && ctx.auxiliaryTargets.includes('stores/inventory-item');
 function registerQuickInventoryScope(wix, canonical, target) {
   const ctx = executionCapability.clientContext(wix), evidence = responseEvidence.get(target);
-  if (!ctx || ctx.kind !== 'quick-entity' || !QUICK_STOCK_ADAPTERS.has(ctx.adapterId) || ctx.entityId !== 'product' || evidence?.client !== wix || !evidence.mark?.read || evidence.digest !== executionCapability.digest(JSON.stringify(target)) || !canonical.slug || canonical.slug !== target.slug) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+  if (!ctx || ctx.kind !== 'quick-entity' || !writesStock(ctx) || ctx.entityId !== 'product' || evidence?.client !== wix || !(evidence.mark?.read || evidence.returnedByCreate) || evidence.digest !== executionCapability.digest(JSON.stringify(target)) || !canonical.slug || canonical.slug !== target.slug) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
   const rows = require('./variant-correlation').resolveInventoryRows(canonical, target);
   let scope = inventoryEvidence.get(wix);
   if (!scope) { scope = { pairs: new Map(), items: new Map(), locations: new Set() }; inventoryEvidence.set(wix, scope); }
@@ -8854,7 +8991,7 @@ function recordInventoryResponse(wix, json, mark, request) {
     if (mark?.inventoryRead === 'items') for (const item of json.inventoryItems || []) if (scope.pairs.has(item.productId + ':' + item.variantId) && scope.locations.has(item.locationId) && item.id && item.revision != null) scope.items.set(item.id, structuredClone(item));
     return;
   }
-  if (ctx?.kind !== 'quick-entity' || !QUICK_STOCK_ADAPTERS.has(ctx.adapterId) || ctx.entityId !== 'product') return;
+  if (ctx?.kind !== 'quick-entity' || !writesStock(ctx) || ctx.entityId !== 'product') return;
   let scope = inventoryEvidence.get(wix);
   if (!scope) { scope = { pairs: new Map(), items: new Map(), locations: new Set() }; inventoryEvidence.set(wix, scope); }
   if (mark?.inventoryRead === 'locations' && mark.defaultLocation === true && json.storesLocations?.length === 1) {
@@ -8912,12 +9049,18 @@ function recordProductMatches(wix, request, targetId, entity = 'stores/product')
   if (!ctx || !targetId) return false;
   const previous = (clientReadResponses.get(wix) || []).some(value => {
     const proof = responseEvidence.get(value);
-    if (!proof || proof.request.sourceStableKey !== request.sourceStableKey || proof.digest !== executionCapability.digest(JSON.stringify(value))) return false;
+    if (!proof || proof.digest !== executionCapability.digest(JSON.stringify(value))) return false;
+    // A product batch (one bulk create for several records) names each record's key at its item's
+    // index: this record's product is only the item at its own index, never another record's.
+    const batchIndex = entity === 'stores/product' && Array.isArray(proof.request.sourceStableKeys) && request.sourceStableKey !== undefined ? proof.request.sourceStableKeys.indexOf(request.sourceStableKey) : -1;
+    if (batchIndex < 0 && proof.request.sourceStableKey !== request.sourceStableKey) return false;
     if (proof.mark?.entity === entity && !proof.mark.read) {
       // A product this record created through the bulk create (products-with-inventory): the
       // response names it only in productResults.results[].itemMetadata (no product.id), and only
       // a confirmed item counts. The flat `results` envelope is not this endpoint's shape.
       const bulk = entity === 'stores/product' ? value.productResults?.results : undefined;
+      if (Array.isArray(bulk) && batchIndex >= 0) return bulk.some((row, i) => row?.itemMetadata?.id === targetId && row.itemMetadata.success === true && (Number.isInteger(row.itemMetadata.originalIndex) ? row.itemMetadata.originalIndex : i) === batchIndex);
+      if (batchIndex >= 0) return false;
       if (Array.isArray(bulk)) return bulk.some(row => row?.itemMetadata?.id === targetId && row.itemMetadata.success === true);
       return (value.product?.id || value.event?.id || value.id) === targetId;
     }
@@ -9006,6 +9149,65 @@ function buildBulkInventoryItemsRequest(operation, inventoryItems) {
   if (!['create', 'update'].includes(operation)) throw new Error('inventory_operation_invalid');
   return markRequest({ method: 'POST', url: `${WIXAPIS}/stores/v3/bulk/inventory-items/${operation}`, body: { inventoryItems, returnEntity: false }, entity: 'stores/inventory-item' }, { entity: 'stores/inventory-item', inventoryOperation: operation, auxiliary: true });
 }
+// The product tags a quick pass saved (quick-mode/deferred-product-tags.json) are
+// added when the merchant continues to the standard import, by the quick follow-up
+// `apply-deferred-product-tags`. Its client may write only two things: a new product tag, and (the
+// bulk product update) the public tags of products the quick pass made (its own crosswalk), set to
+// tag ids this client listed or created. Nothing else on the product changes. These are setup writes (no entity mark), so
+// no import task can name them.
+const DEFERRED_TAGS_OPERATION = 'apply-deferred-product-tags';
+// The crosswalk the quick pass wrote, from that adapter's own contract.
+const deferredTagIds = new WeakMap();
+const knownDeferredTags = client => { let ids = deferredTagIds.get(client); if (!ids) { ids = new Set(); deferredTagIds.set(client, ids); } return ids; };
+function quickProductIds(authority) {
+  const crosswalk = require('../../../lib/quick-platforms.js').byAdapterId(authority.adapterId)?.crosswalk;
+  if (!crosswalk) return new Set();
+  try { return new Set(Object.values(JSON.parse(require('node:fs').readFileSync(require('node:path').join(authority.projectDir, crosswalk), 'utf8')).product || {}).filter(id => typeof id === 'string' && id)); }
+  catch { return new Set(); }
+}
+const onlyKeys = (value, keys) => Boolean(value) && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).every(key => keys.includes(key));
+function validateDeferredTagsWrite(client, request, mark, authority) {
+  const method = String(request.method).toUpperCase(), pathname = new URL(request.url).pathname;
+  if (mark.deferredTags === 'tag') {
+    const tag = request.body?.tag;
+    if (method !== 'POST' || pathname !== '/tags/v1/tags' || !onlyKeys(request.body, ['tag']) || !onlyKeys(tag, ['name', 'fqdn']) || tag.fqdn !== 'wix.stores.catalog.v3.product' || typeof tag.name !== 'string' || !tag.name.trim()) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+    return;
+  }
+  if (mark.deferredTags === 'products') {
+    // The bulk update: up to 100 items, each only `id`, `revision` and `tags.publicTags.tagIds` with
+    // fieldMask ['tags'], for products in the quick crosswalk and tag ids this client knows.
+    const items = request.body?.products, quick = quickProductIds(authority), known = knownDeferredTags(client);
+    const itemOk = item => onlyKeys(item, ['product', 'fieldMask']) && onlyKeys(item.fieldMask, ['paths']) && JSON.stringify(item.fieldMask.paths) === '["tags"]'
+      && onlyKeys(item.product, ['id', 'revision', 'tags']) && quick.has(item.product.id) && onlyKeys(item.product.tags, ['publicTags']) && onlyKeys(item.product.tags.publicTags, ['tagIds'])
+      && Array.isArray(item.product.tags.publicTags.tagIds) && item.product.tags.publicTags.tagIds.every(id => known.has(id));
+    if (method !== 'POST' || pathname !== '/stores/v3/bulk/products/update' || !onlyKeys(request.body, ['products', 'returnEntity']) || request.body.returnEntity !== false
+      || !Array.isArray(items) || !items.length || items.length > 100 || new Set(items.map(item => item?.product?.id)).size !== items.length || !items.every(itemOk)) executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+    return;
+  }
+  executionCapability.fail('CAPABILITY_ENTITY_MISMATCH');
+}
+// The site's product tags (one page of up to 1,000 is what Wix allows per site); every id read here
+// may be set on a quick product by this client.
+async function listDeferredTagTargets(wix) {
+  const tags = (await wix.send(markRequest({ method: 'GET', url: `${WIXAPIS}/tags/v1/tags?fqdn=wix.stores.catalog.v3.product` }, { read: true }))).tags || [];
+  for (const tag of tags) if (tag?.id) knownDeferredTags(wix).add(tag.id);
+  return tags;
+}
+async function createDeferredProductTag(wix, name) {
+  const tag = (await wix.send(markRequest({ method: 'POST', url: `${WIXAPIS}/tags/v1/tags`, body: { tag: { name, fqdn: 'wix.stores.catalog.v3.product' } } }, { setupOperation: DEFERRED_TAGS_OPERATION, deferredTags: 'tag' }))).tag;
+  if (tag?.id) knownDeferredTags(wix).add(tag.id);
+  return tag;
+}
+// LIVE-VERIFIED (2026-12-07): POST /stores/v3/bulk/products/update with fieldMask ['tags'] replaces
+// only the tags (name and slug unchanged), answers per item by itemMetadata.originalIndex, and a
+// stale revision fails only its own item (INVALID_REVISION). One PATCH per product can draw 429s at
+// migration scale; this sends up to 100 per request. Returns [{ productId, success, errorCode }].
+async function setDeferredProductTagsBulk(wix, items) {
+  const body = { products: items.map(({ productId, revision, tagIds }) => ({ product: { id: productId, revision, tags: { publicTags: { tagIds } } }, fieldMask: { paths: ['tags'] } })), returnEntity: false };
+  const response = await wix.send(markRequest({ method: 'POST', url: `${WIXAPIS}/stores/v3/bulk/products/update`, body }, { setupOperation: DEFERRED_TAGS_OPERATION, deferredTags: 'products' }));
+  const byIndex = new Map((response?.results || []).map((row, i) => [Number.isInteger(row?.itemMetadata?.originalIndex) ? row.itemMetadata.originalIndex : i, row?.itemMetadata || {}]));
+  return items.map((item, i) => { const meta = byIndex.get(i) || {}; return { productId: item.productId, success: meta.success === true && meta.id === item.productId, errorCode: meta.error?.code || (byIndex.has(i) ? null : 'NO_RESULT') }; });
+}
 function buildListStoresProductTagsRequest() { return markRequest({ method: 'GET', url: `${WIXAPIS}/tags/v1/tags?fqdn=wix.stores.catalog.v3.product` }, { read: true }); }
 function buildCreateStoresProductTagRequest(name) { return markRequest({ method: 'POST', url: `${WIXAPIS}/tags/v1/tags`, body: { tag: { name, fqdn: 'wix.stores.catalog.v3.product' } }, entity: 'stores/product-tag' }, { entity: 'stores/product-tag' }); }
 function buildQueryBlogCategoriesRequest() { return markRequest({ method: 'POST', url: `${WIXAPIS}/blog/v3/categories/query`, body: {} }, { read: true }); }
@@ -9015,7 +9217,6 @@ function buildGetCmsDataItemRequest(collectionId, id) {
   if (!collectionId || !id) throw new Error('CMS item read requires collection and item identity');
   return markRequest({ method: 'GET', url: `${WIXAPIS}/wix-data/v2/items/${encodeURIComponent(id)}?dataCollectionId=${encodeURIComponent(collectionId)}&consistentRead=true` }, { read: true });
 }
-function buildGetStoresCatalogVersionRequest() { return markRequest({ method: 'GET', url: `${WIXAPIS}/stores/v3/provision/version` }, { read: true }); }
 async function ensureCmsCollection(wix, collection) {
   const definition = normalizeCmsCollectionDefinition(collection, { sourceEntity: collection?.sourceEntity });
   const { sourceEntity, ...wireDefinition } = definition;
@@ -9429,7 +9630,7 @@ async function findStoresReview(wix, { entityId, contactId }) {
 module.exports = {
   requestMark,
   normalizeV5AddressItem, V5_ADDRESS_ITEM_KEYS, withReadinessGrant, withBulkReadinessGrant, bindRecordClient, admitSavedProductTarget, validReadBackEvidence, buildBoundedReadRequest, buildQueryBlogCategoriesRequest, captureSetupReferenceBindings, registerQuickInventoryScope, registerImportInventoryScope, buildQueryInventoryLocationsRequest, buildQueryInventoryItemsRequest, buildBulkInventoryItemsRequest,
-  buildListStoresProductTagsRequest, buildCreateStoresProductTagRequest, buildListCmsCollectionsRequest, buildGetCmsCollectionRequest, buildGetCmsDataItemRequest, buildGetStoresCatalogVersionRequest, ensureCmsCollection, ensureBlogFallbackAuthor,
+  buildListStoresProductTagsRequest, buildCreateStoresProductTagRequest, DEFERRED_TAGS_OPERATION, listDeferredTagTargets, createDeferredProductTag, setDeferredProductTagsBulk, buildListCmsCollectionsRequest, buildGetCmsCollectionRequest, buildGetCmsDataItemRequest, ensureCmsCollection, ensureBlogFallbackAuthor,
   WIXAPIS,
   TRANSIENT_WIX_STATUSES,
   isTransientWixError,
@@ -9441,6 +9642,7 @@ module.exports = {
   createWixSetupExecutor,
   TASK_COMPANION_HOSTS,
   createWixClient,
+  buildQuickReconcileReadRequest,
   createRateLimitThrottle,
   rateLimitEndpoint,
   RATE_LIMIT_POLICY,
@@ -9736,6 +9938,10 @@ module.exports = {
   importOrder,
   buildQueryOrdersRequest,
   queryOrders,
+  buildSearchOrdersRequest,
+  searchOrders,
+  buildSetOrderNumberCounterRequest,
+  setOrderNumberCounter,
   buildListOrderTransactionsRequest,
   listOrderTransactions,
   INVOICE_DOWNLOAD_EXPIRY_MINUTES,
@@ -9751,7 +9957,10 @@ module.exports = {
   getOrder,
   buildImportPrivateDocumentRequest,
   INVOICE_MEDIA_FOLDER,
+  PRODUCT_IMAGE_MEDIA_FOLDER,
+  PUBLIC_IMAGE_MAX_BYTES,
   importPrivateDocument,
+  uploadPublicImage,
   uploadPrivateDocument,
   buildGenerateFileDownloadUrlRequest,
   mergeOrderExtendedFields,

@@ -282,7 +282,7 @@ code that calls the composite or its writers directly:
 
 | Ref | `build` returns | The runner runs |
 |---|---|---|
-| `stores/product` | `{ product, categoryIds?, loopInput: { variantKeys?, stock, pictureSourceIds, seo?, selectionRoute?, modifiers? } }` | `importProducts` (create, variants, verify, SEO) → picture guard → category attach → stock |
+| `stores/product` | `{ product, categoryIds?, loopInput: { variantKeys?, stock, pictureSourceIds, seo?, selectionRoute?, modifiers? } }` | per batch (up to 50 records): one `importProducts` call (one catalog read, one bulk create per 100 products with each item checked against its own record's grant, read-backs 8 at a time, SEO) → per record, 8 at a time, on its own record client: picture guard → category attach → stock |
 | `crm/contact` | `{ contact }` | `importContacts`, one bulk call per batch; guest-buyer and guest-review contacts (binding roles `derived-guest-buyer-contact`, `derived-guest-review-contact`) need no build |
 | `ecom/order` | `{ order, loopInput: { evidence } }` | currency check → shipping check → `importOrderHistory` (derived id, payment, refunds, invoice) |
 
@@ -407,7 +407,9 @@ The importer's first step seeds the standard crosswalk from the quick crosswalk,
 to only count) or by calling `adoptCrosswalk` from the vendored `lib/crosswalk-adoption.js`
 with `deriveBindings(projectDir, { contract })`. It appends the missing rows, never overwrites,
 and reports conflicts (a different existing target, one Wix id claimed by two source ids) without
-writing them; membership and tag sections are not seeded. A seeded row is a claim, not a result:
+writing them; membership and tag sections are not seeded (the product tags a quick pass saved are added
+after the import tasks by `scripts/quick-deferred-tags.js`, run by `rp-execute-import`; generated code
+never adds them). A seeded row is a claim, not a result:
 the task then reads each adopted record by id (slug marker for products), appends the
 `skipped_already_imported` attempt row for the keys that match, and leaves the rest unready and
 reported. Variant ids are not in the quick crosswalk; read them from the Wix product when a
@@ -1141,13 +1143,9 @@ not a per-project regeneration.
 5. Generate transform code that maps source records into Wix-shaped objects — thin glue over
    `wix-build.js`, which already owns slug sanitizing and the money/price/variant rules; see
    "Never hand-write slug sanitizing" below.
-   **Wix Stores products: Catalog V3 only. Catalog V1 is not supported by this workflow —
-   there is nothing to generate for it.** The only destination a migration ever writes to is
-   a `V3_CATALOG` site (guaranteed at provisioning), so generated code may
-   assume V3 unconditionally: no version detection, no branch, no V1 shape, no V1 fallback
-   for a failing V3 write. A V1 site (only reachable on a pre-existing site this run did not
-   create) is a **blocker the run halts on**, never a case codegen handles. Concretely: never
-   emit Catalog V1-style top-level `price`, `sku`, or legacy inventory objects.
+   **Wix Stores products: Catalog V3.** Every Wix Stores site is on Catalog V3, so generated
+   code assumes V3 unconditionally: no version detection and no branch. Never emit top-level
+   product `price`, `sku`, or legacy inventory objects.
    V3 `variantsInfo.variants[].inventoryItem` is handled by the inventory contract below. For simple products, emit one variant under
    `variantsInfo.variants[]` with variant-level `price`, `sku`, and physical properties.
    When the source product is subscription-based and the source payload exposes explicit
@@ -1525,7 +1523,8 @@ runnable entrypoints:
   destination writes, so large migrations can be resumed or re-imported without re-reading
   the whole source.
 - **`src/import/run-import.js`** — WordPress/WooCommerce: written by the codegen scaffold (the
-  plugin handoff and `lib/project-adapter.js` meet every rule below); do not write it. Other
+  plugin handoff and `lib/project-adapter.js` meet every rule below except `--rerun`, which the
+  adapter refuses and declares in `--describe` as unsupported); do not write it. Other
   sources: the import entrypoint reads the extracted files,
   applies transforms, and writes to Wix in dependency order through the vendored shared
   write runtime. It must:
@@ -1836,6 +1835,11 @@ target:
   }
 }
 ```
+
+An importer that cannot do `--rerun` lists it nowhere in `selectionModes` and instead declares
+`"unsupportedSelectionModes": [{ "mode": "rerun", "reason": "<why>" }]`, and refuses `--rerun`
+before its pass starts. `rerun` is the only mode that may be declared unsupported; every other
+mode is required. Never satisfy `--rerun` with a full pass or `--missing-only`.
 
 Vendor `lib/migration-review.js` with its `config-env.js` and `orchestration-decisions.js`
 dependencies beside the generated importer and use its versioned interface. Initialize from
@@ -2288,6 +2292,9 @@ only the `open` items may be adopted. A source record matching a `held` item is 
 adopted nor created: call `recordCollision(projectDir, { entity, sourceKey, targetId, slug })`
 and report it as failed with `collisionError(entity, targetId)`. The product importer and the
 read-back gate already do this; generated category, tag-less or custom nets must too.
+For products, `heldProducts(catalog, protectedIds, records)` (one `{ savedId, slug, name }` per
+record) finds each held item by saved id, slug, then exact name, pairing a name with at most one
+store product, and returns `matchedBy` to pass to `recordCollision`.
 
 An ambiguous match is the other case that must not be adopted: if the source key is not unique
 (e.g. four source products share a title), the net cannot tell which existing entity

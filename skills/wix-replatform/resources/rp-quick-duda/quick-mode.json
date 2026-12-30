@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-duda",
+  "version": "1.0.0",
+  "platform": "duda",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "duda.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-duda.json",
+  "sourceUrlKey": "DUDA_SITE_URL",
+  "sourceApi": "ecwid-storefront",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "POST /catalog/categories",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "POST /catalog and /catalog/product/overrides",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "Direct categoryPaths membership",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "orders",
+    "customers",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "shipping",
+    "taxes",
+    "cms-pages",
+    "blog",
+    "product-tags"
+  ],
+  "excludedCapabilities": {
+    "orders": "commerce.orders",
+    "customers": "crm.contact",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "commerce.product-reviews",
+    "shipping": "commerce.shipping-rate",
+    "taxes": "commerce.tax-settings",
+    "cms-pages": "source-scope.cms-pages",
+    "blog": "content.blog-post",
+    "product-tags": "source-scope.product-tags"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ],
+  "existingSite": true,
+  "postPathPrefix": "/storefront/api/v1/{storeId}/",
+  "extractRefusals": {
+    "CATALOG_TOO_LARGE": {
+      "preflight": [
+        "budget",
+        "listingRequestsLowerBound",
+        "ceiling"
+      ],
+      "extract": [
+        "budget",
+        "listingRequests",
+        "ceiling",
+        "combinationRequests",
+        "combinationBudget"
+      ]
+    }
+  }
+}

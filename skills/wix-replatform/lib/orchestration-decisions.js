@@ -19,6 +19,10 @@ const DECISION_ALIASES = {
   wixAccount: ['wixAccount'],
 };
 
+// What the user wants after the import (resources/rp-makeover/): ask at the end, a new design, a new design built as
+// its own branch, or no question at all.
+const MAKEOVER_CHOICES = Object.freeze(['ask', 'yes', 'branch', 'no']);
+
 function readDecisionValue(decisions, keys) {
   for (const key of keys) {
     const entry = decisions && decisions[key];
@@ -186,17 +190,16 @@ function requiresWebsiteContinuation(decisions) {
 }
 
 // The destination site type is an explicit operator choice for a new site.
-// "editor" is deliberately not a value: it is an incomplete answer until Studio or Harmony
+// "editor" is deliberately not a value: it is an incomplete answer until Studio 2 or Harmony
 // is known, and the classic Wix Editor is not a supported choice.
-const SITE_TYPES = Object.freeze(['headless', 'studio', 'harmony', 'studio2']);
-const EDITOR_SITE_TYPES = Object.freeze(['studio', 'harmony', 'studio2']);
+const SITE_TYPES = Object.freeze(['headless', 'harmony', 'studio2']);
+const EDITOR_SITE_TYPES = Object.freeze(['harmony', 'studio2']);
 const SITE_BUSINESS_TYPES = Object.freeze(['store', 'bookings', 'other', 'unknown']);
 const SITE_BUSINESS_TYPE_SOURCES = Object.freeze(['user', 'context', 'not_asked']);
 
 // The one site-type request's choice ids, each mapped to the decision pair it records.
 const SITE_TYPE_CHOICES = Object.freeze({
   headless: { siteType: 'headless', businessType: null },
-  studio: { siteType: 'studio', businessType: null },
   harmony_store: { siteType: 'harmony', businessType: 'store' },
   harmony_bookings: { siteType: 'harmony', businessType: 'bookings' },
   harmony_other: { siteType: 'harmony', businessType: 'other' },
@@ -281,6 +284,7 @@ function oneClickRunStart(decisions) {
 }
 
 module.exports = {
+  MAKEOVER_CHOICES,
   oneClickRunStart,
   EDITOR_SITE_TYPES,
   SITE_BUSINESS_TYPES,

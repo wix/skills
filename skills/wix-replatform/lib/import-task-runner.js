@@ -193,6 +193,7 @@ const primitiveDefaults = {
   },
   patchMedia: (client, payload) => require('../resources/rp-target-wix/lib/wix-writers').patchStoresProductMediaVerified(client, payload),
   importContacts: (...args) => require('../resources/rp-target-wix/lib/contact-import').importContacts(...args),
+  settleOrderNumbers: (...args) => require('../resources/rp-target-wix/lib/order-numbers').settleOrderNumbers(...args),
   importOrderHistory: (...args) => require('../resources/rp-target-wix/lib/order-history').importOrderHistory(...args),
   orderCrosswalk: options => require('../resources/rp-target-wix/lib/order-history').createProjectOrderCrosswalk(options),
   resolveOrderBuyer: (...args) => require('../resources/rp-target-wix/lib/order-buyer').resolveOrderBuyer(...args),
@@ -317,10 +318,44 @@ function currencyHold(projectDir, records, keyOf) {
 // same function the writer uses, so the loop's skip and resume check finds what the composite wrote.
 // Products and contacts publish under the row key the loop hands them (`sourceKey` = the binding key).
 const orderCrosswalkOptions = (record, c) => ({ projectDir: c.projectDir, sourceSystem: c.sourceSystem, sourceEntityType: c.sourceEntity, sourceId: String(at(record, c.keyField)) });
+// The crosswalk key the loop reads for a record: its composite's own key, else the binding key.
+// Recovery selection (lib/project-adapter.js) reads the same key, so the two never disagree.
+function crosswalkKeyFor(composite, record, c) { return composite?.crosswalkKey ? composite.crosswalkKey(record, c) : c.key; }
+function bindingCrosswalkKey({ binding, sourceSystem, projectDir }) {
+  const composite = COMPOSITES[binding.ref] || null, keyField = binding.keyField || 'id';
+  return record => crosswalkKeyFor(composite, record, { key: `${binding.keyPrefix || ''}${at(record, keyField)}`, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives: primitiveDefaults });
+}
 // A recorded plan choice (fieldMappings[].choice, design v2 B1) by name: its value, or null.
 function planChoice(plan, name) {
   for (const row of readEntityMappings(plan || {})) for (const decision of row?.fieldMappings || []) if (decision?.choice?.name === name) return decision.choice.value ?? null;
   return null;
+}
+
+const ORDER_NUMBERS_FILE = 'execution/order-numbers.json';
+// The end of an order pass: order-numbers.js raises Wix's order counter and lists numbers used
+// twice; the result replaces execution/order-numbers.json, which the completion report reads. A
+// failure here never fails the orders.
+function writeOrderNumbers(projectDir, state) {
+  const file = path.join(projectDir, ORDER_NUMBERS_FILE);
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(`${file}.tmp`, `${JSON.stringify({ schemaVersion: 1, ...state, checkedAt: new Date().toISOString() }, null, 2)}\n`);
+  fs.renameSync(`${file}.tmp`, file);
+}
+// Before a pass sends its first order: an earlier result no longer holds, and if this pass is
+// interrupted the completion report must not repeat it.
+function markOrderNumbersPending({ projectDir, siteId, runId, task }) {
+  writeOrderNumbers(projectDir, { siteId, runId, taskId: task?.id ?? null, counter: { status: 'pending' }, usedTwice: { status: 'pending', orders: [] } });
+}
+async function settlePassOrderNumbers({ projectDir, siteId, runId, taskId, wix, sent, primitives, isInterruption }) {
+  let plan = null;
+  try { plan = JSON.parse(fs.readFileSync(path.join(projectDir, 'mapping/mapping-plan.json'), 'utf8')); } catch { /* the default applies */ }
+  const { ORDER_NUMBER_CHOICE } = require('../resources/rp-target-wix/lib/order-numbers');
+  const entity = readEntityMappings(plan || {}).find(row => row?.targetRef === 'ecom/order');
+  const choice = require('./output-applicability').planChoiceValues(entity)[ORDER_NUMBER_CHOICE] ?? null;
+  const result = await primitives.settleOrderNumbers(wix, { sent, choice, isInterruption });
+  if (!result) { fs.rmSync(path.join(projectDir, ORDER_NUMBERS_FILE), { force: true }); return null; }
+  writeOrderNumbers(projectDir, { siteId, runId, taskId, ...result });
+  return result;
 }
 
 const MEDIA_FILE_REFUSED = 'media-file-refused';
@@ -356,6 +391,60 @@ const CONTACT_DROPPED_GAPS = Object.freeze({
   'phone:phone-shared-with-another-contact': { code: 'contact-phone-shared', action: 'These contacts share a phone number with a contact that was already on the site (another email). Wix would have merged them by phone, so the phone was left off these contacts to keep the two people separate. No action unless the phone should be on this contact instead; then move it in Business Manager > Contacts.' },
 });
 
+// The product step before its create: customizations, the gallery decision and the verified row.
+// Returns { row, gallery, steps, categoryIds, input } or { done: <step result> } when nothing is sent.
+async function productPrepare(client, payload, record, c) {
+  const { categoryIds = [] } = payload, input = c.loopInput || {}, steps = {};
+  let product;
+  try { product = await connectPendingModifiers(client, payload.product, c); }
+  catch (error) { if (c.isInterruption(error)) throw error; return { done: { base: { outcome: 'product-customization-failed', writeAttempted: false, error: Object.assign(error, { code: error.code || 'product-customization-failed' }) }, steps } }; }
+  product = JSON.parse(JSON.stringify(product || null));
+  // The create already ran when only later steps are owed: the target has no gallery yet if
+  // media is owed, so the body we verify against leaves it out, and the gallery is patched in.
+  const resuming = c.done.create === STEP_DONE;
+  let gallery = null;
+  if (product && urlItems(product).length && c.shared.mediaGuard?.active && !c.done.media) {
+    const confirmation = confirmGallery(product, input.pictureSourceIds, c.shared.mediaRead, c.shared.mediaUnreadable);
+    if (!confirmation.confirmed) { delete product.media; steps.media = `media-${confirmation.reason}`; }
+    else if (resuming) { delete product.media; gallery = confirmation.pictures; }
+    else { product.media = { itemsInfo: { items: confirmation.pictures } }; steps.media = STEP_DONE; }
+  } else if (product && resuming && !c.done.media && c.shared.mediaGuard?.active) delete product.media;
+  let row;
+  try { row = productRow(c.key, record, c.keyField, product, input, c.sourceSystem, c.sourceEntity); }
+  catch (error) { return { done: { base: { outcome: 'product-row-invalid', writeAttempted: false, error: Object.assign(error, { code: 'product-row-invalid' }) }, steps } }; }
+  return { row, gallery, steps, categoryIds, input };
+}
+// The product step after its create: the gallery patch, category links and stock, on the record's client.
+async function productFinish(client, { gallery, steps, categoryIds, input }, result, c) {
+  if (!result.targetId) return { base: { outcome: result.identityConflict ? 'identity-conflict' : 'product-write-failed', error: reportError(result, 'product write failed') }, steps };
+  if (result.verified !== true) return { base: { targetId: String(result.targetId), unverified: true, outcome: result.identityConflict ? 'identity-conflict' : 'product-not-verified', error: reportError(result, 'product could not be verified') }, steps };
+  const targetId = String(result.targetId);
+  steps.create = STEP_DONE;
+  // Wix is still ingesting a sent image (write-verification mediaProcessing): the product is
+  // created; its media step stays owed, so a later pass checks the gallery again.
+  if (result.receipt?.mediaPending && !gallery) steps.media = 'media-pending';
+  if (gallery) {
+    let patched;
+    try { patched = await c.primitives.patchMedia(client, { productId: targetId, items: gallery }); }
+    catch (error) { if (c.isInterruption(error)) throw error; patched = { landed: false }; }
+    steps.media = patched?.landed ? STEP_DONE : 'media-not-landed';
+  } else if (!steps.media) steps.media = STEP_DONE;
+  if (!categoryIds.length || c.done.categories) steps.categories = STEP_DONE;
+  else {
+    const attach = await c.primitives.attachCategories(client, [{ productId: targetId, categoryIds, sourceKey: c.key }]);
+    const outcome = attach.rows?.[0]?.outcome || 'category-attach-failed';
+    steps.categories = ['category-attach-written', 'category-attach-reconciled-existing'].includes(outcome) ? STEP_DONE : outcome;
+  }
+  if (!input.stock || c.done.stock) steps.stock = STEP_DONE;
+  else {
+    let stock;
+    try { stock = await c.primitives.setStock(client, { targetId, stock: input.stock, key: c.key }); }
+    catch (error) { if (c.isInterruption(error)) throw error; stock = { complete: false, status: 'failed' }; }
+    steps.stock = stock.complete ? STEP_DONE : `stock-${stock.status || 'failed'}`;
+  }
+  return { base: { targetId, outcome: 'product-verified' }, steps };
+}
+
 const COMPOSITES = {
   'stores/product': {
     operation: 'createStoresProduct', steps: PRODUCT_STEPS, crosswalkKey: (record, c) => c.key,
@@ -374,54 +463,51 @@ const COMPOSITES = {
       } catch (error) { if (c.isInterruption?.(error)) throw error; c.shared.mediaUnreadable = true; }
     },
     async send(client, payload, record, c) {
-      const { categoryIds = [] } = payload, input = c.loopInput || {}, steps = {};
-      let product;
-      try { product = await connectPendingModifiers(client, payload.product, c); }
-      catch (error) { if (c.isInterruption(error)) throw error; return { base: { outcome: 'product-customization-failed', writeAttempted: false, error: Object.assign(error, { code: error.code || 'product-customization-failed' }) }, steps }; }
-      product = JSON.parse(JSON.stringify(product || null));
-      // The create already ran when only later steps are owed: the target has no gallery yet if
-      // media is owed, so the body we verify against leaves it out, and the gallery is patched in.
-      const resuming = c.done.create === STEP_DONE;
-      let gallery = null;
-      if (product && urlItems(product).length && c.shared.mediaGuard?.active && !c.done.media) {
-        const confirmation = confirmGallery(product, input.pictureSourceIds, c.shared.mediaRead, c.shared.mediaUnreadable);
-        if (!confirmation.confirmed) { delete product.media; steps.media = `media-${confirmation.reason}`; }
-        else if (resuming) { delete product.media; gallery = confirmation.pictures; }
-        else { product.media = { itemsInfo: { items: confirmation.pictures } }; steps.media = STEP_DONE; }
-      } else if (product && resuming && !c.done.media && c.shared.mediaGuard?.active) delete product.media;
-      let row;
-      try { row = productRow(c.key, record, c.keyField, product, input, c.sourceSystem, c.sourceEntity); }
-      catch (error) { return { base: { outcome: 'product-row-invalid', writeAttempted: false, error: Object.assign(error, { code: 'product-row-invalid' }) }, steps }; }
-      const report = await c.primitives.importProducts(client, { projectDir: c.projectDir, siteId: c.siteId, rows: [row] });
-      if (row.seo) (c.shared.seoResults ||= []).push(...(report.seo?.results || []));
-      const result = report.rows?.[0] || {};
-      if (!result.targetId) return { base: { outcome: result.identityConflict ? 'identity-conflict' : 'product-write-failed', error: reportError(result, 'product write failed') }, steps };
-      if (result.verified !== true) return { base: { targetId: String(result.targetId), unverified: true, outcome: result.identityConflict ? 'identity-conflict' : 'product-not-verified', error: reportError(result, 'product could not be verified') }, steps };
-      const targetId = String(result.targetId);
-      steps.create = STEP_DONE;
-      // Wix is still ingesting a sent image (write-verification mediaProcessing): the product is
-      // created; its media step stays owed, so a later pass checks the gallery again.
-      if (result.receipt?.mediaPending && !gallery) steps.media = 'media-pending';
-      if (gallery) {
-        let patched;
-        try { patched = await c.primitives.patchMedia(client, { productId: targetId, items: gallery }); }
-        catch (error) { if (c.isInterruption(error)) throw error; patched = { landed: false }; }
-        steps.media = patched?.landed ? STEP_DONE : 'media-not-landed';
-      } else if (!steps.media) steps.media = STEP_DONE;
-      if (!categoryIds.length || c.done.categories) steps.categories = STEP_DONE;
-      else {
-        const attach = await c.primitives.attachCategories(client, [{ productId: targetId, categoryIds, sourceKey: c.key }]);
-        const outcome = attach.rows?.[0]?.outcome || 'category-attach-failed';
-        steps.categories = ['category-attach-written', 'category-attach-reconciled-existing'].includes(outcome) ? STEP_DONE : outcome;
+      const prepared = await productPrepare(client, payload, record, c);
+      if (prepared.done) return prepared.done;
+      const report = await c.primitives.importProducts(client, { projectDir: c.projectDir, siteId: c.siteId, rows: [prepared.row] });
+      if (prepared.row.seo) (c.shared.seoResults ||= []).push(...(report.seo?.results || []));
+      return productFinish(client, prepared, report.rows?.[0] || {}, c);
+    },
+    // A batch of products is one importProducts call (one catalog read, one bulk
+    // create per 100 products, read-backs eight at a time). Each product's own writes (customization,
+    // gallery, category links, stock) still go through its own record client, eight records at a time.
+    async sendBatch(taskClient, items, c) {
+      if (items.length === 1) {
+        const [item] = items;
+        let outcome;
+        try { outcome = await COMPOSITES['stores/product'].send(item.recordClient, item.payload, item.record, item.context); }
+        catch (error) { if (c.isInterruption(error)) throw error; outcome = { thrown: error }; }
+        return new Map([[item.key, outcome]]);
       }
-      if (!input.stock || c.done.stock) steps.stock = STEP_DONE;
-      else {
-        let stock;
-        try { stock = await c.primitives.setStock(client, { targetId, stock: input.stock, key: c.key }); }
-        catch (error) { if (c.isInterruption(error)) throw error; stock = { complete: false, status: 'failed' }; }
-        steps.stock = stock.complete ? STEP_DONE : `stock-${stock.status || 'failed'}`;
+      const results = new Map(), prepared = new Map();
+      for (const item of items) {
+        const ready = await productPrepare(item.recordClient, item.payload, item.record, item.context);
+        if (ready.done) { results.set(item.key, ready.done); continue; }
+        // A row importProducts would refuse (it refuses the whole call) fails alone, as when sent by itself.
+        try { require('../resources/rp-target-wix/lib/product-import').assertProductRow(ready.row); }
+        catch (error) { results.set(item.key, { thrown: error }); continue; }
+        prepared.set(item.key, ready);
       }
-      return { base: { targetId, outcome: 'product-verified' }, steps };
+      // One bulk request is admitted under one grant: records the gate admitted in a second pass
+      // (orphans written without their parent) go in their own call.
+      const byGrant = new Map();
+      for (const item of items) if (prepared.has(item.key)) { if (!byGrant.has(item.grant)) byGrant.set(item.grant, []); byGrant.get(item.grant).push(item); }
+      const rowsByKey = new Map();
+      for (const [grant, group] of byGrant) {
+        const clients = new Map(group.map(item => [item.key, item.recordClient]));
+        let report;
+        try { report = await c.primitives.importProducts(taskClient, { projectDir: c.projectDir, siteId: c.siteId, rows: group.map(item => prepared.get(item.key).row), readinessGrant: grant, clientFor: key => clients.get(key) }); }
+        catch (error) { if (c.isInterruption(error)) throw error; for (const item of group) results.set(item.key, { thrown: error }); continue; }
+        if (group.some(item => prepared.get(item.key).row.seo)) (c.shared.seoResults ||= []).push(...(report.seo?.results || []));
+        for (const row of report.rows || []) rowsByKey.set(row.sourceKey, row);
+      }
+      const finishing = items.filter(item => prepared.has(item.key) && !results.has(item.key));
+      await require('../resources/rp-target-wix/lib/product-batch').pool(finishing, async item => {
+        try { results.set(item.key, await productFinish(item.recordClient, prepared.get(item.key), rowsByKey.get(item.key) || {}, item.context)); }
+        catch (error) { if (c.isInterruption(error)) throw error; results.set(item.key, { thrown: error }); }
+      }, 8);
+      return results;
     },
   },
   'crm/contact': {
@@ -499,9 +585,13 @@ const COMPOSITES = {
     // partial-failure rule (classifyMultiStepAttempt).
     async send(client, payload, record, c) {
       if (!c.sourceSiteHost) throw Object.assign(new Error('runRecordTask: orders need sourceSiteHost'), { requestSent: false, code: 'SOURCE_SITE_HOST_MISSING' });
+      if (!c.dryRun && !c.shared.orderNumbersPending) { markOrderNumbersPending(c); c.shared.orderNumbersPending = true; }
       const result = await c.primitives.importOrderHistory(client, { order: orderSteps.bodyForImport(payload.order), sourceId: String(at(record, c.keyField)), sourceSiteHost: c.sourceSiteHost,
         evidence: (c.loopInput || {}).evidence, crosswalk: c.primitives.orderCrosswalk(orderCrosswalkOptions(record, c)),
         setupVerification: c.setupVerification, buyer: (c.loopInput || {}).buyer ?? null });
+      // The numbers these orders have on Wix, for settleOrderNumbers at the end of the pass.
+      const landedId = c.primitives.orderHistoryAttempt(result, { sourceStableKey: c.key }).targetId;
+      if (landedId && result.orderNumber != null) (c.shared.orderNumbers ||= []).push({ id: String(landedId), number: String(result.orderNumber), sourceOrderId: payload.order.channelInfo?.externalOrderId ?? String(at(record, c.keyField)) });
       // The per-order stage outcomes go back to the caller too: the completion report needs them
       // (collectOrderStageResiduals) to name an order whose payment, refund or invoice step failed.
       return { classified: c.primitives.orderHistoryAttempt(result, { sourceStableKey: c.key }), stageOutcomes: { sourceKey: c.key, outcomes: result.outcomes } };
@@ -904,7 +994,7 @@ async function runRecordTaskUnlocked({
     for (const record of all) {
       const key = keyOf(record);
       if (!recordFilter(key) || !recordRule.matches(record)) continue;
-      const existing = crosswalk.bySource[composite?.crosswalkKey ? composite.crosswalkKey(record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives }) : key];
+      const existing = crosswalk.bySource[crosswalkKeyFor(composite, record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives })];
       if (existing && existing.status === 'imported' && (!existing.siteId || existing.siteId === siteId)) continue;
       planSkipped.add(key); counts.skippedByPlan += 1;
       await journal(row(key, 'skipped_out_of_scope', { outOfScope: { code: 'skipped-by-plan', reason: recordRule.reason, rule: recordRule.readable, choice: recordRule.choice, decidedBy: recordRule.decidedBy } }));
@@ -1006,7 +1096,7 @@ async function runRecordTaskUnlocked({
     const crosswalk = await local.loadCrosswalk(projectDir);
     const rest = [];
     for (const record of records) {
-      const key = keyOf(record), existing = crosswalk.bySource[composite?.crosswalkKey ? composite.crosswalkKey(record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives }) : key];
+      const key = keyOf(record), existing = crosswalk.bySource[crosswalkKeyFor(composite, record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives })];
       if (existing && existing.status === 'imported' && (!existing.siteId || existing.siteId === siteId)) ready.add(String(at(record, keyField))); else rest.push(record);
     }
     if (recordHold) for (let i = rest.length - 1; i >= 0; i -= 1) {
@@ -1033,7 +1123,7 @@ async function runRecordTaskUnlocked({
     for (const record of slice) {
       const key = keyOf(record);
       if (!selected(key)) continue;
-      const existing = crosswalk.bySource[composite?.crosswalkKey ? composite.crosswalkKey(record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives }) : key];
+      const existing = crosswalk.bySource[crosswalkKeyFor(composite, record, { key, keyField, projectDir, sourceSystem, sourceEntity: binding.sourceEntity, primitives })];
       // A file Wix's media import refused on two runs is not sent again: one final deferred row.
       if (refusedMedia.has(key) && !(existing && existing.status === 'imported')) { await defer(key, MEDIA_FILE_REFUSED, { final: true, ...refusedMedia.get(key) }); continue; }
       if (existing && existing.status === 'imported' && (!existing.siteId || existing.siteId === siteId)) {
@@ -1115,11 +1205,11 @@ async function runRecordTaskUnlocked({
       const started = await journal(row(key, 'started'));
       counts.attempted += 1;
       if (dryRun) { await defer(key, 'dry-run-would-send'); continue; }
-      const stepContext = { key, keyField, projectDir, siteId, sourceSystem, sourceEntity: binding.sourceEntity, sourceSiteHost, primitives, isInterruption, evaluation, setupVerification: runSetupVerification, shared,
+      const stepContext = { key, keyField, projectDir, siteId, runId, dryRun, sourceSystem, sourceEntity: binding.sourceEntity, sourceSiteHost, primitives, isInterruption, evaluation, setupVerification: runSetupVerification, shared,
         loopInput: loopInputs.get(key), done: resumed.get(key) || {}, runId, recordGap: recordGap(key), resolveGap: resolveGap(key), existingTargetId: crosswalk.bySource[key]?.targetId || null,
         grant, taskClient: wix, // The source record already on a target id, read fresh (an earlier record of this batch may own it).
         targetOwner: async id => (dryRun ? null : (await local.loadCrosswalk(projectDir)).byTarget?.[id]?.sourceStableKey || null) };
-      if (composite?.sendBatch) { batchItems.push({ key, record, payload, started, findings }); continue; }
+      if (composite?.sendBatch) { batchItems.push({ key, record, payload, started, findings, grant, recordClient, context: stepContext }); continue; }
       if (composite) {
         try {
           const outcome = await composite.send(recordClient, payload, record, stepContext);
@@ -1169,10 +1259,17 @@ async function runRecordTaskUnlocked({
     }
     if (batchItems.length) {
       let results;
-      try { results = await composite.sendBatch(wix, batchItems, { keyField, projectDir, siteId, sourceSystem, sourceEntity: binding.sourceEntity, bindingRole: binding.role, primitives, isInterruption, evaluation }); }
+      try { results = await composite.sendBatch(wix, batchItems, { keyField, projectDir, siteId, sourceSystem, sourceEntity: binding.sourceEntity, bindingRole: binding.role, primitives, isInterruption, evaluation, shared }); }
       catch (error) { if (isInterruption(error)) throw error; for (const item of batchItems) await journalThrown(item.key, item.started.attemptId, error); results = null; }
       // The composite's own findings travel with the record, as on the per-record path.
-      if (results) for (const item of batchItems) { const outcome = results.get(item.key) || { base: { outcome: 'no-result', error: new Error('composite returned no result') } }; await journalStep(item.key, item.record, item.started.attemptId, [...item.findings, ...(outcome.findings || [])], outcome); }
+      if (results) for (const item of batchItems) {
+        const outcome = results.get(item.key) || { base: { outcome: 'no-result', error: new Error('composite returned no result') } };
+        // A record whose own step threw (its batch call or its follow-ups) is journaled as on the per-record path.
+        if (outcome.thrown) { await journalThrown(item.key, item.started.attemptId, outcome.thrown); continue; }
+        if (outcome.stageOutcomes) stageOutcomes.push(outcome.stageOutcomes);
+        if (outcome.deferred) { await defer(item.key, outcome.deferred); continue; }
+        await journalStep(item.key, item.record, item.started.attemptId, [...item.findings, ...(outcome.findings || [])], outcome);
+      }
     }
     return outcomesFor(slice);
   };
@@ -1214,10 +1311,21 @@ async function runRecordTaskUnlocked({
   const gateWaiting = gateResult?.status === 'waiting';
   if (!stopped && !gateStopped && !gateWaiting && finishPass) await readiness.finishTaskPass({ taskBinding, selection: { mode: selectionMode } });
   const status = stopped || gateStopped ? 'stopped' : counts.failed || counts.unresolved || counts.deferred ? 'incomplete' : 'complete';
+  // Every order pass, also one the gate stopped or that sent nothing: its orders are on the site.
+  const orderNumbers = composite === COMPOSITES['ecom/order'] && !dryRun && !stopped && !stopRequested()
+    ? await settlePassOrderNumbers({ projectDir, siteId, runId, taskId, wix, sent: shared.orderNumbers || [], primitives, isInterruption }) : null;
   // Always for products: a pass that sends none (a rerun where every product is already imported)
   // still owes the residuals saved by earlier passes.
   const stageResiduals = composite === COMPOSITES['stores/product'] && !dryRun ? await seoStageResiduals(projectDir, siteId, shared.seoResults || []) : null;
-  return { taskId, sourceEntity: binding.sourceEntity, status, counts, ...(stageResiduals ? { stageResiduals } : {}), ...(composite === COMPOSITES['ecom/order'] ? { orderHistory: stageOutcomes } : {}), ...(gateResult ? { gate: { entity: gatePlan.entity, status: gateResult.status, stopReason: gateResult.stopReason || null } } : {}) };
+  return { taskId, sourceEntity: binding.sourceEntity, status, counts, ...(stageResiduals ? { stageResiduals } : {}), ...(composite === COMPOSITES['ecom/order'] ? { orderHistory: stageOutcomes } : {}), ...(orderNumbers ? { orderNumbers } : {}), ...(gateResult ? { gate: { entity: gatePlan.entity, status: gateResult.status, stopReason: gateResult.stopReason || null } } : {}) };
+}
+
+// The binding the plan-update pass re-applies the plan to: the task's main mapped binding (the
+// caller's sourceEntity, else the first). Archive (`source-archive`) and guest-contact bindings are
+// never plan-updated; null when the task has no main binding for that sourceEntity.
+function planUpdateBinding(task, sourceEntity) {
+  const main = (task?.sourceBindings || []).filter(binding => binding.role !== 'source-archive' && !GUEST_ROLES.has(binding.role));
+  return (sourceEntity ? main.find(binding => binding.sourceEntity === sourceEntity) : main[0]) || null;
 }
 
 // A direct task command may call the runner without the generated run-import entrypoint. Keep the
@@ -1229,10 +1337,11 @@ async function runRecordTask(options = {}) {
     // Records skipped as already imported get the plan's later changes in the same run, so a plan
     // change after import is never left unapplied silently (plan-update cutover rows otherwise).
     if (result.status === 'stopped' || ctx.dryRun === true || !result.counts?.alreadyPresent || options.planUpdate === false) return result;
-    // The task's main binding (guest-contact and same-task-parent bindings are not plan-updated).
-    const main = (ctx.task.sourceBindings || []).filter(binding => binding.role !== 'source-archive' && !GUEST_ROLES.has(binding.role));
-    const sourceEntity = options.sourceEntity || main[0]?.sourceEntity;
-    const update = await planUpdate.runPlanUpdatePassUnlocked(updateOptions({ ...options, sourceEntity }));
+    // Only the task's main mapped binding is plan-updated. A task with none (archive-only or
+    // guest-only bindings) has no plan rows to re-apply, so the pass is skipped, not run to throw.
+    const target = planUpdateBinding(ctx.task, options.sourceEntity);
+    if (!target) return result;
+    const update = await planUpdate.runPlanUpdatePassUnlocked(updateOptions({ ...options, sourceEntity: target.sourceEntity }));
     return { ...result, planUpdate: { status: update.status, counts: update.counts, changedFields: update.changedFields || [] } };
   }, { script: 'import-task-runner.js', reentrant: true });
 }
@@ -1343,4 +1452,4 @@ async function runPlanUpdatePass(options = {}) {
   return local.withStateLock(ctx.projectDir, () => planUpdate.runPlanUpdatePassUnlocked(updateOptions(options)), { script: 'import-task-runner.js', reentrant: true });
 }
 
-module.exports = { runRecordTask, runPlanUpdatePass, RECONCILERS, SAME_TASK_PARENTS, COMPOSITES, GATED_ENTITIES, hierarchyOf, lookupsFor, contactEmailIndex, pendingSteps, gatedPass, gateFor, pureBuild, readBackLookups, PENDING_CUSTOMIZATION, writeCustomization };
+module.exports = { runRecordTask, runPlanUpdatePass, planUpdateBinding, bindingCrosswalkKey, RECONCILERS, SAME_TASK_PARENTS, COMPOSITES, GATED_ENTITIES, hierarchyOf, lookupsFor, contactEmailIndex, pendingSteps, gatedPass, gateFor, pureBuild, readBackLookups, PENDING_CUSTOMIZATION, writeCustomization };

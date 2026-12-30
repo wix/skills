@@ -22,6 +22,13 @@ const BACKEND_COMPLETE_STATUSES = new Set([
   'complete_with_deferred_records',
 ]);
 
+// Empty catalogs can complete only in quick mode, after quick-run checks the site and apps.
+function isQuickEmptySuccess(report) {
+  return Boolean(report?.managementImportMode === 'quick' && report.status === 'no-data'
+    && report.imported && typeof report.imported === 'object' && !Array.isArray(report.imported)
+    && Object.values(report.imported).every(count => count === 0));
+}
+
 async function readJsonIfExists(filePath) {
   try {
     return JSON.parse(await fs.readFile(filePath, 'utf8'));
@@ -167,7 +174,7 @@ function createMigrationCompletion({
   if (backendCompletion.interruption) {
     throw Object.assign(new Error('backend completion is interrupted; resume the import'), { code: 'backend_completion_interrupted' });
   }
-  if (!BACKEND_COMPLETE_STATUSES.has(backendCompletion.status)) {
+  if (!(BACKEND_COMPLETE_STATUSES.has(backendCompletion.status) || isQuickEmptySuccess(backendCompletion))) {
     throw new Error(`backend completion is not successful: ${backendCompletion.status}`);
   }
   if (!['management', 'management_and_website'].includes(deliveryMode)) {
@@ -279,7 +286,7 @@ function validateMigrationCompletion(completion, {
   if (postExecutionHandoff?.status !== expectedStatus) return { ok: false, reason: 'handoff_status_mismatch' };
   const artifacts = validateCompletionArtifacts({ postExecutionHandoff, executionLogPresent, backendCompletion });
   if (!artifacts.ok) return artifacts;
-  if (!backendCompletion || !BACKEND_COMPLETE_STATUSES.has(backendCompletion.status) || completion.status !== expectedStatus) {
+  if (!backendCompletion || !(BACKEND_COMPLETE_STATUSES.has(backendCompletion.status) || isQuickEmptySuccess(backendCompletion)) || completion.status !== expectedStatus) {
     return { ok: false, reason: 'migration_completion_stale' };
   }
   if (deliveryMode === 'management_and_website') {
@@ -310,6 +317,7 @@ module.exports = {
   MAPPING_PLAN_FILE,
   QUICK_MODE_PLAN_FILE,
   BACKEND_COMPLETE_STATUSES,
+  isQuickEmptySuccess,
   readJsonIfExists,
   readJsonTolerant,
   readMappedEntities,

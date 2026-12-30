@@ -270,7 +270,7 @@ const EDITOR_INSTALL_RETRIES = 3;
 // such call was sent (counted from the send, so a slow answer shortens the waiting). Then it stops as before
 // (APP_INSTALL_NOT_VERIFIED, ask the user). Only the whole-call 409 is handled: an "in progress" failure row in a
 // 200 keeps the plain busy retries (no live run has shown one). The budget is per step: with the other retries and
-// steps, setup as a whole can still reach quick-run's SETUP_MS kill (accepted, rare).
+// steps, setup as a whole can take longer than any one step's budget.
 const EDITOR_INSTALL_IN_PROGRESS_WAITS_MS = Object.freeze([15_000, 20_000, 25_000]);
 const EDITOR_INSTALL_IN_PROGRESS_BUDGET_MS = 75_000;
 // Both markers: a 409 that says something else (or a 409 from another service) keeps the plain busy retries.
@@ -282,15 +282,14 @@ function isInstallInProgress(error) {
 // The install service answers a call that runs past its own 30 s limit with an error while the install goes
 // on and finishes (~45 s on 2026-11-11, import 7329eccb). A call that ran that long and ended without an answer
 // (such an error, a 5xx, a lost connection) is therefore sent again, up to this many calls in all, after a wait
-// that lets the install finish. Wix's answer to the repeat is the evidence: success, "nothing to add" for an
+// until the list shows the app or the service window expires. Wix's answer to the repeat is the evidence: success, "nothing to add" for an
 // install that is there, or its real error. A call that failed at once is not repeated, and neither is our own
 // deadline below (that call cannot be cancelled). When every call ended without an answer the step stops as
 // uncertain (the apps stay recorded as unconfirmed).
 const EDITOR_INSTALL_NO_ANSWER_CALLS = 3;
-const EDITOR_INSTALL_NO_ANSWER_WAIT_MS = 20_000;
+const EDITOR_INSTALL_LISTED_POLL_MS = 5_000;
+const EDITOR_INSTALL_SERVICE_BUDGET_MS = 180_000;
 const EDITOR_INSTALL_SLOW_CALL_MS = 25_000;
-// The repeat goes out no sooner than this after the failed call was sent (the install finished at ~45 s).
-const EDITOR_INSTALL_FINISHED_BY_MS = 50_000;
 // Wix's answer for an install that has nothing left to add (the apps are already there).
 const NOTHING_TO_ADD = /no actions were added/i;
 const EDITOR_INSTALL_DEADLINE_MS = 200_000; // the service's own time budget is 180 s
@@ -298,6 +297,8 @@ const EDITOR_READ_ATTEMPTS = 3;
 const READBACK_POLLS = 8;
 const READBACK_WAIT_MS = 10_000;
 const realSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+// After a mute, the status read can lag; it is read again after each of these waits.
+const MUTE_READ_DELAYS_MS = [1000, 2000, 3000, 4000, 5000];
 
 function blockerError(blockerCode, message, recommendedAction, diagnostic) {
   return Object.assign(new Error(message), { blockerCode, recommendedAction, ...(diagnostic ? { diagnostic } : {}) });
@@ -415,12 +416,11 @@ async function recordAppPages(dir, siteId, prior, { appDefId, stepId, outcome })
   if (outcome === 'noEditorPart') next.noEditorPart.push(appDefId); else next[outcome].push({ appDefId, stepId });
   return writePages(dir, siteId, prior, next);
 }
-// Written BEFORE an editor call is sent, in one write for every app of the call; an app already unconfirmed keeps its row.
-async function markUnconfirmed(dir, siteId, prior, appDefIds, stepId, reason) {
-  const kept = prior.unconfirmed.filter((row) => appDefIds.includes(row.appDefId));
-  const fresh = appDefIds.filter((id) => !kept.some((row) => row.appDefId === id)).map((appDefId) => ({ appDefId, stepId, reason }));
-  // Only `unconfirmed` changes: the owner's "confirm each app's pages" rows stay until the step passes and refiles the app.
-  return writePages(dir, siteId, prior, { ...prior, unconfirmed: [...prior.unconfirmed.filter((row) => !appDefIds.includes(row.appDefId)), ...kept, ...fresh] });
+// Written BEFORE every editor call, including confirmations, with its send time for restart recovery.
+async function markUnconfirmed(dir, siteId, prior, appDefIds, stepId, reason, sentAt) {
+  const rows = appDefIds.map((appDefId) => ({ appDefId, stepId, reason, sentAt }));
+  // Only `unconfirmed` changes: the owner's pages rows stay until the step passes and refiles the app.
+  return writePages(dir, siteId, prior, { ...prior, unconfirmed: [...prior.unconfirmed.filter((row) => !appDefIds.includes(row.appDefId)), ...rows] });
 }
 // Cleared once the apps are proven: Wix's answer and the list (or the ordinary installer and the list).
 async function clearUnconfirmed(dir, siteId, prior, appDefIds) {
@@ -433,7 +433,7 @@ async function clearUnconfirmed(dir, siteId, prior, appDefIds) {
 // run sent through the editor route and the service reported as installed), `noEditorPart` (apps
 // the service says have no editor part) and `refused` (apps it refused for a known reason); the caller
 // installs both the ordinary way and reads the list back.
-async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, writers, timing, recordPages = true }) {
+async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, writers, timing }) {
   const sleep = timing.sleep || realSleep;
   const deadlineMs = timing.installDeadlineMs ?? EDITOR_INSTALL_DEADLINE_MS;
   const sent = new Set();
@@ -448,15 +448,13 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
   // included, leaves the app recorded, and the next run sends it again even when the list shows it. A record
   // that cannot be written means the call is not sent.
   const unconfirmed = new Set(pages.record.unconfirmed.map((row) => row.appDefId));
-  const writeAhead = async (apps) => {
-    // The record is Harmony's: on Studio 2 the call is made without it, and the list read-back decides.
-    if (!recordPages) { for (const id of apps) unconfirmed.add(id); return; }
+  const writeAhead = async (apps, startedAt) => {
     try {
-      pages.record = await markUnconfirmed(dir, siteId, pages.record, apps, stepId, 'the install call was sent and is not proven yet');
+      pages.record = await markUnconfirmed(dir, siteId, pages.record, apps, stepId, 'the install call was sent and is not proven yet', new Date(startedAt).toISOString());
     } catch (writeError) {
       throw stop('APP_INSTALL_NOT_VERIFIED', apps, `the record file could not be written (${writeError.code || 'write error'})`, 'record');
     }
-    for (const id of apps) unconfirmed.add(id);
+    for (const id of apps) { unconfirmed.add(id); sentTimes.set(id, startedAt); }
   };
   let busyRetries = 0;
   let callsWithoutAnswer = 0;
@@ -467,13 +465,25 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
   // answer, and those a previous run left unconfirmed. Wix saying "nothing to add" for one of them means it is
   // there; for an app of a previous run that is only believed when the list shows it (that install is long over).
   const now = timing.now || Date.now;
+  // Normalize future times once on entry, so clock skew cannot restart the wait on every poll.
+  const enteredAt = now();
+  const rowTime = (row) => {
+    const parsed = typeof row.sentAt === 'string' ? Date.parse(row.sentAt) : NaN;
+    return Number.isFinite(parsed) ? Math.min(parsed, enteredAt) : -Infinity;
+  };
+  const sentTimes = new Map(pages.record.unconfirmed.map((row) => [row.appDefId, rowTime(row)]));
   const earlierRun = new Set(unconfirmed);
   const unansweredHere = new Set();
   const passedOnNothingToAdd = new Set();
   for (;;) {
     const listed = await listedApps(wix, writers, wanted);
-    const missing = wanted.filter((id) => (!listed.has(id) || unconfirmed.has(id)) && !sent.has(id) && !noEditorPart.has(id) && !refused.has(id));
-    if (!missing.length) break;
+    const pending = wanted.filter((id) => (!listed.has(id) || unconfirmed.has(id)) && !sent.has(id) && !noEditorPart.has(id) && !refused.has(id));
+    if (!pending.length) break;
+    const confirming = (id) => earlierRun.has(id) || unansweredHere.has(id);
+    const checkedAt = now();
+    const missing = pending.filter((id) => !confirming(id) || listed.has(id)
+      || checkedAt - sentTimes.get(id) >= EDITOR_INSTALL_SERVICE_BUDGET_MS);
+    if (!missing.length) { await sleep(EDITOR_INSTALL_LISTED_POLL_MS); continue; }
     // true = wait and go round again; false = out of retries.
     const again = async () => {
       if (busyRetries >= EDITOR_INSTALL_RETRIES) return false;
@@ -481,8 +491,9 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
       await sleep(5000 * busyRetries);
       return true;
     };
-    // The apps this call writes down that no earlier call had left unproven.
-    const markedByThisCall = missing.filter((id) => !unconfirmed.has(id));
+    // Save the prior rows and effective times before updating the write-ahead.
+    const priorRows = pages.record.unconfirmed.filter((row) => missing.includes(row.appDefId));
+    const priorTimes = new Map(missing.map((id) => [id, sentTimes.get(id)]));
     // HTTP 409 "an installation is already in progress": Wix refused the whole call before installing anything, so
     // it proves nothing either way. The apps only this call wrote down leave the record again (an app an earlier call
     // left unproven stays). true = wait and go round again, reading the list first: an app the other install put
@@ -490,12 +501,18 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
     const waitOutInProgress = async (serviceError) => {
       inProgressAnswers += 1;
       if (inProgressSince === null) inProgressSince = startedAt;
-      for (const id of markedByThisCall) unconfirmed.delete(id);
-      if (recordPages && markedByThisCall.length) {
-        // A record that cannot be cleared only means the app is sent again even if listed, as any unproven app is.
-        pages.record = await clearUnconfirmed(dir, siteId, pages.record, markedByThisCall).catch(() => pages.record);
-      }
-      const wait = EDITOR_INSTALL_IN_PROGRESS_WAITS_MS[inProgressAnswers - 1];
+      // Restore every called app's previous row/time: a whole-call refusal is not a new send.
+      // A failed restoration retains the newer write-ahead, conservatively extending the bounded wait.
+      try {
+        pages.record = await writePages(dir, siteId, pages.record, { ...pages.record,
+          unconfirmed: [...pages.record.unconfirmed.filter((row) => !missing.includes(row.appDefId)), ...priorRows] });
+        for (const id of missing) {
+          if (priorTimes.get(id) === undefined) { unconfirmed.delete(id); sentTimes.delete(id); }
+          else sentTimes.set(id, priorTimes.get(id));
+        }
+      } catch { /* the newer write-ahead remains durable */ }
+      const wait = missing.some(confirming) ? EDITOR_INSTALL_LISTED_POLL_MS
+        : EDITOR_INSTALL_IN_PROGRESS_WAITS_MS[inProgressAnswers - 1];
       if (wait !== undefined && now() - inProgressSince + wait <= EDITOR_INSTALL_IN_PROGRESS_BUDGET_MS) {
         await sleep(wait);
         return true;
@@ -503,9 +520,9 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
       throw refuse(missing, `HTTP 409, another installation was still in progress on the site after ${inProgressAnswers} such answers over ${Math.round((now() - inProgressSince) / 1000)} s`,
         { http: 409, serviceError });
     };
-    await writeAhead(missing);
-    let reply;
     const startedAt = now();
+    await writeAhead(missing, startedAt);
+    let reply;
     try {
       reply = await withDeadline(writers.installEditorApps(wix, { appDefIds: missing, siteId }), deadlineMs,
         () => uncertain(missing, `the editor installation service did not answer within ${Math.round(deadlineMs / 1000)} s`));
@@ -515,7 +532,7 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
       if (isInstallInProgress(error) && await waitOutInProgress(error.message)) continue;
       if (EDITOR_INSTALL_RETRY_STATUS.has(error.status) && await again()) continue;
       // A timeout, any 5xx, or a lost connection may still have installed. The app is already recorded as
-      // unconfirmed, so the next round sends it again whatever the list says.
+      // unconfirmed; poll until it is listed or its service window expires before confirming.
       if (error.outcomeKnown === false || error.status >= 500) {
         // Only a call that ran long is the service's 30 s limit; a busy answer (409, 428, 503) has its own retries above.
         const elapsed = now() - startedAt;
@@ -523,7 +540,6 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
         if (ranLong) callsWithoutAnswer += 1;
         if (ranLong && callsWithoutAnswer < EDITOR_INSTALL_NO_ANSWER_CALLS) {
           for (const id of missing) unansweredHere.add(id);
-          await sleep(timing.noAnswerWaitMs ?? Math.max(EDITOR_INSTALL_NO_ANSWER_WAIT_MS, EDITOR_INSTALL_FINISHED_BY_MS - elapsed));
           continue;
         }
         throw uncertain(missing, `the install call failed with ${error.status || 'a transport error'}${callsWithoutAnswer > 1 ? `; ${callsWithoutAnswer} calls got no answer` : ''}`, error.status ?? null, error.message);
@@ -564,7 +580,8 @@ async function installOnHarmony({ stepId, wanted, siteId, dir, pages, wix, write
       const failedApps = [...new Set([...failures.map((row) => row.appDefId).filter(Boolean), ...unaccounted])];
       throw refuse(failedApps.length ? failedApps : missing, said.slice(0, 200), { serviceError: said });
     }
-    break;
+    // Other apps may still be waiting for their earlier send's service window.
+    if (missing.length === pending.length) break;
   }
   // The listing lags the install: poll before calling an app missing.
   const toVerify = wanted.filter((id) => !noEditorPart.has(id) && !refused.has(id));
@@ -596,7 +613,7 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
   // Any app takes the editor route; `companions` are the extra apps a particular app's widgets need.
   const companions = REAL_WRITERS.editorInstallCompanions(appDefId);
   const installed = await listed();
-  // The record is read once (on Harmony) and shared by the step; an app in it is not proven.
+  // The record is read once for either editor route and shared by the step; an app in it is not proven.
   const pages = { record: { apps: [], noEditorPart: [], deferred: [], unconfirmed: [] } };
   let editorType;
   try {
@@ -610,10 +627,10 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
     editorType = null;
   }
   const harmony = editorType === HARMONY_EDITOR_TYPE;
-  // Studio 2 uses the same editor install call for the proven apps, without Harmony's record.
+  // Studio 2 uses the same editor call and write-ahead for the proven apps.
   const studioTwoEditor = editorType === STUDIO_TWO_EDITOR_TYPE && STUDIO_TWO_EDITOR_APPS.has(appDefId);
-  // The record is Harmony's: other editors never read or write it.
-  if (harmony) pages.record = await readAppPages(dir, env.WIX_SITE_ID);
+  // Studio 2 uses only unconfirmed rows; page-confirmation rows belong to Harmony.
+  if (harmony || studioTwoEditor) pages.record = await readAppPages(dir, env.WIX_SITE_ID);
   const recorded = pages.record.unconfirmed.some((row) => row.appDefId === appDefId);
   // The ordinary install: one call, then the listing must name the app.
   const genericInstall = async (id, { poll = false } = {}) => {
@@ -638,7 +655,7 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
   let refused = [];
   const harmonyInstall = async () => {
     const wanted = [...companions, appDefId];
-    const result = await installOnHarmony({ stepId, wanted, siteId: env.WIX_SITE_ID, dir, pages, wix, writers, timing: catalogSettle, recordPages: harmony });
+    const result = await installOnHarmony({ stepId, wanted, siteId: env.WIX_SITE_ID, dir, pages, wix, writers, timing: catalogSettle });
     sentViaEditor = result.sent;
     noEditorPart = result.noEditorPart;
     refused = result.refused;
@@ -646,14 +663,14 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
     for (const id of refused) await genericInstall(id, { poll: true });
     // Every app of this call is now proven (Wix's answer or the ordinary installer, and the list), so none is
     // unconfirmed any more, whatever the rest of the step does. The step's own app is filed below.
-    if (harmony) pages.record = await clearUnconfirmed(dir, env.WIX_SITE_ID, pages.record, wanted);
+    pages.record = await clearUnconfirmed(dir, env.WIX_SITE_ID, pages.record, wanted);
   };
   const install = harmony || studioTwoEditor ? harmonyInstall : () => genericInstall(appDefId);
   // On a Harmony site that already lists the app, only the missing companions are installed, and
   // before the catalog baseline is read so the baseline sees the final catalog.
   // An app written down as unconfirmed is sent again even though the list shows it, and the catalog
   // baseline is told it was not installed before this step, so it reuses the first attempt's record.
-  const unconfirmedSelf = harmony && recorded;
+  const unconfirmedSelf = (harmony || studioTwoEditor) && recorded;
   if ((harmony || studioTwoEditor) && installed && !unconfirmedSelf && companions.length) await harmonyInstall();
   // Wix Stores adds sample products when it installs. The catalog is read around the install, the
   // items it added are deleted, and the rest is recorded so no importer takes them over.
@@ -661,7 +678,7 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
   if (appDefId === catalogBaseline.STORES_APP_DEF_ID) {
     let baseline, unchanged;
     try {
-      ({ baseline, unchanged } = await catalogBaseline.captureAroundInstall({ projectDir: dir, wix, writers, installed: installed && !unconfirmedSelf, install, siteOrigin: siteRegional.siteOriginFor(dir, env.WIX_SITE_ID), ...catalogSettle }));
+      ({ baseline, unchanged } = await catalogBaseline.captureAroundInstall({ projectDir: dir, wix, writers, installed: installed && !unconfirmedSelf, install, siteOrigin: siteRegional.catalogSiteOriginFor(dir, env.WIX_SITE_ID), ...catalogSettle }));
     } catch (error) {
       if (error.blockerCode || wixAuth.isRunInterruption(error)) throw error;
       throw Object.assign(new Error(`${stepId}: the Stores catalog could not be read around the install: ${error.message}`), {
@@ -685,7 +702,7 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
     await recordAppPages(dir, env.WIX_SITE_ID, prior, { appDefId, stepId, outcome: viaEditor ? 'apps' : 'noEditorPart' });
     if (wasRefused) return { method: SETUP_CHECK_METHODS.INSTALLED_APPS_READ, observed: { appDefId, installed: true, installCall: 'succeeded', ...catalog, route: 'app-installer', reason: 'editor_refused' } };
   }
-  // Studio 2 keeps no record: the route is what this run's own call did. An app it did not send (already
+  // Studio 2 records only unconfirmed installs: the route is what this run's own call did. An app it did not send (already
   // listed) is reported below like any other editor's, with no install call.
   const studioTwoRan = !studioTwoEditor ? null
     : sentViaEditor.includes(appDefId) ? { route: 'editor-installation' }
@@ -704,6 +721,19 @@ async function installAndVerifyApp(stepId, appDefId, { dir, env, wix, writers, c
   return { method: SETUP_CHECK_METHODS.INSTALLED_APPS_READ, observed: { appDefId, installed: true, ...(ranInstall ? { installCall: 'succeeded' } : {}), ...catalog, ...route } };
 }
 
+// Whether runStep has a branch for this step: the same tests, in the same order. Setup checks every
+// step against this before it runs any, so a plan with a step nobody implements (a step id from an
+// older plan, a typo) stops before anything on the site changes instead of after the earlier steps.
+async function hasExecutor(step, dir) {
+  return Boolean(await isRegionalStep(step, dir)
+    || businessContactSetup.stepConfiguresBusinessContact(step)
+    || ['mute-site-notifications', 'start-back-in-stock-collection', 'create-cms-collections', 'blog-fallback-author'].includes(step.id)
+    || step.kind === 'installApp'
+    || appIdForStep(step)
+    || await isExtendedFieldStep(step, dir)
+    || step.intent?.writerId);
+}
+
 async function runStep(step, { dir, env, wix, writers, priorExtendedFieldVerification = null, catalogSettle }) {
   if (await isRegionalStep(step, dir)) {
     const requirements = await readJsonIfExists(path.join(dir, 'setup', 'setup-requirements.json'));
@@ -720,7 +750,13 @@ async function runStep(step, { dir, env, wix, writers, priorExtendedFieldVerific
   if (step.id === 'mute-site-notifications') {
     const state = await writers.muteSiteNotifications(wix, { reason: `RePlatform migration — ${path.basename(dir)}` });
     if (!state?.muted) throw new Error('notification mute verification failed');
-    const read = await writers.getSiteMuteState(wix);
+    // Wix accepts the mute before its status read reflects it: read again over about 15 seconds.
+    let read = await writers.getSiteMuteState(wix);
+    for (const delay of MUTE_READ_DELAYS_MS) {
+      if (read?.muted === true) break;
+      await (catalogSettle?.sleep || realSleep)(delay);
+      read = await writers.getSiteMuteState(wix);
+    }
     if (read?.muted !== true) throw new Error('notification mute verification failed: status read is not muted');
     return { method: SETUP_CHECK_METHODS.STATUS_READ, observed: { muted: true } };
   }
@@ -742,16 +778,6 @@ async function runStep(step, { dir, env, wix, writers, priorExtendedFieldVerific
   }
   if (step.id === 'create-cms-collections') {
     return createCmsCollectionsStep({ dir, wix, writers });
-  }
-  if (step.id === 'stores-catalog-v3') {
-    const result = await wix.send(writers.buildGetStoresCatalogVersionRequest());
-    if (result.catalogVersion !== 'V3_CATALOG') {
-      throw Object.assign(new Error(`Catalog V3 required (got ${result.catalogVersion || 'unknown'})`), {
-        blockerCode: 'CATALOG_V1',
-        recommendedAction: 'Use a destination site provisioned with Catalog V3, or omit Stores from this migration.',
-      });
-    }
-    return { method: SETUP_CHECK_METHODS.CATALOG_VERSION_READ, observed: { catalogVersion: result.catalogVersion } };
   }
   if (step.id === 'blog-fallback-author') {
     return fallbackAuthor(dir, wix, writers);
@@ -942,6 +968,28 @@ async function executeSetup({ dir, dryRun = false, writers = REAL_WRITERS, catal
     return { ok: false, dryRun, requirements: [], blocker };
   }
 
+  // Every step that will run needs an executor. Checked before the first step, so a stale or
+  // mistyped step id never lets the earlier steps (a notification mute, an app install) touch the
+  // site first. Steps that are skipped (set aside, written by an import task) need none.
+  const unexecutable = [];
+  for (const step of plan.steps) {
+    if (setAsideOnlyStep(step, dir) || importOwnedStep(step, dir)) continue;
+    if (!(await hasExecutor(step, dir))) unexecutable.push(step.id);
+  }
+  if (unexecutable.length) {
+    const blocker = {
+      code: 'NO_EXECUTOR_FOR_REQUIREMENT',
+      severity: 'blocker',
+      requirementId: unexecutable[0],
+      description: `No executor implements setup step${unexecutable.length > 1 ? 's' : ''} ${unexecutable.map((id) => `"${id}"`).join(', ')}; no step was run`,
+      whyBlocked: 'setup would stop at that step after the earlier steps had already changed the site',
+      recommendedAction: 'Regenerate the setup plan with setup discovery (rp-setup-discovery), or add an executor for the step in execute-setup.js, then re-run setup.',
+    };
+    const blockedRows = unexecutable.map((id) => ({ id, status: 'blocked', detail: blocker.description }));
+    if (!dryRun) await writeBlockers(setupDir, generatedAt, [blocker], replaces);
+    return { ok: false, dryRun, requirements: blockedRows, blocker };
+  }
+
   const requirements = [];
   let blocker = null;
   // One renewing token for every step: setup also runs long enough to outlive a token.
@@ -1061,4 +1109,4 @@ function runCli(dir, args) {
   });
 }
 
-module.exports = { executeSetup, runStep, runCli };
+module.exports = { appIdForStep, executeSetup, runStep, runCli };

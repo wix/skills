@@ -163,6 +163,16 @@
   },
   "pitfalls": [
     {
+      "code": "import-does-not-move-order-counter",
+      "severity": "warning",
+      "summary": "VERIFIED LIVE 2026-12-24: importing orders never moves Wix's order number counter, and the first order placed on a new store is 10001 whatever was imported. The toolkit sets the counter at the end of every order pass (lib/order-numbers.js, POST /ecom/v1/orders/import/set-order-number-counter): the counter is the LAST number used, so 500 makes the next order 501. A lower value is refused with 428 CANNOT_SET_LOWER_ORDER_NUMBER_COUNTER, which means Wix is already past the import; never send allowLowerCounter. The entity choice order-number-counter (continue, or leave) turns it off."
+    },
+    {
+      "code": "order-number-not-unique",
+      "severity": "warning",
+      "summary": "VERIFIED LIVE 2026-12-24: Wix accepts an imported order whose number an order placed on Wix already has, and the reverse, with no error. The number cannot be changed afterwards. The order pass lists such numbers in execution/order-numbers.json; channelInfo.externalOrderId tells the orders apart."
+    },
+    {
       "code": "create-order-not-import-safe",
       "severity": "blocker",
       "summary": "Never route historical orders through createOrder \u2014 it decrements inventory, emails the buyer, and auto-creates contacts; importOrder is the only import-safe writer."
@@ -208,7 +218,7 @@
     {
       "code": "existing-id-replaces-silently",
       "severity": "blocker",
-      "summary": "VERIFIED LIVE 2026-09-05: Import Order with the `id` of an EXISTING imported order replaces its whole body with no conflict response -- nothing distinguishes \"replace my own earlier import\" from \"overwrite the merchant's edits since\", and an omitted field is cleared rather than kept. So never re-send an order that already exists: `lib/order-history.js` reads by derived id on a crosswalk miss and reconciles an existing order instead of importing. Payments and extendedFields do survive a replace, so an accidental one loses order-body edits, not payment history or preserved documents."
+      "summary": "VERIFIED LIVE 2026-09-05: Import Order with the `id` of an EXISTING imported order replaces its whole body with no conflict response -- nothing distinguishes \"replace my own earlier import\" from \"overwrite the merchant's edits since\", and an omitted field is cleared rather than kept. So never re-send an order that already exists: `lib/order-history.js` reads by derived id on a crosswalk miss and reconciles an existing order instead of importing. VERIFIED LIVE 2026-12-24: a replace also sets a fulfilled order back to NOT_FULFILLED and removes the merchant's note. Payments and extendedFields do survive a replace, so an accidental one loses order-body edits, not payment history or preserved documents."
     },
     {
       "code": "buyerinfo-memberid-stored-unvalidated",

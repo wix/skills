@@ -10,7 +10,7 @@ const { readReceipt } = require('./destination.js');
 const { readEnvFile } = require('./config-env.js');
 const { getEffectiveDeliveryMode, isWebsiteDeliveryMode } = require('./orchestration-decisions.js');
 
-const EDITOR_LABEL = { studio: 'Wix Studio', harmony: 'Wix Harmony', studio2: 'Wix Studio 2' };
+const EDITOR_LABEL = { harmony: 'Wix Harmony', studio2: 'Wix Studio 2' };
 
 async function readJsonIfExists(filePath) {
   try { return JSON.parse(await fs.readFile(filePath, 'utf8')); } catch { return null; }
@@ -61,7 +61,7 @@ function headlessOperatorActions(receipt, { frontendCompletion }) {
 }
 
 // The destination step installs the Developer Tools app (Secrets Manager) once when it verifies a new
-// Harmony or Studio site. A failed install does not fail the destination, so it is reported here. It is
+// Harmony site. A failed install does not fail the destination, so it is reported here. It is
 // independent of the website release: the owner needs the app whenever a stored secret is entered.
 function developerToolsOperatorActions(receipt) {
   const record = receipt.developerTools;

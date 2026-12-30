@@ -440,6 +440,8 @@ function transformErrors(t, sourcePaths = [], depth = 0) {
 }
 // A one-click choice the AI, the operator or the suggestion made; the end report lists them.
 const CHOICE_DECIDERS = ['ai', 'operator', 'suggestion'];
+// Entity choices whose value the toolkit itself reads: any other value would be ignored silently.
+const ENTITY_CHOICE_VALUES = Object.freeze({ 'order-number-counter': ['continue', 'leave'] });
 function choiceErrors(c) {
   if (!c || typeof c !== 'object' || Array.isArray(c)) return ['choice must be an object'];
   const errors = [], text = v => typeof v === 'string' && v.trim().length > 0;
@@ -505,7 +507,9 @@ function planChoices(plan) {
 function planChoiceActions(plan) {
   const shown = v => typeof v === 'string' ? JSON.stringify(v) : canonical(v);
   const severity = c => c.decidedBy === 'ai' && canonical(c.value) !== canonical(c.default) ? 'medium' : 'low';
-  const entityActions = row => (Array.isArray(row?.choices) ? row.choices : []).filter(c => !choiceErrors(c).length).map(c => {
+  // The order numbering default needs no review: the completion summary states the next order number.
+  const reviewed = c => !choiceErrors(c).length && !(c.name === 'order-number-counter' && c.value === c.default);
+  const entityActions = row => (Array.isArray(row?.choices) ? row.choices : []).filter(reviewed).map(c => {
     const ref = entityRef(row);
     return {
       code: 'mapping-entity-choice-recorded', severity: severity(c), actionId: `mapping-choice:${ref}:entity:${c.name}`, role: 'cutover-operator', entity: ref,
@@ -548,6 +552,8 @@ function validateEntity(row) {
       const names = new Set();
       for (const c of row.choices) {
         for (const m of choiceErrors(c)) error(`entity choice: ${m}`);
+        const allowed = Object.hasOwn(ENTITY_CHOICE_VALUES, c?.name) ? ENTITY_CHOICE_VALUES[c.name] : null;
+        if (allowed && !allowed.includes(c.value)) error(`entity choice ${c.name} must be one of ${allowed.join(', ')}`);
         if (c?.name && names.has(c.name)) error(`entity choice ${c.name} is duplicated`); names.add(c?.name);
       }
     }

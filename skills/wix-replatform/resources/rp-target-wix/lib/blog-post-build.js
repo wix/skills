@@ -21,6 +21,11 @@ function isNotFound(error) {
   return [NOT_FOUND_CODE, 'ENTITY_NOT_FOUND'].includes(code) ||
     (!code && error.outcomeKnown === true && /^entity not found\b/i.test(String(message)));
 }
+// A published post's draft can stay readable at draft-posts/{id}, with status PUBLISHED (Get Draft
+// Post's status enum), so a readable draft alone does not show that the post is unpublished.
+function isPublishedDraft(draft) {
+  return (draft?.draftPost || draft)?.status === 'PUBLISHED';
+}
 async function readOrNull(fn, id) {
   try { return await fn(id); }
   catch (error) { if (isNotFound(error)) return null; throw error; }
@@ -191,7 +196,7 @@ async function captureCreate(projectDir, post, client, crosswalk, expectedHashes
         throw new Error(`blog post ${key}: legacy crosswalk id has ambiguous owners`);
       }
       const draft = await readOrNull(value => client.getDraft(value), id);
-      if (draft) {
+      if (draft && !isPublishedDraft(draft)) {
         const full = draft.draftPost || draft;
         if (ledger.bodySha(full) !== ledger.bodySha(body) || ledger.fingerprint(full) !== ledger.fingerprint(body) ||
           ownedElsewhere(id, key, ledger.fold(ledger.readRows(projectDir)), crosswalk) ||
@@ -361,6 +366,8 @@ async function proveAbsence(client, id, waits = [1000, 2000, 4000, 8000, 15000])
   }
   const draft = await readOrNull(value => client.getDraft(value), id);
   if (!draft) throw new Error(`blog post ${id}: absence ambiguous; both post and draft missing`);
+  // Publishing again would re-fire Blog's publish events; the read-back reads the live post.
+  if (isPublishedDraft(draft)) return { published: true, draft };
   return { published: false, draft };
 }
 async function verifyPost(projectDir, post, client, checks, sampled, via = 'read', fetchLivePage = true,
@@ -553,12 +560,12 @@ async function publishPost(projectDir, post, client, checks, sampled, options) {
   if (state.phase.phase === 'snapshot-saved') {
     ledger.loadGeneration(projectDir, state.phase.snapshotSha);
     phase(projectDir, post, 'publishing', { draftId: id, expectedPath: state.phase.expectedPath });
-    await client.publishDraft(id);
+    await client.publishDraft(id, { memberId: desiredFor(projectDir, key).desiredPost.memberId });
     phase(projectDir, post, 'published', { draftId: id, postId: id,
       expectedPath: state.phase.expectedPath });
   } else if (state.phase.phase === 'publishing') {
     const absence = await proveAbsence(client, id, options.absenceWaits);
-    if (!absence.published) await client.publishDraft(id);
+    if (!absence.published) await client.publishDraft(id, { memberId: desiredFor(projectDir, key).desiredPost.memberId });
     phase(projectDir, post, 'published', { draftId: id, postId: id,
       expectedPath: state.phase.expectedPath });
   }

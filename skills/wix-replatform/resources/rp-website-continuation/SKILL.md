@@ -14,7 +14,7 @@ including an explicit `editorWebsiteDecision=management_only`, never enters this
 
 ## Contract
 
-**Editor destinations.** When `targetSiteType` is `studio` or `harmony`, there is no
+**Editor destinations.** When `targetSiteType` is `harmony`, there is no
 supported automatic website migration: never invoke `wix-headless-replatform`, never scaffold
 `frontend/`, and never publish the site. The backend import completes the run (the completion
 receipt binds `deliveryMode: management`, `getCompletionDeliveryMode`); the website stays open as
