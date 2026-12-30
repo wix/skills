@@ -8,8 +8,9 @@ generation rewrites
 
 For a new component, complete the scaffolded installation and layout fields.
 For an existing component, change only the sizing, installation, or manifest
-behavior requested by the user, except when adding the play/pause button: then
-also apply `ANIMATED-COMPONENTS.md` section 4. Preserve every other extension field.
+behavior requested by the user, except when adding the play/pause button (then
+also apply `ANIMATED-COMPONENTS.md` section 4) or declaring an interface (see
+`COMPONENT-INTERFACES.md`). Preserve every other extension field.
 Use the current scaffold's field shape and the values below. Inspect installed
 `@wix/astro` or schema types only if a related typecheck or build error requires it.
 Normal component setup needs no `ELEMENT_TYPE` or `DATA_TYPE` lookup: the
@@ -21,6 +22,7 @@ generated `editorElement` and props manifest supply those details.
 - [Choose Initial Height](#choose-initial-height)
 - [Choose Resize Direction](#choose-resize-direction)
 - [Add Opacity or a Background Effect](#add-opacity-or-a-background-effect)
+- [Declare a Wix Interface](#declare-a-wix-interface)
 - [Values](#values)
 - [Checklist](#checklist)
 
@@ -126,6 +128,27 @@ importing `CSS_PROPERTIES` and the types `CssProperties`, `ElementItem` and
 `EditorElement` from `@wix/react-component-schema`. Another wrapper on the same
 declaration goes around this one.
 
+## Declare a Wix Interface
+
+Only when `COMPONENT-INTERFACES.md` found an interface that fits. Put
+`implementations` in the extension, never in `*.generated.ts`, which
+regeneration rewrites. The public schema type omits the field, so an inline
+literal inside `editorElement: {}` fails the type check. Compose the element
+first:
+
+```ts
+const editorElementWithInterface = {
+  ...editorElementWithDefaults,
+  implementations: [
+    { interfaceType: 'WixButton', fields: { text: { dataItemKey: 'label' } } },
+  ],
+};
+```
+
+Spread `editorElementWithInterface` where `editorElementWithDefaults` was
+spread, with `layout` after it. `editorElementWithDefaults` keeps its
+`withAddedControls(...)` wrapper.
+
 ## Values
 
 Every value the scaffold uses comes from `LAYOUT` in
@@ -150,6 +173,8 @@ do not reconstruct the extension from an example. For a new component, size
       blend-mode, margin, or justify controls.
 - [ ] A part whose CSS sets `opacity` or `backdrop-filter` declares it in
       `addedControls` with the same value.
+- [ ] A declared interface is composed before it is passed; `*.generated.ts`
+      is untouched.
 - [ ] Client and editor resources still point to their generated entry files.
 - [ ] The extension and `component.tsx` consume the same `defaultProps` source.
 - [ ] Initial sizing and resize axes match component behavior.

@@ -90,28 +90,19 @@ no skim or grep. Unopened references fail.
    Follow `ACCESSIBILITY.md`; fix and rerun at most twice; report remaining
    findings.
 
-6. **Configure the editor extension.** For creation or a requested sizing,
-   installation, or manifest change, apply `EDITOR-EXTENSION-CONFIGURATION.md`
-   to the extension; otherwise leave it unchanged (adding a play/pause button:
-   `ANIMATED-COMPONENTS.md` section 4). Sync preview `requiredDataFields` and
-   `rootClassName`.
+6. **Configure the editor extension.** For creation or a requested sizing, installation, or manifest change, apply `EDITOR-EXTENSION-CONFIGURATION.md` to the extension; otherwise leave it unchanged, except a play/pause button (`ANIMATED-COMPONENTS.md` section 4) or an interface (step 7). Sync preview `requiredDataFields` and `rootClassName`.
 
-7. **Generate and validate.** Batch implementation edits, then build and
-   generate the manifest once:
+7. **Generate and validate.** Batch implementation edits, then build and generate the manifest once:
 
    ```bash
    npx wix build && npx wix generate manifest
    ```
 
-   Run `npx tsc --noEmit` and relevant tests/lint; after any later source
-   edit, rebuild and regenerate the manifest, then rerun affected checks.
-   Inspect the manifest; never hand-repair it.
+   Run `npx tsc --noEmit` and relevant tests/lint; after any later source edit, rebuild and regenerate the manifest, then rerun affected checks. Inspect the manifest; never hand-repair. Check interface fit on creation or any data-key change: `editor-react-component/COMPONENT-INTERFACES.md`.
 
-   For creation/layout changes, run the overflow resize review; after the
-   first build, the `DESIGN-OPTIONS.md` Review Pass.
+   For creation/layout changes, run the overflow resize review; after the first build, the `DESIGN-OPTIONS.md` Review Pass.
 
-8. **Report.** Summarize files, checks, blockers and skipped checks.
-   List references read; finish unread ones.
+8. **Report.** Summarize files, checks, blockers and skipped checks. List references read; finish unread ones.
 
 ## Reference Policy
 
@@ -141,8 +132,7 @@ are leaves.
   direction-sensitive layout.
 - Deterministic render; no browser globals during render.
 - Baseline Widely Available CSS/DOM only, or fallbacks.
-- Accessibility per part, per `ACCESSIBILITY.md`:
-  read only `a11y.ariaLabel`, and only for a control without a visible name;
+- Accessibility per part, `ACCESSIBILITY.md`: read only `a11y.ariaLabel`, and only for a control without a visible name;
   never spread the `a11y` object or add one-off ARIA props.
 - Named parts: global class, module class, and `elementProps` (root uses
   top-level props).
@@ -155,8 +145,6 @@ are leaves.
 - Single-visible-body arrays: `ActiveItemIndex<'prop'>`, render all bodies,
   hide inactive accessibly; item `name` only when rendered.
 - No arrays inside array items; keep group fields flat (no object props).
-- Autoplay/loop: play/pause control, honor reduced motion, suppress autoplay in
-  editor design mode.
-- Resizable layout: fit 320px and long text in every prop, per `OVERFLOW.md`.
-- Preview: `withDefaults` outermost, one crucial data field, matching root
-  class, per [`COMPONENT-PREVIEW.md`](editor-react-component/COMPONENT-PREVIEW.md).
+- Autoplay/loop: play/pause control, honor reduced motion, suppress autoplay in editor design mode.
+- Resizable layout: fit 320px and long text in every prop.
+- Preview: `withDefaults` outermost, one crucial data field, matching root class.
