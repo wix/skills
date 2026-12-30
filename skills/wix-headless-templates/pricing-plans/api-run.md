@@ -139,3 +139,64 @@ async function run() {
 ```
 
 The check passes when the names are the plans that step 4 created.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its plans holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const PRICING_PLANS_APP_ID = "1522827f-c56c-a5c9-2ac9-00f9e6ae12d3";
+  const D = "https://dev.wix.com/docs/api-reference/business-solutions/pricing-plans";
+  const read = async (api, { limit }) => {
+    const r = await api.call({ path: "/pricing-plans/v3/plans/query", body: { query: { filter: { visibility: "PUBLIC" }, cursorPaging: { limit } } }, docs: `${D}/plans-v3/query-plans` });
+    return {
+      planCount: r.pagingMetadata?.total ?? (r.plans ?? []).length,
+      plans: (r.plans ?? []).map((p) => {
+        const v = p.pricingVariants?.[0]; const s = v?.pricingStrategies?.[0];
+        // perks is an ARRAY of { id, description } (not { values }); fees[].fixedAmountOptions.amount is the setup-fee surface.
+        return { name: p.name, slug: p.slug ?? null, visibility: p.visibility, price: s?.flatRate?.amount ?? null, currency: p.currency ?? null, billing: v?.billingTerms?.billingCycle ? `${v.billingTerms.billingCycle.count} ${v.billingTerms.billingCycle.period}` : (v?.billingTerms?.startType ?? null), freeTrialDays: v?.freeTrialDays || null, fees: (v?.fees ?? []).map((f) => ({ name: f.name, amount: f.fixedAmountOptions?.amount ?? null })), perks: (p.perks ?? []).length };
+      }),
+    };
+  };
+
+  const out = { installed: await installed(PRICING_PLANS_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

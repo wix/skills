@@ -608,3 +608,70 @@ async function run() {
 ```
 
 The check passes when the names are the services that step 4 created.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its booking business holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const BOOKINGS_APP_ID = "13d21c63-b5ec-5912-8397-c3a5ddb27a97";
+  const D = "https://dev.wix.com/docs/api-reference/business-solutions/bookings";
+  const read = async (api, { limit }) => {
+    const services = await api.call({ path: "/_api/bookings/v2/services/query", body: { query: { paging: { limit }, filter: { hidden: { $eq: false } } } }, docs: `${D}/services/services-v2/query-services` });
+    const staff = await api.tryCall({ path: "/bookings/v1/staff-members/query", body: { query: {}, fields: ["RESOURCE_DETAILS"] }, docs: `${D}/staff-members/staff-members/query-staff-members` });
+    const cats = await api.tryCall({ path: "/bookings/v2/categories/query", body: { query: {} }, docs: `${D}/services/categories-v2/query-categories` });
+    return {
+      serviceCount: services.pagingMetadata?.total ?? (services.services ?? []).length,
+      services: (services.services ?? []).map((s) => ({
+        name: s.name, slug: s.mainSlug?.name ?? null, type: s.type ?? null,
+        category: s.category?.name ?? null,
+        price: s.payment?.fixed?.price ? `${s.payment.fixed.price.value} ${s.payment.fixed.price.currency}` : s.payment?.varied?.defaultPrice ? `from ${s.payment.varied.defaultPrice.value} ${s.payment.varied.defaultPrice.currency}` : (s.payment?.rateType ?? null),
+        durationMinutes: s.schedule?.availabilityConstraints?.sessionDurations?.[0] ?? null,
+        online: s.payment?.options?.online ?? false, inPerson: s.payment?.options?.inPerson ?? false, media: s.media?.mainMedia ? 1 : 0,
+      })),
+      staff: (staff?.staffMembers ?? []).map((m) => m.name),
+      categories: (cats?.categories ?? []).map((c) => ({ id: c.id, name: c.name })),
+    };
+  };
+
+  const out = { installed: await installed(BOOKINGS_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

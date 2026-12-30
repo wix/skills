@@ -290,3 +290,93 @@ the page is not broken. Say in the close that the test is in the form's spam fol
 the owner's spam filter off to make a test pass.
 
 Say in the close which test submissions you left on the site.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its forms holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const FORMS_APP_ID = "225dd912-7dea-4738-8688-4b8c6955ffc2";
+  const NAMESPACE = "wix.form_app.form";
+  const D = "https://dev.wix.com/docs/api-reference/crm/forms/form-schemas";
+
+  // inputType → its options block; the component block is `<componentType in camelCase>Options`.
+  const INPUT_BLOCK = {
+    STRING: "stringOptions", NUMBER: "numberOptions", BOOLEAN: "booleanOptions", ARRAY: "arrayOptions",
+    ADDRESS: "addressOptions", WIX_FILE: "wixFileOptions", PAYMENT: "paymentOptions", SCHEDULING: "schedulingOptions",
+  };
+  const componentBlock = (componentType) =>
+    `${String(componentType ?? "").toLowerCase().replace(/_([a-z])/g, (_, c) => c.toUpperCase())}Options`;
+
+  /** A label is a string or Ricos rich content; take its text. */
+  function plainText(label) {
+    if (typeof label === "string") return label;
+    const walk = (nodes) => (nodes ?? []).map((n) => (n?.textData?.text ?? "") + walk(n?.nodes)).join("");
+    return walk(label?.nodes).trim();
+  }
+
+  function describeField(f) {
+    const input = f.inputOptions ?? {};
+    const block = input[INPUT_BLOCK[input.inputType]] ?? {};
+    const component = block[componentBlock(block.componentType)] ?? {};
+    const label = plainText(component.label) || input.target || f.id;
+    return `${label} (${f.identifier ?? block.componentType ?? "?"})${input.required ? "*" : ""}${f.hidden ? " [hidden]" : ""}`;
+  }
+  const read = async (api, { limit }) => {
+    const r = await api.call({ method: "GET", path: `/form-schema-service/v4/forms?namespace=${encodeURIComponent(NAMESPACE)}`, docs: `${D}/list-forms` });
+    const forms = (r.forms ?? []).slice(0, limit);
+    return {
+      formCount: (r.forms ?? []).length,
+      forms: forms.map((f) => ({
+        id: f.id,
+        name: f.name,
+        enabled: f.enabled !== false,
+        fields: (f.formFields ?? []).filter((x) => x.fieldType === "INPUT").map(describeField),
+        steps: (f.steps ?? []).length,
+        rules: (f.formRules ?? []).length + (f.rules ?? []).length,
+        submitAction: f.submitSettings?.submitSuccessAction ?? "NO_ACTION",
+      })),
+    };
+  };
+
+  const out = { installed: await installed(FORMS_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

@@ -138,3 +138,76 @@ async function run() {
 ```
 
 The check passes when the names are the rentals that step 4 created.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its rentals holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const RENTALS_APP_ID = "ff5d6eb1-65e4-4f9a-8b14-64d34c12cc2e";
+  const D = "https://dev.wix.com/docs/api-reference/business-solutions/bookings";
+
+  const rangeOf = (s) => {
+    const r = s.schedule?.availabilityConstraints?.durationRange;
+    if (!r?.unitType) return null;
+    return r.unitType === "DAY" ? `${r.dayOptions?.minDurationInDays}-${r.dayOptions?.maxDurationInDays} days` : `${(r.hourOptions?.minDurationInMinutes ?? 0) / 60}-${(r.hourOptions?.maxDurationInMinutes ?? 0) / 60} hours`;
+  };
+  const read = async (api, { limit }) => {
+    const services = await api.call({ path: "/bookings/v2/services/query", body: { query: { paging: { limit }, filter: { appId: RENTALS_APP_ID, hidden: false } } }, docs: `${D}/services/services-v2/query-services` });
+    const types = await api.tryCall({ path: "/bookings/v2/resources/resource-types/query", body: { query: { cursorPaging: { limit: 100 } } }, docs: `${D}/resources/resource-types-v2/query-resource-types` });
+    const resources = await api.tryCall({ path: "/bookings/v2/resources/query", body: { query: { cursorPaging: { limit: 100 } } }, docs: `${D}/resources/resources-v2/query-resources` });
+    return {
+      rentalCount: services.pagingMetadata?.total ?? (services.services ?? []).length,
+      rentals: (services.services ?? []).map((s) => ({
+        name: s.name, slug: s.mainSlug?.name ?? null, range: rangeOf(s),
+        rate: s.payment?.fixed?.price ? `${s.payment.fixed.price.value} ${s.payment.fixed.price.currency}` : (s.payment?.rateType ?? null),
+        resourceType: s.primaryResourceType ?? null,
+        resourceCount: (s.serviceResources ?? []).reduce((n, sr) => n + (sr.resourceIds?.values ?? []).length, 0),
+        media: s.media?.mainMedia ? 1 : 0,
+      })),
+      resourceTypes: (types?.resourceTypes ?? []).map((t) => ({ id: t.id, name: t.name })),
+      resources: (resources?.resources ?? []).map((r) => ({ id: r.id, name: r.name, typeId: r.typeId ?? null })),
+    };
+  };
+
+  const out = { installed: await installed(RENTALS_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

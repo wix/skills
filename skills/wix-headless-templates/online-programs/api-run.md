@@ -250,3 +250,71 @@ async function run() {
 
 The check passes when the titles are the programs that step 4 created. Joining is not part of the
 check: it needs a member and a Premium site.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its online programs holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const ONLINE_PROGRAMS_APP_ID = "2936472a-a1ed-4ae5-9f71-614313a9f4e7";
+  const D = "https://dev.wix.com/docs/api-reference/business-solutions/online-programs";
+  const read = async (api, { limit }) => {
+    const r = await api.call({ path: "/online-programs/v3/programs/query", body: { query: { paging: { limit } } }, docs: `${D}/programs/query-programs` });
+    const programs = r.programs ?? [];
+    return {
+      programCount: r.pagingMetadata?.total ?? programs.length,
+      programs: programs.map((p) => ({
+        title: p.description?.title ?? null,
+        slug: p.seo?.slug ?? null,
+        status: p.status,
+        access: p.restrictions?.accessType ?? null,
+        pace: p.timeline?.selfPaced ? "self-paced" : `scheduled from ${p.timeline?.startDate ?? "?"}`,
+        price: p.price?.value ? `${p.price.value} ${p.price.currency ?? ""}`.trim() : null,
+        sections: p.contentSummary?.sectionCount ?? 0,
+        steps: p.contentSummary?.stepCount ?? 0,
+        image: !!p.description?.image,
+      })),
+    };
+  };
+
+  const out = { installed: await installed(ONLINE_PROGRAMS_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

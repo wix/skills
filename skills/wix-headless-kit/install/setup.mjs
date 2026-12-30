@@ -98,6 +98,35 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 if (siteFlag && !(UUID.test(siteFlag) && UUID.test(appFlag))) fail("args", "--site and --app are UUIDs (the provision call's metaSiteId and appId)");
 if (siteFlag && stackFlag && stackFlag !== "astro") fail("args", `--site takes the astro stack: the composed template is copied in and released as a build; --stack ${stackFlag} does not apply`);
 
+// --app becomes the frontend's OAuth client id. An app that is not an OAuth client (a site that was
+// never a headless one has only its companion app) builds and releases, and then every visitor
+// request of the live site is refused. An anonymous token request tells, with no login. A refusal
+// is retried, since a provision call can still be configuring the app, and then stops the run; a
+// shell that cannot reach Wix goes on.
+const visitorToken = async (clientId) => {
+  try {
+    const res = await fetch("https://www.wixapis.com/oauth2/token", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId, grantType: "anonymous" }),
+      signal: AbortSignal.timeout(8_000),
+    });
+    return res.status;
+  } catch { return null; }
+};
+if (appFlag) {
+  let status = await visitorToken(appFlag);
+  for (let i = 0; status === 400 && i < 3; i++) {
+    await new Promise((r) => setTimeout(r, 3_000));
+    status = await visitorToken(appFlag);
+  }
+  if (status === 400) {
+    fail("client", `app ${appFlag} is not an OAuth client: Wix refused a visitor token for it, so a site built with it shows no content. Make it one with the ExecuteWixAPI function in install/attach.api-run.md for site ${siteFlag}, then run this again; nothing was written`);
+  }
+  if (status === 200) emit("client_checked", { clientId: appFlag });
+  else emit("note", { step: "client", detail: `could not check that app ${appFlag} is an OAuth client (${status ?? "Wix not reached from this shell"}); the function in install/attach.api-run.md checks it through ExecuteWixAPI` });
+}
+
 // The env the plugin route's build reads: the public client id, the cloud provider the hosting runs
 // the server build on, and stand-ins for the three values the hosting runtime injects at release (the
 // build only checks they exist).
