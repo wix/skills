@@ -174,6 +174,9 @@ These are the texts on the event's pages; the emails guests receive can't be edi
 - **Conditional questions** (show a question only after another answer) — the event form has no
   conditional logic; say so.
 - **Validating an answer against a list** (a members-only code) — answers are not checked.
+- **Newsletter sign-up** — no question on this form subscribes the guest, and neither does the Wix
+  Forms `CONTACTS_SUBSCRIBE` field: a tick is only saved with the guest's answers. Add an optional
+  `checkbox` question to collect it, and tell the user to subscribe those guests themselves.
 - **One form per ticket holder** on ticketed events is an event setting, not a form control:
   `PATCH https://www.wixapis.com/events/v3/events/<EVENT_ID>` with
   `{ "event": { "registration": { "tickets": { "guestsAssignedSeparately": true } } } }`.
