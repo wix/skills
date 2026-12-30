@@ -54,8 +54,8 @@ permissions, and any other target-system configuration dependencies.
 
 For `managementImportMode=quick`, replace the mapping inputs above with
 `migrations/<project>/quick-mode/plan.json`. Its `requiredWixCapabilities` and entity graph are
-the setup authority. Generate the same setup artifacts and standing notification/Catalog-V3
-requirements; do not demand a mapping plan or ask an agent to infer additional quick entities.
+the setup authority. Generate the same setup artifacts and standing notification requirements (every Stores
+site is on Catalog V3, so there is no catalog step); do not demand a mapping plan or ask an agent to infer additional quick entities.
 When the plan includes blog posts, add an automatable dedicated fallback Blog author member,
 persist its ID as `WIX_BLOG_FALLBACK_MEMBER_ID`, and disclose the attribution policy in the
 setup summary. This is mandatory setup, never a user decision or import blocker.
@@ -283,17 +283,8 @@ Do not assert "manual" / "cannot self-provision" by assumption — check the API
 - Enabling a Wix app (Blog, Members, etc.) **is** automatable via the App Installation
   API; classify it automatable and cite the method. (Common trap: do not mark Blog or
   Members "cannot self-provision" — both are installable via the API.)
-- Catalog V3 is guaranteed at provisioning regardless of scaffold template
-  so a Wix Stores install on a site this
-  run created needs no separate catalog-version requirement — do not emit one. This
-  guarantee does not extend to an existing site this run did not create: when
-  `WIX_SITE_STRATEGY=existing` and the migration carries a product catalog, still emit the
-  **`stores-catalog-v3` requirement** alongside the Wix Stores app install — expected state
-  `catalogVersion: V3_CATALOG`, verified read-only via
-  `GET https://www.wixapis.com/stores/v3/provision/version`, severity **blocker**,
-  automation mode `automatable`. A pre-existing site's catalog version predates this
-  guarantee, so it must still be confirmed rather than assumed (see `rp-execute-setup` →
-  "A `V1_CATALOG` verdict is terminal here").
+- Every Wix Stores site is on Catalog V3, a site this run created and an existing one alike,
+  so a Wix Stores install needs no separate catalog-version requirement — do not emit one.
 - Creating CMS collections is automatable; enabling Wix Data itself is automatable by
   installing the **Wix Data app `appDefId e593b0bd-b783-45b8-97c2-873d42aacaf4`** via the
   App Installation API, after which `POST /wix-data/v2/collections` creates NATIVE

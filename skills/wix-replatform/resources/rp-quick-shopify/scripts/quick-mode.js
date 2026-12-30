@@ -15,12 +15,15 @@ const CONTRACT = require(CONTRACT_PATH);
 const sourceCoverage = require(path.join(ADAPTER_DIR, '..', '..', 'lib', 'source-coverage.js'));
 const sourceRegional = require(path.join(ADAPTER_DIR, '..', '..', 'lib', 'source-regional.js'));
 const { buildProduct, toWixSlug } = require(path.join(ADAPTER_DIR, '..', 'rp-target-wix', 'lib', 'wix-build.js'));
-const inventory = require(path.join(ADAPTER_DIR, '..', 'rp-target-wix', 'lib', 'stores-inventory.js'));
 const recovery = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'limit-recovery.js'));
 const importProgress = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'import-progress.js'));
 const quickHandoff = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'quick-handoff.js'));
+const quickProducts = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'quick-products.js'));
+const deferredTags = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'deferred-tags.js'));
+const productBatch = require(path.join(ADAPTER_DIR, '..', 'rp-target-wix', 'lib', 'product-batch.js'));
+const quickParallel = require(path.join(ADAPTER_DIR, '..', 'rp-quick-runtime', 'lib', 'quick-parallel.js'));
+const { fetchPublicSource } = require('../../../lib/public-source-fetch.js');
 
-const verification = require('../../rp-target-wix/lib/write-verification');
 const verificationState = require('../../../lib/write-verification-state');
 const catalogBaseline = require('../../../lib/catalog-baseline');
 const PRODUCT_LIMIT = 250;
@@ -71,7 +74,7 @@ const NESTED_QUERIES = {
 const RETRYABLE_GRAPHQL_CODES = new Set(['THROTTLED', 'INTERNAL_SERVER_ERROR']);
 // Everything time- or network-dependent goes through `io` so tests can drive the retry contract
 // with a fake clock and a scripted fetch instead of real waits.
-const defaultIo = { fetch: (...args) => fetch(...args), sleep, now: () => Date.now(), timeoutMs: SOURCE_CALL_TIMEOUT_MS };
+const defaultIo = { fetch: (...args) => fetch(...args), fetchPublicSource, sleep, now: () => Date.now(), timeoutMs: SOURCE_CALL_TIMEOUT_MS };
 
 function storefrontEndpoint(origin) { return new URL(`/api/${STOREFRONT_API_VERSION}/graphql.json`, `${origin}/`).toString(); }
 function legacyId(gid) { const match = /\/(\d+)$/.exec(text(gid)); return match ? match[1] : text(gid); }
@@ -155,6 +158,24 @@ async function readLocalization(endpoint, io) {
   const country = localization.country || {};
   return { ok: true, countryCode: text(country.isoCode) || null, currencyCode: text(country.currency && country.currency.isoCode) || null, languageCode: text(localization.language && localization.language.isoCode) || null };
 }
+// Best effort, one call: the shop's public `/meta.json` names where the store is (country, city), which
+// the storefront API does not. It carries no time zone. Anything but a clean JSON answer leaves it unknown.
+async function readStoreLocation(origin, io) {
+  try {
+    // Unlike the Storefront GraphQL endpoint, this address comes from a page-controlled origin
+    // and may redirect. Resolve and pin every hop, reject private answers, and cap the decoded
+    // body before parsing it. Tests inject this guarded boundary, never a raw fetch fallback.
+    const guardedFetch = io.fetchPublicSource || fetchPublicSource;
+    const response = await guardedFetch(new URL('/meta.json', origin).toString(), {
+      method: 'GET', accept: 'application/json', timeoutMs: io.timeoutMs, maxResponseBytes: 1024 * 1024,
+    });
+    const body = response.status === 200 ? JSON.parse(await response.text()) : null;
+    if (!body || typeof body !== 'object' || Array.isArray(body)) return { ok: false, status: response.status };
+    return { ok: true, countryCode: text(body.country) || null, province: text(body.province) || null, city: text(body.city) || null };
+  } catch (error) {
+    return { ok: false, status: 0, error: error && error.message };
+  }
+}
 async function captureSource(origin, io = defaultIo) {
   const endpoint = storefrontEndpoint(origin);
   const productNodes = await fetchConnection(endpoint, PRODUCTS_QUERY, 'products', PRODUCT_LIMIT, io);
@@ -164,6 +185,7 @@ async function captureSource(origin, io = defaultIo) {
   if (!productNodes.ok) return { products, collections: { ok: false, status: 0, url: endpoint, responseShape: 'not_attempted', errorCodes: [], attempts: 0, records: [], pages: [] }, memberships, membershipChecks };
   const collectionNodes = await fetchConnection(endpoint, COLLECTIONS_QUERY, 'collections', PRODUCT_LIMIT, io);
   const localization = await readLocalization(endpoint, io);
+  const location = await readStoreLocation(origin, io);
   for (const node of productNodes.records) {
     const [variants, images, collections] = [await completeNested(endpoint, node, 'variants', io), await completeNested(endpoint, node, 'images', io), await completeNested(endpoint, node, 'collections', io)];
     const incomplete = [['variants', variants], ['images', images], ['collections', collections]].filter(([, result]) => !result.ok);
@@ -172,7 +194,7 @@ async function captureSource(origin, io = defaultIo) {
     for (const collection of collections.nodes) memberships.push({ collectionId: legacyId(collection.id), productId: legacyId(node.id) });
   }
   const collections = { ...collectionNodes, records: collectionNodes.records.map((node) => ({ id: legacyId(node.id), handle: node.handle, title: node.title, body_html: node.descriptionHtml || '', updated_at: node.updatedAt || null })) };
-  return { products, collections, memberships, membershipChecks, localization };
+  return { products, collections, memberships, membershipChecks, localization, location };
 }
 // A blocked read is recorded with everything an operator needs: the connection, the page, the
 // last status, the GraphQL error codes and how many calls were made.
@@ -202,13 +224,16 @@ function storefrontLanguage(code) {
 async function writeQuickRegional(projectDir, generatedAt) {
   const capture = await readJsonIfPresent(path.join(projectDir, 'quick-mode', 'preflight-capture.json'));
   const read = capture && capture.data ? capture.data.localization : null;
+  const location = capture && capture.data && capture.data.location && capture.data.location.ok ? capture.data.location : null;
   const gap = (evidence) => ({ reason: read && read.ok === false ? 'unreadable' : 'not-exposed', evidence });
   const file = sourceRegional.buildSourceRegional({
     adapter: 'quick-shopify',
     generatedAt,
     currency: read && read.currencyCode ? { value: read.currencyCode, evidence: 'storefront localization.country.currency.isoCode' } : gap('storefront localization'),
-    // The storefront API has no time zone, and its localization country is the storefront's market, not where the store is: the site keeps its own zone and it is confirmed at cutover.
-    timeZone: sourceRegional.inferTimeZone({ country: null, gmtOffset: null, evidence: 'storefront localization (the storefront API has no time zone; its country is the market, not the store location)' }),
+    // The storefront API has no time zone, and its localization country is the storefront's market, not where the store is.
+    // The store's own country and city come from /meta.json: a one-zone country, or the zone named after the
+    // city, is recorded and confirmed at cutover; anything else keeps the site's own zone, also confirmed at cutover.
+    timeZone: sourceRegional.inferTimeZone({ country: location ? location.countryCode : null, city: location ? location.city : null, gmtOffset: null, evidence: location ? `/meta.json country=${location.countryCode || '-'} city=${location.city || '-'}` : 'storefront localization (the storefront API has no time zone; its country is the market, not the store location); /meta.json not read' }),
     primaryLanguage: (read && storefrontLanguage(read.languageCode)) || gap('storefront localization'),
     country: read && read.countryCode ? { value: read.countryCode, evidence: 'storefront localization.country.isoCode' } : gap('storefront localization'),
   });
@@ -225,7 +250,7 @@ async function plan(projectDir) {
   await writeQuickRegional(projectDir, generatedAt);
   const out = { schemaVersion: 1, generatedAt, managementImportMode: 'quick', adapter, sourceUrl, entities: CONTRACT.entities, requiredWixCapabilities: CONTRACT.requiredWixCapabilities, excluded: CONTRACT.excluded, excludedCapabilities: CONTRACT.excludedCapabilities, sourceAuth: 'none', sourceCoverageContract: coverage.sourceCoverageContract };
   await writeJson(path.join(projectDir, 'quick-mode', 'plan.json'), out);
-  await fs.writeFile(path.join(projectDir, 'quick-mode', 'plan.md'), `# Shopify quick-mode plan\n\nAdapter: ${adapter.id} ${adapter.version}\n\nImported: collections, products, variants, tags, media, and collection membership.\n\nExcluded: ${CONTRACT.excluded.join(', ')}.\n`);
+  await fs.writeFile(path.join(projectDir, 'quick-mode', 'plan.md'), `# Shopify quick-mode plan\n\nAdapter: ${adapter.id} ${adapter.version}\n\nImported: collections, products, variants, media, and collection membership.\n\nProduct tags: read and saved in quick-mode/deferred-product-tags.json, not created on Wix; a standard import adds them.\n\nExcluded: ${CONTRACT.excluded.join(', ')}.\n`);
   await writeJson(path.join(projectDir, 'execution', 'execution-manifest.json'), { schemaVersion: 1, generatedAt: out.generatedAt, managementImportMode: 'quick', adapter, extractCommand: 'rp-quick-shopify extract', importCommand: 'rp-quick-shopify import', entities: CONTRACT.entities.map((entity) => entity.id) });
   return out;
 }
@@ -261,9 +286,19 @@ async function loadWixEnv(projectDir) { const values = {}; try { for (const line
 function wixCredentials(projectDir, env, dryRun) { return dryRun || process.env.WIX_AUTH_TOKEN ? { authToken: env.WIX_AUTH_TOKEN } : { tokenSource: wixAuth.createWixTokenSource({ projectDir, siteId: env.WIX_SITE_ID }) }; }
 async function loadCrosswalk(projectDir) { try { return await readJson(path.join(projectDir, 'state', 'crosswalk', 'quick-shopify.json')); } catch (error) { if (error.code === 'ENOENT') return {}; throw error; } }
 const { trimDescription } = recovery;
+function isDefaultTitleOption(option, variants) {
+  if (option.name.toLowerCase() !== 'title') return false;
+  const listed = Array.isArray(option.values) && option.values.length ? option.values : variants.map((variant) => variant[`option${option.slot}`]);
+  const values = listed.map(text).filter(Boolean);
+  return values.every((value) => value.toLowerCase() === 'default title');
+}
 function canonicalProduct(row) {
   if (!text(row.id) || !text(row.title) || !text(row.handle)) throw new Error('missing product id, title, or handle');
-  const names = (row.options || []).map((option) => text(option.name)).filter((name) => name && name.toLowerCase() !== 'title');
+  // Each option keeps its source slot (`option1`..`option3`). Only Shopify's placeholder for a product without
+  // options is dropped: an option "Title" whose every value is "Default Title". A real option named "Title" stays.
+  const options = (row.options || []).map((option, index) => ({ name: text(option.name), slot: index + 1, values: option.values }))
+    .filter((option) => option.name && !isDefaultTitleOption(option, row.variants || []));
+  const names = options.map((option) => option.name);
   if (names.length > 3) throw new Error('more than three options');
   const stockAssumed = [];
   const variants = (row.variants || []).map((variant) => {
@@ -273,7 +308,7 @@ function canonicalProduct(row) {
     const stated = typeof variant.available === 'boolean';
     if (!stated) stockAssumed.push(String(variant.id));
     const available = stated ? variant.available : true;
-    const choices = names.map((optionName, index) => ({ optionName, choiceName: text(variant[`option${index + 1}`]) })).filter((choice) => choice.choiceName);
+    const choices = options.map((option) => ({ optionName: option.name, choiceName: text(variant[`option${option.slot}`]) })).filter((choice) => choice.choiceName);
     if (choices.length !== names.length) throw new Error('variant option values do not match product options');
     return { sku: text(variant.sku) || undefined, price: variant.price, compareAtPrice: validPrice(variant.compare_at_price) ? variant.compare_at_price : undefined, visible: available !== false, inStock: available, inventoryTracked: false, choices };
   });
@@ -283,51 +318,21 @@ function canonicalProduct(row) {
 // Correlate by option/choice names resolved through target IDs, never response position or SKU.
 const { resolveInventoryRows } = require('../../rp-target-wix/lib/variant-correlation');
 
-// LIVE-VERIFIED (2026-10-15): a product read immediately after its create can 404 although the
-// product exists and is listed under the same id moments later. Retry only that 404, briefly;
-// every other error, and a 404 that persists, still fails the row.
-const READ_AFTER_CREATE_DELAYS_MS = [500, 1500, 3000];
-async function readCreatedProduct(writers, wix, id, delays = READ_AFTER_CREATE_DELAYS_MS) {
-  for (let attempt = 0; ; attempt += 1) {
-    try { return await writers.getStoresProductForVerification(wix, id); } catch (error) {
-      if (!/\b404\b/.test(error.message) || attempt >= delays.length) throw error;
-      await sleep(delays[attempt]);
-    }
-  }
+// A product read right after its create can 404 for a moment; only that 404 is retried (shared with every product writer).
+async function readCreatedProduct(writers, wix, id, delays = productBatch.READ_AFTER_CREATE_DELAYS_MS) {
+  return productBatch.readWithRetry((target) => writers.getStoresProductForVerification(wix, target), id, delays);
 }
 
-// The most categories one add-item call carries. The Wix limit is not documented; a conservative chunk keeps a call valid.
-const MEMBERSHIP_CATEGORIES_PER_CALL = 50;
-// Product-to-collection links, grouped by the product's Wix id. `total` counts every link whose collection and product
-// both exist on Wix (including links already made); `pending` holds only the links not yet remembered, one per category.
+const MEMBERSHIP_CATEGORIES_PER_CALL = productBatch.CATEGORIES_PER_CALL;
+const { membershipOutcomes } = productBatch;
+// Source collection memberships as category links: one link per collection and product.
+// The collection title travels as categoryName so a refused link's handoff row names the category.
+function membershipLinks(edges, categoryIds, categoryNames = new Map()) {
+  return edges.map((edge) => ({ sourceProductId: String(edge.productId), categoryId: categoryIds.get(String(edge.collectionId)), edgeId: `${edge.collectionId}:${edge.productId}`, categoryName: categoryNames.get(String(edge.collectionId)) ?? null }));
+}
+// Product-to-collection links, grouped by the product's Wix id (see product-batch groupLinks).
 function groupMembershipEdges(edges, { categoryIds, productTarget, seen }) {
-  const byProduct = new Map();
-  let total = 0;
-  for (const edge of edges) {
-    const categoryId = categoryIds.get(edge.collectionId);
-    const productId = productTarget(edge.productId);
-    if (!categoryId || !productId) continue;
-    total += 1;
-    const edgeId = `${edge.collectionId}:${edge.productId}`;
-    if (seen(edgeId)) continue;
-    if (!byProduct.has(productId)) byProduct.set(productId, new Map());
-    // Two source collections can map to one Wix category (same slug): one link in the call, every edge remembered with it.
-    const links = byProduct.get(productId);
-    if (!links.has(categoryId)) links.set(categoryId, { categoryId, edgeIds: [] });
-    links.get(categoryId).edgeIds.push(edgeId);
-  }
-  return { groups: [...byProduct].map(([productId, links]) => ({ productId, pending: [...links.values()] })), total };
-}
-
-// The outcome of one add-item call, per category: `error` is null for a link that was made or already existed. A response
-// with no per-category results (nothing to check) counts every link in the call as made.
-function membershipOutcomes(response, chunk) {
-  const results = new Map((Array.isArray(response && response.results) ? response.results : []).map((entry) => [entry.itemMetadata && entry.itemMetadata.id, entry.itemMetadata]));
-  return chunk.map((link) => {
-    const meta = results.get(link.categoryId);
-    const failed = meta && meta.success === false && !(meta.error && meta.error.code === 'ALREADY_EXISTS');
-    return { link, error: failed ? String((meta.error && meta.error.code) || 'unknown error') : null };
-  });
+  return productBatch.groupLinks(membershipLinks(edges, categoryIds), { productTarget, seen });
 }
 // Category capacity. Pure: callers decide where the answer is written.
 // `existingCount` already includes the undeletable All Products category.
@@ -353,24 +358,14 @@ function buildProductPayload(row, tagIds) {
   payload.variantsInfo.variants.forEach((variant) => { if (variant.sku) variant.sku = recovery.truncate(variant.sku, recovery.STORES_SKU_MAX, `${row.id}:${variant.sku}`); });
   payload.tags = { publicTags: { tagIds: normalized.tagIds } };
   for (const variantId of canonical.stockAssumed) normalized.recoveries.push({ code: 'stock-assumed-in-stock', field: 'variants.inStock', action: 'defaulted_in_stock', variantId });
-  // This endpoint creates only the product. Stock is written by the reconciler.
-  for (const variant of payload.variantsInfo.variants) delete variant.inventoryItem;
+  // Each variant's stock travels with the create (`inventoryItem`); the run's stock check confirms it.
   if (trimDescription(text(row.body_html)) !== text(row.body_html)) normalized.recoveries.push({ code: 'stores_product_description_length', field: 'description', action: 'trimmed', originalLength: text(row.body_html).length });
   return { canonical, payload, normalized };
 }
 function verifyWrittenProduct(writers, { row, canonical, payload, fullTarget, targetId, siteId }) {
-  const correspondence = resolveInventoryRows(canonical, fullTarget);
-  const expected = { ...writers.buildCreateStoresProductRequest(payload).body.product };
-  delete expected.options; delete expected.variantsInfo;
-  const variants = correspondence.map((entry, index) => {
-    const fields = { ...payload.variantsInfo.variants[index] };
-    delete fields.choices;
-    return { variantId: entry.variantId, expected: fields };
-  });
-  const receipt = verification.receipt({ siteId, sourceKey: String(row.id), kind: 'product', expected, actual: fullTarget, targetId, marker: { path: 'slug', value: payload.slug }, variants, operation: 'quick-shopify-product' });
-  return { receipt, correspondence };
+  return quickProducts.productReceipt(writers, { sourceKey: String(row.id), canonical, payload, fullTarget, targetId, siteId, operation: 'quick-shopify-product' });
 }
-const failedFieldsOf = (receipt) => [...new Set((receipt.checks || []).filter((check) => !check.matches).map((check) => check.path))];
+const { failedFieldsOf } = quickProducts;
 function deriveStatus(summary) {
   if (summary.dryRun) return 'simulated';
   if (summary.inventory && summary.inventory.status === 'no-data') return 'no-data';
@@ -416,7 +411,7 @@ async function finalizeReverification(projectDir, staged, hooks = {}) {
   completion.imported = { ...(completion.imported || {}), product: staged.importedProduct };
   completion.verification = { ...(completion.verification || {}), product: staged.verificationProduct };
   completion.status = staged.status;
-  catalogBaseline.quickReport(projectDir, completion);
+  quickProducts.attachProductActions(completion); catalogBaseline.quickReport(projectDir, completion);
   await writeJsonAtomic(report, completion);
   if (hooks.afterCompletionReport) await hooks.afterCompletionReport();
   await recovery.writeFinalReport(projectDir, completion, { dryRun: false });
@@ -443,8 +438,9 @@ async function reverify(projectDir, { wix: injectedWix, writers: injectedWriters
   const listed = (completion.writtenUnverified && completion.writtenUnverified.product) || [];
   if (!listed.length) throw new Error('the completion report lists no written-unverified products: nothing to re-check');
   const wix = injectedWix || writers.createWixClient({ dryRun: false, siteId: env.WIX_SITE_ID, projectDir, ...wixCredentials(projectDir, env, false) });
-  const crosswalk = await loadCrosswalk(projectDir);
-  const tagIds = new Map(Object.entries(crosswalk.product_tag || {}).filter(([, id]) => id));
+  // The import sends products without tags (they are deferred), so the re-check builds the same
+  // tagless payload; tag ids an older run saved in the crosswalk are not expected on the product.
+  const tagIds = new Map();
   const rows = new Map((await readNdjson(file(projectDir, 'product'))).map((row) => [String(row.id), row]));
   const refreshedVerification = new Map(((completion.verification && completion.verification.product && completion.verification.product.rows) || []).map((row) => [String(row.sourceKey), row]));
   const cleared = [], remaining = [], errors = [], kept = [];
@@ -503,15 +499,21 @@ async function importData(projectDir) {
   };
   const crosswalk = await loadCrosswalk(projectDir);
   const remember = (entity, sourceId, targetId) => { if (!dryRun) { crosswalk[entity] ||= {}; crosswalk[entity][String(sourceId)] = targetId; } }; const seen = (entity, id) => crosswalk[entity]?.[String(id)];
-  const checkpoint = async () => { if (!dryRun) await writeJson(path.join(projectDir, 'state', 'crosswalk', 'quick-shopify.json'), crosswalk); };
+  // Written to a temporary file and renamed into place: a crash leaves the old crosswalk or the new one.
+  const checkpoint = async () => { if (!dryRun) await writeJsonAtomic(path.join(projectDir, 'state', 'crosswalk', 'quick-shopify.json'), crosswalk); };
   const excludedCollections = manifest.entities?.collection?.excluded || [];
   const summary = { schemaVersion: 1, generatedAt: new Date().toISOString(), managementImportMode: 'quick', adapter: planResult.adapter, dryRun, imported: {}, skipped: { product: [] }, recovered: 0, recoveryCounts: {}, excluded: CONTRACT.excluded, excludedCollections, regionalRefused };
-  const categoryIds = new Map();
-  let wix = await clientFor('collection');
-  // Durable pre-write evidence, before the first destination create (idempotent: a refused first entity
-  // must not claim a start, and the marker must exist before whichever entity writes first).
+  const categoryIds = new Map(); const categoryNames = new Map();
+  // The late-sample sweep deletes destination records, so it is the first live mutation even when
+  // no source entity can write. Publish the durable start marker before opening that crash window.
   let startedMarker = false;
   const markStarted = async () => { if (!dryRun && !startedMarker) { startedMarker = true; await importProgress.writeQuickImportStartedMarker(projectDir, planResult.adapter); } };
+  await markStarted();
+  // Samples Wix seeded after setup are deleted under setup's own operation before any category is matched.
+  let sweepWix = null;
+  const sweepClient = () => (sweepWix ||= writers.createWixClient({ capability: capabilities.bindQuickSetup(quickRun, 'clear-install-seeded-catalog'), ...wixCredentials(projectDir, env, dryRun) }));
+  if (!dryRun) await quickProducts.sweepLateSamples({ projectDir, wix: sweepClient(), writers, crosswalk, summary });
+  let wix = await clientFor('collection');
   if (wix) {
     const collectionRows = await readNdjson(file(projectDir, 'collection'));
     // Category capacity: decided before the first write. A dry run cannot see the
@@ -532,134 +534,69 @@ async function importData(projectDir) {
       await recovery.writeFinalReport(projectDir, summary, { dryRun: true }); await writeJson(path.join(projectDir, 'execution', 'dry-run-completion-report.json'), summary); return summary;
     }
     await markStarted();
-    for (const row of collectionRows) { try { const key = toWixSlug(row.handle); const savedCategory = seen('collection', row.id); const held = savedCategory ? (baselineCategoryIds.has(savedCategory) && { id: savedCategory }) : !existingCategories.has(key) && allCategorySlugs.get(key); if (held) { catalogBaseline.recordCollision(projectDir, { entity: 'stores/category', sourceKey: String(row.id), targetId: held.id, slug: key }); throw catalogBaseline.collisionError('stores/category', held.id); } const target = seen('collection', row.id) ? { id: seen('collection', row.id) } : existingCategories.get(key) || await writers.createStoresCategory(wix, { name: text(row.title), slug: key, description: text(row.body_html).slice(0, 600) || undefined, treeReference: writers.STORES_TREE_REFERENCE }); categoryIds.set(String(row.id), target.id); remember('collection', row.id, target.id); if (!dryRun) catalogBaseline.clearCollision(projectDir, 'stores/category', row.id); await checkpoint(); } catch (error) { if (wixAuth.isRunInterruption(error)) throw error; summary.skipped.collection ||= []; summary.skipped.collection.push({ sourceId: String(row.id), reason: error.message }); } }
+    // Each row is decided first, in source order; the creates run through the shared pool (one at a time for store categories),
+    // and their results are applied in source order, so the crosswalk is the same as one at a time.
+    const skipCollection = (row, error) => { summary.skipped.collection ||= []; summary.skipped.collection.push({ sourceId: String(row.id), reason: error.message }); };
+    // A row that cannot be decided (for example a handle with no usable slug) is skipped on its own,
+    // as before; it never stops the other collections.
+    const decided = collectionRows.map((row) => {
+      try {
+        const key = toWixSlug(row.handle); const savedCategory = seen('collection', row.id);
+        const held = savedCategory ? (baselineCategoryIds.has(savedCategory) && { id: savedCategory }) : !existingCategories.has(key) && allCategorySlugs.get(key);
+        if (held) { catalogBaseline.recordCollision(projectDir, { entity: 'stores/category', sourceKey: String(row.id), targetId: held.id, slug: key }); return { row, error: catalogBaseline.collisionError('stores/category', held.id) }; }
+        const reuse = savedCategory || existingCategories.get(key)?.id;
+        return reuse ? { row, targetId: reuse } : { row, key, create: true };
+      } catch (error) { if (wixAuth.isRunInterruption(error)) throw error; return { row, error }; }
+    });
+    const creates = decided.filter((item) => item.create);
+    // Each created category is saved to the crosswalk as soon as Wix returns it, so a run that
+    // stops part way keeps every category it made.
+    const outcomes = await quickParallel.inParallel(creates, async (item) => {
+      const created = await quickParallel.createStoresCategoryOnce(wix, writers, { name: text(item.row.title), slug: item.key, description: text(item.row.body_html).slice(0, 600) || undefined, treeReference: writers.STORES_TREE_REFERENCE }, { retry: (fn) => productBatch.withTransientRetry(fn) });
+      remember('collection', item.row.id, created.id); await checkpoint();
+      return created;
+    }, { workers: quickParallel.CATEGORY_WORKERS });
+    creates.forEach((item, index) => { const outcome = outcomes[index]; if (!outcome) item.notStarted = true; else if (outcome.error) item.error = outcome.error; else item.targetId = outcome.value.id; });
+    for (const item of decided) {
+      if (item.notStarted || (item.error && wixAuth.isRunInterruption(item.error))) continue;
+      if (item.error) { skipCollection(item.row, item.error); continue; }
+      categoryIds.set(String(item.row.id), item.targetId); categoryNames.set(String(item.row.id), text(item.row.title) || null); remember('collection', item.row.id, item.targetId);
+      if (!dryRun) catalogBaseline.clearCollision(projectDir, 'stores/category', item.row.id);
+    }
+    await checkpoint();
+    const interrupted = quickParallel.interruptionOf(outcomes); if (interrupted) throw interrupted;
     summary.imported.collection = categoryIds.size;
     capabilities.finishQuickEntity(quickRun, 'collection');
   }
-  const productIds = new Map(); const unverifiedTargets = new Map();
   wix = await clientFor('product');
+  let linkWix = null;
   if (wix) {
     await markStarted();
-    const existingTags = new Map(((await wix.send(writers.buildListStoresProductTagsRequest())).tags || []).map((tag) => [text(tag.name).toLowerCase(), tag]));
-    const tagIds = new Map(); let tagLimitReached = false;
-    for (const row of productRows) for (const name of (row.tags || [])) { const key = text(name).toLowerCase(); if (!key || tagIds.has(key)) continue; if (Object.prototype.hasOwnProperty.call(crosswalk.product_tag || {}, key)) { if (crosswalk.product_tag[key]) tagIds.set(key, crosswalk.product_tag[key]); continue; } if (tagLimitReached) { summary.skipped.product_tag ||= []; summary.skipped.product_tag.push({ sourceId: key, reason: 'destination_tag_limit_reached' }); remember('product_tag', key, null); await checkpoint(); continue; } try { const target = existingTags.get(key) || (await wix.send(writers.buildCreateStoresProductTagRequest(text(name)))).tag; tagIds.set(key, target.id); remember('product_tag', key, target.id); } catch (error) { if (wixAuth.isRunInterruption(error)) throw error; if (!/TAG_NAME_ALREADY_EXISTS|TAGS_REACHED_LIMIT/.test(error.message)) throw error; tagLimitReached = /TAGS_REACHED_LIMIT/.test(error.message); summary.skipped.product_tag ||= []; summary.skipped.product_tag.push({ sourceId: key, reason: tagLimitReached ? 'destination_tag_limit_reached' : 'destination_tag_exists_but_is_not_returned_by_tag_list' }); remember('product_tag', key, null); } await checkpoint(); }
-    const catalog = await writers.queryAllStoresProducts(wix);
-    // Products that were on the store before this import are never adopted by slug.
-    const baselineProductIds = catalogBaseline.protectedIds(projectDir).products;
-    const heldProducts = new Map(catalog.filter(product => baselineProductIds.has(product.id)).map(product => [product.slug, product]));
-    const existingProducts = new Map(catalog.filter(product => !baselineProductIds.has(product.id)).map(product => [product.slug, product]));
-    // Resolve collisions across the whole source set before any candidate product write.
-    // This pre-pass must call `toWixSlug` inside try/catch, like every other call site in this
-    // file -- otherwise one product whose handle sanitizes to a degenerate slug (e.g. an
-    // emoji/symbol-only handle, which `toWixSlug` rejects) crashes this `.map()` uncaught and
-    // aborts the ENTIRE quick-import run instead of being skipped for just that one row, same as
-    // every other per-row failure here.
-    const slugErrors = new Map();
-    const identities = productRows.map(row => {
-      let slug = null;
-      try {
-        slug = toWixSlug(row.handle);
-      } catch (error) { if (wixAuth.isRunInterruption(error)) throw error;
-        slugErrors.set(String(row.id), error.message);
-      }
-      return { sourceId: String(row.id), slug,
-        targetId: seen('product', row.id) || seen('product_candidate', row.id) || (slug !== null ? existingProducts.get(slug)?.id : undefined) };
+    // Product tags are not created on Wix in quick mode: they are saved per product for
+    // the standard import, and products are sent without tags.
+    const tagIds = new Map();
+    summary.deferred = { ...(summary.deferred || {}), product_tag: await deferredTags.saveDeferredProductTags(projectDir, { adapter: planResult.adapter, dryRun, products: productRows.map((row) => ({ sourceId: row.id, tags: row.tags || [] })) }) };
+    // Everything from the catalog read to the summary is the shared quick product writer.
+    await quickProducts.importQuickProducts({
+      wix, writers, projectDir, siteId: env.WIX_SITE_ID, dryRun, adapter: planResult.adapter,
+      crosswalk, remember, seen, checkpoint, rows: productRows, summary,
+      slugOf: (row) => toWixSlug(row.handle),
+      nameOf: (row) => text(row.title),
+      // Samples Wix seeds after setup are deleted under setup's own operation, not the product entity's.
+      sweepClient,
+      build: (row) => { const { canonical, payload, normalized } = buildProductPayload(row, tagIds); return { canonical, payload, recoveries: normalized.recoveries, name: canonical.name }; },
+      verify: (row, built, fullTarget, targetId) => verifyWrittenProduct(writers, { row, canonical: built.canonical, payload: built.payload, fullTarget, targetId, siteId: env.WIX_SITE_ID }),
+      stockKeys: (row) => (row.variants?.length ? row.variants.map((variant) => String(variant.id)) : [null]),
+      links: membershipLinks(await readNdjson(file(projectDir, 'collection_product')), categoryIds, categoryNames), linkEntity: 'collection_product', linkImported: 'collection_product',
+      // Links are their own entity: the product entity finishes first, then the link client is bound.
+      linkClient: async () => { capabilities.finishQuickEntity(quickRun, 'product'); linkWix = await clientFor('collection_product'); return linkWix; },
     });
-    const ambiguousSources = new Set(identities.filter(identity =>
-      identities.some(other => other !== identity && (other.sourceId === identity.sourceId || other.slug === identity.slug || (identity.targetId && other.targetId === identity.targetId))) ||
-      catalog.filter(product => product.slug === identity.slug).length > 1
-    ).map(identity => identity.sourceId));
-    const inventoryRows = [], inventoryGaps = [], productVerification = [];
-    // Products that exist on the target with uniquely correlated variants but failed a field
-    // read-back (e.g. a description fragment Wix dropped). Stock and category membership depend
-    // only on product and variant identity, so they still apply; the product stays reported.
-    const expectedVariants = productRows.reduce((count, row) => count + Math.max(1, (row.variants || []).length), 0);
-    for (const row of productRows) {
-      let stockQueued = false;
-      if (!dryRun && seen('product', row.id)) {
-        remember('product_candidate', row.id, seen('product', row.id));
-        delete crosswalk.product[String(row.id)];
-        await checkpoint();
-      }
-      try {
-        if (slugErrors.has(String(row.id))) throw new Error(slugErrors.get(String(row.id)));
-        if (ambiguousSources.has(String(row.id))) throw new Error('Ambiguous source product marker or target identity');
-        // A saved target id is checked too: an earlier run may have adopted a baseline product.
-        const savedProduct = seen('product', row.id) || seen('product_candidate', row.id);
-        const heldProduct = savedProduct ? (baselineProductIds.has(savedProduct) && (catalog.find(product => product.id === savedProduct) || { id: savedProduct })) : heldProducts.get(toWixSlug(row.handle));
-        if (heldProduct) { if (!dryRun) catalogBaseline.recordCollision(projectDir, { entity: 'stores/product', sourceKey: String(row.id), targetId: heldProduct.id, slug: heldProduct.slug ?? null }); throw catalogBaseline.collisionError('stores/product', heldProduct.id); }
-        const { canonical, payload, normalized } = buildProductPayload(row, tagIds);
-        const knownId = seen('product', row.id) || seen('product_candidate', row.id);
-        const existing = knownId ? { id: knownId } : existingProducts.get(payload.slug);
-        const target = existing || await writers.createStoresProduct(wix, payload);
-        remember('product_candidate', row.id, target.id);
-        if (!dryRun && crosswalk.product) delete crosswalk.product[String(row.id)];
-        await checkpoint();
-        if (normalized.recoveries.length) { if (!dryRun) await recovery.appendRecoveries(projectDir, planResult.adapter, row.id, normalized.recoveries); recovery.recordRecoveredRecord(summary, normalized.recoveries); }
-        if (!dryRun) {
-          // A post-write verification gate must not use the bare getStoresProduct read -- the same
-          // rule as at its sibling call site in product-import.js's verifyProductCandidate. The
-          // bare read omits plainDescription entirely and collapses media to `media.main` only (see
-          // getStoresProductForVerification's own comment in wix-writers.js), so `receipt.verified`
-          // below could never actually confirm either field, and a real loss there would pass
-          // silently instead of throwing.
-          const fullTarget = await readCreatedProduct(writers, wix, target.id);
-          const { receipt, correspondence } = verifyWrittenProduct(writers, { row, canonical, payload, fullTarget, targetId: target.id, siteId: env.WIX_SITE_ID });
-          writers.registerQuickInventoryScope(wix, canonical, fullTarget);
-          productVerification.push({ sourceKey: String(row.id), targetId: target.id, receipt });
-          if (!receipt.verified) {
-            inventoryRows.push(...correspondence); stockQueued = true; unverifiedTargets.set(String(row.id), { targetId: target.id, name: canonical.name, failedFields: failedFieldsOf(receipt) });
-            throw new Error('Product identity or values failed read-back');
-          }
-          inventoryRows.push(...correspondence);
-        }
-        productIds.set(String(row.id), target.id); remember('product', row.id, target.id); if (!dryRun) catalogBaseline.clearCollision(projectDir, 'stores/product', row.id); await checkpoint();
-      } catch (error) { if (wixAuth.isRunInterruption(error)) throw error;
-        if (!productVerification.some(r => r.sourceKey === String(row.id))) productVerification.push({ sourceKey: String(row.id), outcome: 'needs_verification' });
-        summary.skipped.product.push({ sourceId: String(row.id), reason: error.message });
-        if (!stockQueued) for (const variant of row.variants?.length ? row.variants : [null]) inventoryGaps.push({ sourceProductId: String(row.id), sourceVariantId: variant ? String(variant.id) : null, reason: error.message });
-      }
-    }
-    summary.verification = { product: dryRun ? { status: 'simulated' } : verificationState.report(productVerification, env.WIX_SITE_ID) };
-    summary.inventory = dryRun ? { status: 'simulated', complete: false, intended: expectedVariants }
-      : await inventory.reconcileInventory(wix, inventoryRows, { expectedCount: expectedVariants, gaps: inventoryGaps });
-    await inventory.persistInventoryReport(path.join(projectDir, dryRun ? 'execution/dry-run-inventory-report.json' : 'state/inventory-report.json'), summary.inventory);
-    summary.status = deriveStatus(summary);
-    summary.imported.product = productIds.size;
-    summary.writtenUnverified = { product: [...unverifiedTargets].map(([sourceId, entry]) => ({ sourceId, targetId: entry.targetId, name: entry.name, failedFields: entry.failedFields })) };
-    capabilities.finishQuickEntity(quickRun, 'product');
-  }
-  wix = await clientFor('collection_product');
-  let memberships = 0;
-  if (wix) {
-    // One call adds a product to many categories, so links are grouped by product and sent in chunks; each
-    // link is still remembered on its own, so a resume sends only the links that were not confirmed.
-    const { groups, total } = groupMembershipEdges(await readNdjson(file(projectDir, 'collection_product')), { categoryIds, productTarget: (sourceId) => productIds.get(sourceId) || unverifiedTargets.get(sourceId)?.targetId, seen: (edgeId) => seen('collection_product', edgeId) });
-    let notLinked = 0;
-    for (const { productId, pending } of groups) {
-      for (let at = 0; at < pending.length; at += MEMBERSHIP_CATEGORIES_PER_CALL) {
-        const chunk = pending.slice(at, at + MEMBERSHIP_CATEGORIES_PER_CALL);
-        const response = await writers.bulkAddItemToCategories(wix, { productId, categoryIds: chunk.map((link) => link.categoryId) });
-        // Wix answers 200 with one result per category. A failed category is not remembered and is reported; one that
-        // is already linked (a resume after a stop) counts as done.
-        const outcome = membershipOutcomes(response, chunk);
-        for (const { link, error } of outcome) {
-          if (!error) { for (const edgeId of link.edgeIds) remember('collection_product', edgeId, productId); continue; }
-          notLinked += link.edgeIds.length;
-          summary.skipped.collection_product ||= [];
-          for (const edgeId of link.edgeIds) summary.skipped.collection_product.push({ sourceId: edgeId, reason: `category link refused: ${error}` });
-        }
-        await checkpoint();
-      }
-    }
-    memberships = total - notLinked;
-    if (notLinked && !dryRun) summary.status = 'partial'; // the status was derived before the links were written
-    capabilities.finishQuickEntity(quickRun, 'collection_product');
-    summary.imported.collection_product = memberships;
-  }
+  } else await clientFor('collection_product');
+  if (linkWix) capabilities.finishQuickEntity(quickRun, 'collection_product');
   // A refusal means the run did not import everything: it is never reported complete.
-  if (!summary.status) summary.status = deriveStatus(summary); else if (!dryRun && Object.keys(regionalRefused).length) summary.status = 'partial';
-  if (!dryRun) await checkpoint(); Object.assign(summary, await sourceCoverage.quickSummaryCoverage(projectDir)); catalogBaseline.quickReport(projectDir, summary);
+  summary.status ||= deriveStatus(summary);
+  if (!dryRun && Object.keys(regionalRefused).length) summary.status = 'partial';
+  if (!dryRun) await checkpoint(); Object.assign(summary, await sourceCoverage.quickSummaryCoverage(projectDir)); quickProducts.attachProductActions(summary); catalogBaseline.quickReport(projectDir, summary);
   if (!dryRun) { summary.onSite = quickHandoff.onSiteProducts(productRows, (row) => seen('product', row.id) || seen('product_candidate', row.id), (row) => text(row.title)); quickHandoff.stampLastWrite(summary); }
   await recovery.writeFinalReport(projectDir, summary, { dryRun }); await writeJson(path.join(projectDir, 'execution', dryRun ? 'dry-run-completion-report.json' : 'completion-report.json'), summary);
   await quickHandoff.finish(projectDir, summary, { dryRun });

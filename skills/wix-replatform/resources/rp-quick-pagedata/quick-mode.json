@@ -1,0 +1,98 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-pagedata",
+  "version": "1.0.3",
+  "platform": "pagedata",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "pagedata.store_check_confirmed"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-pagedata.json",
+  "sourceUrlKey": "PAGEDATA_SITE_URL",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "BreadcrumbList JSON-LD on each product page the sitemap lists",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "blog_category",
+      "route": "<category> of the feed the home page advertises (link rel=alternate)",
+      "target": "blog/category",
+      "dependsOn": []
+    },
+    {
+      "id": "post",
+      "route": "the RSS or Atom feed the home page advertises (link rel=alternate)",
+      "target": "blog/post",
+      "dependsOn": [
+        "blog_category"
+      ]
+    },
+    {
+      "id": "product",
+      "route": "Product / ProductGroup JSON-LD on each product page the sitemap lists",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "the product page's own breadcrumb; no per-category requests",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores",
+    "blog"
+  ],
+  "excluded": [
+    "product-tags",
+    "category-nesting",
+    "customers",
+    "members",
+    "orders",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "comments",
+    "pages",
+    "navigation",
+    "forms",
+    "subscriptions-and-memberships",
+    "digital-download-files",
+    "draft-and-password-protected-content"
+  ],
+  "excludedCapabilities": {
+    "product-tags": "source-scope.product-tags",
+    "category-nesting": "source-scope.category-nesting",
+    "customers": "crm.contact",
+    "members": "identity.member",
+    "orders": "commerce.orders",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "source-scope.product-reviews",
+    "comments": "content.comments",
+    "pages": "source-scope.pages",
+    "navigation": "source-scope.navigation",
+    "forms": "source-scope.forms",
+    "subscriptions-and-memberships": "source-scope.subscriptions-and-memberships",
+    "digital-download-files": "source-scope.digital-download-files",
+    "draft-and-password-protected-content": "source-scope.draft-and-password-protected-content"
+  },
+  "setupOperations": [
+    "blog-fallback-author",
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ]
+}

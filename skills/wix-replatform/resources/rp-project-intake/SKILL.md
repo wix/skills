@@ -45,9 +45,9 @@ backend migration and a customer-facing storefront. Accept `both` as an input al
 `management_and_website`, then record the canonical value in `orchestration/decisions.json`.
 
 For a new destination site, the site type is an explicit operator choice with no
-default: Headless (a website developed in code), Wix Studio, or Wix Harmony. It decides
+default: Headless (a website developed in code), Wix Studio 2, or Wix Harmony. It decides
 where the imported data lives and cannot be changed later as a setting. A generic "Editor"
-answer is incomplete until Studio or Harmony is named; the classic Wix Editor is not offered.
+answer is incomplete until Studio 2 or Harmony is named; the classic Wix Editor is not offered.
 Ask it together with Harmony's business type as one combined question — store,
 bookings/services, another business, or "not sure, start blank" — never as two questions.
 Record it with `orchestration-state.js decide --key targetSiteType --value <type>

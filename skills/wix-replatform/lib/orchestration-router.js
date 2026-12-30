@@ -20,6 +20,7 @@ const {
   validateMigrationCompletion,
 } = require('./migration-completion.js');
 const siteRegional = require('./site-regional.js');
+const quickPlatforms = require('./quick-platforms.js');
 const { readReport: readMigrationReview, readLatestHandoff } = require('./migration-review.js');
 const { pendingUserActionGate } = require('./user-actions.js');
 const { localPreflightChecks } = require('./orchestration-preflight.js');
@@ -586,18 +587,15 @@ async function nonEmptyFile(filePath, minBytes = 1) {
   }
 }
 
-// Existence/size only — the router never reads or scans these files. Sample
-// journals and a mirror-seeded crosswalk are deliberately not evidence.
-const QUICK_CROSSWALKS = {
-  woocommerce: 'state/crosswalk/quick-mode.json',
-  shopify: 'state/crosswalk/quick-shopify.json',
-};
+// Existence/size only — the router never reads or scans these files (the crosswalk path comes
+// from the adapter's own contract). Sample journals and a mirror-seeded crosswalk are
+// deliberately not evidence.
 
 async function importProgressFields(projectDir, { quickPlatform = null } = {}) {
   const evidence = [];
   if (quickPlatform) {
     if (await exists(path.join(projectDir, QUICK_IMPORT_STARTED_MARKER))) evidence.push(QUICK_IMPORT_STARTED_MARKER);
-    const crosswalk = QUICK_CROSSWALKS[quickPlatform];
+    const crosswalk = quickPlatforms.byPlatform(quickPlatform)?.crosswalk;
     // Legacy projects interrupted before the marker shipped: a checkpoint that is not `{}`.
     // The adapters write `{}` as `{}\n` (3 bytes), so the size test is "more than 3 bytes";
     // any checkpoint with one entry is far larger.
@@ -927,11 +925,7 @@ async function determineNextStepUnfiltered(projectDir, artifacts, { reviewOnly =
     if (!sourcePlatform) {
       return { ok: true, nextState: 'quick_mode_adapter_resolution_required', nextResource: 'resources/rp-source-inputs/', reason: 'quick_mode_platform_not_detected' };
     }
-    const quickResources = {
-      shopify: 'resources/rp-quick-shopify/',
-      woocommerce: 'resources/rp-quick-woocommerce/',
-    };
-    const quickResource = quickResources[sourcePlatform];
+    const quickResource = quickPlatforms.byPlatform(sourcePlatform)?.resource;
     if (!quickResource) {
       return { ok: true, nextState: 'blocked', nextResource: 'resources/rp-source-inputs/', reason: 'quick_mode_unsupported_platform', errors: [{ platform: sourcePlatform }] };
     }
@@ -1341,6 +1335,8 @@ async function determineNextStepUnfiltered(projectDir, artifacts, { reviewOnly =
   // A verified historical run is being refinalized locally, not republished to Wix.
   // Its aggregate checks above still apply; do not introduce a target-write stage.
   if (reviewOnly) return {ok:true,nextState:'completed',nextResource:null,reason:'migration_completion_present'};
+  // Quick mode has no Migration review. Its completion gates above are the end of the run.
+  if (managementImportMode === 'quick') return {ok:true,nextState:'completed',nextResource:null,reason:'migration_completion_present'};
   let migrationReview = null;
   try {
     migrationReview = await readMigrationReview(projectDir);
@@ -1406,9 +1402,19 @@ async function liveCompletionReportPresent(projectDir) {
   return !(summary && summary.runId === report.runId && summary.dryRun === true);
 }
 
+// The import has ended and the user asked for a new design, or for its own branch, that is not made yet: the route says so on
+// every resume, until it is made (resources/rp-makeover/). The import's own state stays as it is.
+async function withMakeover(projectDir, artifacts, result) {
+  const quickEnd = result.nextState === 'finalizing' && getDecisionValue(artifacts.decisions || {}, 'managementImportMode') === 'quick';
+  if (!result.ok || result.reviewOnly || !(result.nextState === 'completed' || quickEnd)) return result;
+  const makeover = await require('./makeover-offer.js').makeoverOffer(projectDir).catch(() => null);
+  if (makeover?.next === 'branch') return { ...result, makeover: { resource: 'resources/rp-makeover/', next: 'branch', branch: makeover.branch, design: makeover.design } };
+  return makeover?.next === 'start' ? { ...result, makeover: { resource: 'resources/rp-makeover/', next: 'start', start: makeover.start } } : result;
+}
+
 async function determineNextStep(projectDir, artifacts, options = {}) {
   const validation = validateArtifacts(artifacts);
-  const result = await determineNextStepForMode(projectDir, artifacts, options, validation);
+  const result = await withMakeover(projectDir, artifacts, await determineNextStepForMode(projectDir, artifacts, options, validation));
   // Preserve master's CMS-decision quarantine diagnostics on every route, including holds.
   return validation.quarantined?.length
     ? { ...result, validation: { quarantined: validation.quarantined } }
@@ -1418,6 +1424,7 @@ async function determineNextStep(projectDir, artifacts, options = {}) {
 module.exports = {
   applyReviewOnlyRoute,
   determineNextStep,
+  isSetupVerified,
   validateMappingPlanShape,
   validateSourceSchemaShape,
 };

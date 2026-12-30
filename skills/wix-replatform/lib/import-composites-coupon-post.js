@@ -257,7 +257,9 @@ async function publishPostDefault(client, { projectDir, runId, post, draftPost, 
     media = { allReady: false, resumed: false, reason: error.message };
   }
   if (media.allReady) blogMedia.applyPostMedia(richContent, media);
-  const desiredPost = media.allReady ? w.toDraftPostBody({ ...draftPost, ...(hasContent ? { richContent } : {}), heroImageId: media.heroImageId }) : null;
+  // An empty source body is an empty Ricos document, never a missing one: the build ledger holds a
+  // draft with no richContent.nodes as desired-post-invalid on every pass.
+  const desiredPost = media.allReady ? w.toDraftPostBody({ ...draftPost, richContent, heroImageId: media.heroImageId }) : null;
   const prepared = { sourceStableKey: key, id: post.id, date: draftPost.firstPublishedDate, slug: draftPost.slug, hasPostLinks: false,
     forceSlugUpdate: Boolean(desiredPost && draftPost.slug && !desiredPost.seoSlug), mediaReady: media.allReady, mediaPendingReason: media.reason || null,
     mediaResumed: media.resumed, existingCrosswalk: Boolean(existingTargetId), desiredPost };

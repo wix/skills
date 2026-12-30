@@ -150,7 +150,7 @@
         "https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3/products-v3/create-product: media.itemsInfo.items[].url sets media from an external URL; passing brand.name adds a new brand while creating the product (BRAND_CREATION_FAILED fails the create). DUPLICATE_SLUG_ERROR makes slug a unique reconciliation key; SKU is not assumed unique.",
         "LIVE 2026-09-01 (Update Product, see patchStoresProductMediaVerified): an accepted URL item is queued (UNKNOWN_MEDIA_TYPE + uploadId) and may be dropped after the 200; only a read with fields=MEDIA_ITEMS_INFO establishes ingestion. Create timing is not separately observed.",
         "Brand by existing name links the existing brand (stores/brand pitfalls); normalization and broad idempotency are not established.",
-        "bulkCreateProductsWithInventory is a different operation with no reviewed contract and cannot share this proof.",
+        "bulkCreateProductsWithInventory (POST /stores/v3/bulk/products-with-inventory/create) is a different operation and does not share this proof. LIVE-VERIFIED: per-item results correlate by itemMetadata.originalIndex across products; HTTP 428 DUPLICATE_VARIANT_OPTION_CHOICE (one product repeats a variant choice combination) and INVALID_ARGUMENT 'Choice name x is not unique' (choice names across products differing only by letter case) refuse the whole request. The standard import's product step now uses the batch create too (one bulk create per batch, each item checked against its own record's grant; preferredWrite.bulk true). A batch create can create and verify all successful items in one request. POST /stores/v3/bulk/products/update with fieldMask paths ['tags'] replaces only the tags (name and slug unchanged), answers per item by itemMetadata.originalIndex, and a stale revision fails only its own item (INVALID_REVISION); one PATCH per product can draw HTTP 429 at migration scale. With returnEntity true and fields [MEDIA_ITEMS_INFO, PLAIN_DESCRIPTION] each successful item carries the product equal to a verification read, except every variant's inventoryStatus reads out of stock (inline stock lands just after the answer). A 400 validation refusal names the product by index (fieldViolations field 'products[i]...'); a 428 DUPLICATE_VARIANT_OPTION_CHOICE names only the option and choice. POST /stores/v3/products/query-variants filters on 'productData.productId' (not 'productId'); right after a create it can stay empty for that product from under 1 s to more than 15 s.",
         "Create Product returns product.variantsInfo.variants[] with server-assigned ids. product-import.js matches each source variant expectation to exactly one returned variant by its source-fixed projection and stores { sourceKey, variantId } in the verified product receipt (write-verification.js verifyProduct re-checks each variantId against the read-back); those are the child identities.",
         "Product customizations (\"Any\" attributes routed to modifiers): the product task writes each customization just before the product (import-task-runner connectPendingModifiers; createStoresCustomization forProduct reuses one with the same name and settings) and connects it by id. The builder leaves pending-customization:<n> ids; only ids this record's own customization write returned are sent (dependency-readiness recordWithinWriteIdentity). Live 2026-10-27: a product created with the connected modifier kept the customization id."
       ]
@@ -169,7 +169,6 @@
       "sourceSystem": "wix",
       "sourceEntity": "storesProduct",
       "routes": [
-        "Stores Catalog V1 Products",
         "Stores Catalog V3 Products"
       ],
       "confidence": "high"
@@ -182,7 +181,7 @@
     "requestInput": "product",
     "verification": "verified-live",
     "importSafe": true,
-    "bulk": false
+    "bulk": true
   },
   "fieldContracts": [
     {

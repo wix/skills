@@ -28,6 +28,7 @@ const {
   readSessionReceipt,
   passingReceipt,
 } = require('../../../lib/source-access.js');
+const { fetchPublicSource } = require('../../../lib/public-source-fetch.js');
 const cli = require('./shopify-cli.js');
 const { ALL_READS, ORDER_WINDOW_READS } = require('./discovery-reads.js');
 
@@ -36,6 +37,7 @@ const SESSION_CHECK = 'shopify-session-check.js';
 const CONNECT_HINT = `\`node scripts/${SESSION_CHECK} --project <project> --connect\``;
 const STORE_PATTERN = /^[a-z0-9][a-z0-9-]*\.myshopify\.com$/;
 const INSTALL_TIMEOUT_MS = 10 * 60 * 1000;
+const META_BODY_LIMIT = 1024 * 1024;
 
 class ShopifySessionStop extends Error {
   constructor(code, message, details = {}) {
@@ -52,6 +54,30 @@ function normalizeDomain(store) {
     throw new ShopifySessionStop('shopify_store_invalid', 'SHOPIFY_SHOP_DOMAIN must be the *.myshopify.com domain of the store');
   }
   return value;
+}
+
+// The store's permanent *.myshopify.com domain, read from the storefront's public
+// `/meta.json` (`myshopify_domain`). It answers on a custom domain and on a password-protected
+// store alike, with no credentials. The read refuses private, loopback and link-local addresses, on
+// redirects too, and it names a User-Agent because storefronts answer 403 to a request without one.
+// Null when it does not answer with a valid domain; never thrown.
+async function resolvePermanentDomain(address, { fetch: fetchImpl = fetchPublicSource, timeoutMs = 10000 } = {}) {
+  let url;
+  try {
+    const text = String(address || '').trim();
+    url = new URL('/meta.json', /^https?:\/\//i.test(text) ? text : `https://${text}`);
+  } catch {
+    return null;
+  }
+  try {
+    const response = await fetchImpl(url.toString(), { accept: 'application/json', headers: { 'user-agent': 'node' }, timeoutMs, bodyLimit: () => META_BODY_LIMIT });
+    if (!response || response.status !== 200) return null;
+    const body = JSON.parse(await response.text());
+    const value = body && typeof body.myshopify_domain === 'string' ? body.myshopify_domain.trim().toLowerCase() : '';
+    return STORE_PATTERN.test(value) ? value : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -126,6 +152,25 @@ async function firstConnectionState(projectDir, domain) {
   const latest = actions.length ? actions[actions.length - 1] : null;
   const answer = latest && latest.status === 'answered' && latest.answer ? latest.answer.choice || null : null;
   return { count: actions.length, latest, answer, answeredAny: actions.some((action) => action.status === 'answered') };
+}
+
+// Read before changing the configured store. A failed approval can leave a pending
+// question, so only an answer counts, just as it does for staff record repair.
+async function conflictingConnections(projectDir, configured, resolved) {
+  const evidence = [];
+  const receipt = readSessionReceipt(projectDir);
+  if (passingReceipt(receipt) && receipt.shopDomain !== resolved) {
+    evidence.push({ kind: 'session_receipt', shopDomain: receipt.shopDomain });
+  }
+  const record = readStaffAccess(projectDir);
+  if (record.state === 'unreadable') evidence.push({ kind: 'unreadable_staff_access' });
+  for (const { shopDomain, state } of record.accounts) {
+    if (shopDomain !== resolved) evidence.push({ kind: 'staff_account', shopDomain, state });
+  }
+  if (configured && configured !== resolved && (await firstConnectionState(projectDir, configured)).answeredAny) {
+    evidence.push({ kind: 'answered_first_connection', shopDomain: configured });
+  }
+  return evidence;
 }
 
 // Creates the question when none exists, and a replacement after an `other-account` answer.
@@ -407,7 +452,10 @@ module.exports = {
   CANARY_QUERY,
   FIRST_CONNECTION_CHOICES,
   ShopifySessionStop,
+  STORE_PATTERN,
   normalizeDomain,
+  resolvePermanentDomain,
+  conflictingConnections,
   parseScopesHeader,
   queryFileScopes,
   deriveRequiredScopes,

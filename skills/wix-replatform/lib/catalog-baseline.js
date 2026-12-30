@@ -33,9 +33,31 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const ids = (items) => items.map((item) => item.id).sort();
 const sameIds = (a, b) => JSON.stringify(ids(a.products)) === JSON.stringify(ids(b.products)) && JSON.stringify(ids(a.categories)) === JSON.stringify(ids(b.categories));
 
-async function readCatalog(wix, writers) {
-  const products = await writers.queryAllStoresProducts(wix);
-  const categories = await writers.queryAllStoresCategories(wix);
+// Around a fresh Stores install Wix may answer a catalog read with HTTP 428
+// CATALOG_V3_SITE_PROVISIONING ("Retry the request") for up to about a minute. Only that answer,
+// and only on a read, waits and reads again; anything else is thrown as before.
+const PROVISIONING_DELAYS_MS = [2000, 4000, 8000, 16000, 30000, 30000];
+const PROVISIONING_CODE = 'CATALOG_V3_SITE_PROVISIONING';
+
+function isProvisioning(error) {
+  if (!error || error.status !== 428) return false;
+  return error.applicationErrorCode === PROVISIONING_CODE || String(error.message || '').includes(PROVISIONING_CODE);
+}
+
+async function whileProvisioning(read, sleep = pause) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await read();
+    } catch (error) {
+      if (!isProvisioning(error) || attempt >= PROVISIONING_DELAYS_MS.length) throw error;
+      await sleep(PROVISIONING_DELAYS_MS[attempt]);
+    }
+  }
+}
+
+async function readCatalog(wix, writers, { sleep = pause } = {}) {
+  const products = await whileProvisioning(() => writers.queryAllStoresProducts(wix), sleep);
+  const categories = await whileProvisioning(() => writers.queryAllStoresCategories(wix), sleep);
   const slim = (item) => ({ id: item.id, slug: item.slug ?? null, ...(item.createdDate ? { createdDate: item.createdDate } : {}) });
   return { products: products.filter((item) => item && item.id).map(slim), categories: categories.filter((item) => item && item.id).map(slim) };
 }
@@ -44,7 +66,7 @@ async function settledCatalog(wix, writers, { sleep = pause, delayMs = SETTLE_DE
   let previous = null;
   for (let read = 1; read <= SETTLE_MAX_READS; read += 1) {
     if (read > 1) await sleep(delayMs);
-    const current = await readCatalog(wix, writers);
+    const current = await readCatalog(wix, writers, { sleep });
     if (previous && read >= SETTLE_MIN_READS && sameIds(previous, current)) return { catalog: current, reads: read, settled: true };
     previous = current;
   }
@@ -67,14 +89,25 @@ async function markBuiltInCategory(baseline, wix, writers) {
   }
 }
 
-async function clearSeeded(baseline, wix, writers) {
+// Wix can still list an item for a while after it accepted the delete: read again before calling it failed.
+const DELETE_READ_DELAYS_MS = [3000, 5000, 10000];
+async function clearSeeded(baseline, wix, writers, { sleep = pause } = {}) {
   for (const [collection, build] of [['products', writers.buildDeleteInstallSeededProductRequest], ['categories', writers.buildDeleteInstallSeededCategoryRequest]]) {
     for (const row of baseline[collection].filter((item) => item.kind === 'install_seeded' && item.status !== 'deleted')) {
       delete row.deleteError;
       try { await wix.send(build(row.id)); } catch (error) { if (wixAuth.isRunInterruption(error)) throw error; row.deleteError = String(error.message || error).slice(0, 200); }
     }
   }
-  const after = await readCatalog(wix, writers);
+  let after = await readCatalog(wix, writers);
+  const lagging = () => ['products', 'categories'].some((collection) => {
+    const listed = new Set(after[collection].map((item) => item.id));
+    return baseline[collection].some((row) => row.kind === 'install_seeded' && row.status !== 'deleted' && !row.deleteError && listed.has(row.id));
+  });
+  for (const delay of DELETE_READ_DELAYS_MS) {
+    if (!lagging()) break;
+    await sleep(delay);
+    after = await readCatalog(wix, writers);
+  }
   const appeared = { products: [], categories: [] };
   for (const collection of ['products', 'categories']) {
     const present = new Set(after[collection].map((item) => item.id));
@@ -87,7 +120,9 @@ async function clearSeeded(baseline, wix, writers) {
 }
 
 // Each collection is read on its own, so a failed category read never discards a product read
-// that succeeded. A collection whose read failed is `null`: unknown, never empty.
+// that succeeded. A collection whose read failed is `null`: unknown, never empty. This read runs
+// before the Stores install, so a 428 is not waited out: provisioning follows the install, and the
+// reads after the install wait for it.
 async function readBefore(wix, writers) {
   const before = { products: null, categories: null };
   for (const [collection, read] of [['products', writers.queryAllStoresProducts], ['categories', writers.queryAllStoresCategories]]) {
@@ -136,13 +171,13 @@ const mayDelete = (baseline) => baseline.siteOrigin === 'created' && !baseline.r
 // or a failed verification read never loses which items the install added.
 // `detectNew` only while the install is still being recorded (import cannot have run yet): on a later
 // re-run, new ids are this run's own import and must never be read as samples.
-async function finish(projectDir, baseline, wix, writers, { detectNew = true } = {}) {
+async function finish(projectDir, baseline, wix, writers, { detectNew = true, sleep } = {}) {
   if (baseline.categories.some((row) => row.kind === 'install_seeded')) await markBuiltInCategory(baseline, wix, writers);
   const seeded = baseline.products.concat(baseline.categories).filter((row) => row.kind === 'install_seeded' && row.status !== 'deleted');
   if (!mayDelete(baseline)) for (const row of seeded) row.reason = baseline.reinstall ? 'reinstall_not_deleted' : 'existing_site_not_deleted';
   writeBaseline(projectDir, baseline);
   if (!seeded.length || !mayDelete(baseline)) return;
-  const appeared = await clearSeeded(baseline, wix, writers);
+  const appeared = await clearSeeded(baseline, wix, writers, { sleep });
   let changed = false;
   if (detectNew) {
     // Something new showed up while deleting: record it as seeded and stop; the re-run finishes.
@@ -161,6 +196,43 @@ async function finish(projectDir, baseline, wix, writers, { detectNew = true } =
   writeBaseline(projectDir, baseline);
 }
 
+// Wix can add its sample catalog well after setup has recorded a settled, empty one (live: about 90 s
+// after the install call, while the import was already writing). On a site this run created, a
+// product or category that no record names and whose creation date is before this setup began
+// cannot be the import's own write or the owner's: it is recorded as `install_seeded`
+// (`appeared_after_setup`) and deleted like the samples setup saw. Run by the quick import; an item
+// without a creation date is left alone. Once a sweep has run LATE_SWEEP_AFTER_MS after setup began,
+// Wix has long finished seeding: that sweep is recorded as the last. Returns the rows it recorded.
+const LATE_SWEEP_AFTER_MS = 10 * 60 * 1000;
+async function sweepLateSeeded(projectDir, wix, writers, { ownIds = new Set(), now = Date.now, sleep } = {}) {
+  const baseline = loadBaseline(projectDir);
+  if (!baseline || !mayDelete(baseline) || baseline.settled === false || baseline.lateSweepDone || !Date.parse(baseline.startedAt)) return [];
+  const since = Date.parse(baseline.startedAt);
+  const last = now() - since >= LATE_SWEEP_AFTER_MS;
+  const catalog = await readCatalog(wix, writers);
+  const added = [];
+  let gone = false;
+  for (const collection of ['products', 'categories']) {
+    // A sample an earlier read still listed after its delete, and this one does not, is deleted.
+    const listed = new Set(catalog[collection].map((item) => item.id));
+    for (const row of baseline[collection]) if (row.status === 'delete_failed' && !listed.has(row.id)) { row.status = 'deleted'; gone = true; }
+    const known = new Set(baseline[collection].map((row) => row.id));
+    for (const item of catalog[collection]) {
+      if (known.has(item.id) || ownIds.has(item.id) || !(Date.parse(item.createdDate) < since)) continue;
+      const row = { id: item.id, slug: item.slug, kind: 'install_seeded', status: 'present', reason: 'appeared_after_setup' };
+      baseline[collection].push(row); added.push({ collection, ...row });
+    }
+  }
+  if (last) baseline.lateSweepDone = true;
+  if (!added.length) { if (last || gone) writeBaseline(projectDir, baseline); return []; }
+  if (added.some((row) => row.collection === 'categories')) await markBuiltInCategory(baseline, wix, writers);
+  // Recorded before any delete, as in finish(): a failed delete still knows the item is a sample.
+  writeBaseline(projectDir, baseline);
+  await clearSeeded(baseline, wix, writers, { sleep });
+  writeBaseline(projectDir, baseline);
+  return added;
+}
+
 // The Stores install step. Returns the baseline it wrote. `installed` says whether Stores was
 // listed before this step; `install` performs and verifies the install.
 async function captureAroundInstall({ projectDir, wix, writers, installed, install, siteOrigin, sleep, delayMs }) {
@@ -173,16 +245,16 @@ async function captureAroundInstall({ projectDir, wix, writers, installed, insta
       const { catalog, reads, settled } = await settledCatalog(wix, writers, { sleep, delayMs });
       const next = { ...prior, phase: 'installed', ...classify(catalog, prior.preInstall || { products: null, categories: null }, prior, prior.startedAt), postInstallReads: reads, settled };
       if (!settled) { writeBaseline(projectDir, next); throw notSettled(next); }
-      await finish(projectDir, next, wix, writers);
+      await finish(projectDir, next, wix, writers, { sleep });
       return { baseline: next, unchanged: false };
     }
     if (!mayDelete(prior) || !prior.products.concat(prior.categories).some((row) => row.kind === 'install_seeded' && row.status !== 'deleted')) return { baseline: prior, unchanged: true };
-    await finish(projectDir, prior, wix, writers, { detectNew: false });
+    await finish(projectDir, prior, wix, writers, { detectNew: false, sleep });
     return { baseline: prior, unchanged: false };
   }
   const header = { schemaVersion: 1, appDefId: STORES_APP_DEF_ID, siteOrigin, storesInstalledBeforeRun: installed, startedAt: new Date().toISOString() };
   if (installed) {
-    const catalog = await readCatalog(wix, writers);
+    const catalog = await readCatalog(wix, writers, { sleep: sleep || pause });
     const baseline = { ...header, products: rows(catalog.products, 'pre_existing', 'stores_installed_before_run'), categories: rows(catalog.categories, 'pre_existing', 'stores_installed_before_run'), settled: true };
     writeBaseline(projectDir, baseline);
     return { baseline, unchanged: false };
@@ -214,7 +286,7 @@ async function captureAroundInstall({ projectDir, wix, writers, installed, insta
   Object.assign(baseline, classify(catalog, preInstall, known, !reinstall && prior ? prior.startedAt : null), { postInstallReads: reads, settled });
   // Still changing after every read: record what is known and stop before deleting anything.
   if (!settled) { writeBaseline(projectDir, baseline); throw notSettled(baseline); }
-  await finish(projectDir, baseline, wix, writers);
+  await finish(projectDir, baseline, wix, writers, { sleep });
   return { baseline, unchanged: false };
 }
 
@@ -276,6 +348,59 @@ function partition(items, protectedSet) {
   return { open, held };
 }
 
+// Product names compared the way a merchant reads them: spaces trimmed and collapsed, case ignored.
+// A source name is first cut the way the writers cut it on Wix (whole characters within 80 UTF-16
+// units), so a long source name still matches the shortened name an earlier write stored.
+const PRODUCT_NAME_MAX = 80;
+function storedName(name) {
+  const s = String(name ?? '').normalize('NFC').trim();
+  if (s.length <= PRODUCT_NAME_MAX) return s;
+  let out = '';
+  for (const ch of s) { if (out.length + ch.length > PRODUCT_NAME_MAX) break; out += ch; }
+  return out;
+}
+const nameKey = (name) => storedName(name).trim().replace(/\s+/g, ' ').toLowerCase();
+const valueAt = (item, dotted) => String(dotted).split('.').reduce((value, key) => (value == null ? undefined : value[key]), item);
+
+// The protected product a source record clashes with, or null. Checked in order:
+// 1. a saved target id (crosswalk or run state): held when protected; otherwise it is this import's
+//    own product and nothing else is checked;
+// 2. the slug (or the importer's marker path), against protected products only;
+//    A product that is not protected at that slug (or marker) is this import's own, from an attempt
+//    whose save was lost: nothing else is checked, so the importer's own recovery reuses it;
+// 3. the exact name (nameKey), against protected products only and not in `claimed`. An empty name
+//    never matches. Name never adopts a product: it only holds one.
+function heldProduct(catalog, protectedSet, { savedId = null, slug = null, marker = null, name = null } = {}, claimed = new Set()) {
+  if (savedId) {
+    if (!protectedSet.has(savedId)) return null;
+    return { product: (catalog || []).find((item) => item && item.id === savedId) || { id: savedId }, matchedBy: 'saved' };
+  }
+  const held = (catalog || []).filter((item) => item && protectedSet.has(item.id));
+  const bySlug = marker ? held.find((item) => valueAt(item, marker.path) === marker.value) : (slug != null ? held.find((item) => item.slug === slug) : null);
+  if (bySlug) return { product: bySlug, matchedBy: 'slug' };
+  const sameSlug = (item) => (marker ? valueAt(item, marker.path) === marker.value : slug != null && item.slug === slug);
+  if ((marker || slug != null) && (catalog || []).some((item) => item && !protectedSet.has(item.id) && sameSlug(item))) return null;
+  const key = nameKey(name);
+  const byName = key ? held.find((item) => !claimed.has(item.id) && nameKey(item.name) === key) : null;
+  return byName ? { product: byName, matchedBy: 'name' } : null;
+}
+
+// heldProduct for a whole run, one result per record in order. Each protected product accounts for
+// at most one record by name: saved-id and slug matches claim their products first, then a name
+// match pairs with a protected product no record has claimed yet, in record order. A source that
+// holds two products of one name against a store that already holds one of them therefore holds one
+// and creates the other, never a third copy.
+function heldProducts(catalog, protectedSet, records) {
+  const results = records.map((record) => (record ? heldProduct(catalog, protectedSet, { ...record, name: null }) : null));
+  const claimed = new Set(results.filter(Boolean).map((result) => result.product.id));
+  return records.map((record, index) => {
+    if (results[index] || !record || record.savedId) return results[index];
+    const byName = heldProduct(catalog, protectedSet, { slug: record.slug, marker: record.marker, name: record.name }, claimed);
+    if (byName) claimed.add(byName.product.id);
+    return byName;
+  });
+}
+
 function collisionError(entity, targetId) {
   return Object.assign(new Error(`${COLLISION_CODE}: ${entity} ${targetId} was on the destination before this import; it is neither taken over nor duplicated`), { code: COLLISION_CODE, targetId });
 }
@@ -285,12 +410,12 @@ function collisionError(entity, targetId) {
 // (the read-back gate uses its own `read-back:<entity>:<id>` keys).
 const sameRecord = (row, entity, sourceKey) => row.entity === entity && row.sourceKey === String(sourceKey);
 
-function recordCollision(projectDir, { entity, sourceKey, targetId, slug = null }) {
+function recordCollision(projectDir, { entity, sourceKey, targetId, slug = null, matchedBy = 'slug' }) {
   const file = path.join(projectDir, COLLISIONS_PATH);
   let doc = { schemaVersion: 1, collisions: [] };
   try { doc = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (error) { if (error.code !== 'ENOENT') throw error; }
   doc.collisions = (doc.collisions || []).filter((row) => !sameRecord(row, entity, sourceKey));
-  doc.collisions.push({ entity, sourceKey: String(sourceKey), targetId, slug, recordedAt: new Date().toISOString() });
+  doc.collisions.push({ entity, sourceKey: String(sourceKey), targetId, slug, matchedBy, recordedAt: new Date().toISOString() });
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tmp, `${JSON.stringify(doc, null, 2)}\n`);
@@ -346,10 +471,13 @@ function reportRows(projectDir) {
   // Keyed by the blocking Wix item: the importer and the read-back gate name the same source record
   // with different key formats, so counting source keys would count one record twice.
   for (const entity of [...new Set(collisions.map((row) => row.entity))].sort()) {
-    const targets = [...new Set(collisions.filter((row) => row.entity === entity).map((row) => row.targetId))];
+    const rowsOf = collisions.filter((row) => row.entity === entity);
+    const targets = [...new Set(rowsOf.map((row) => row.targetId))];
+    const byName = new Set(rowsOf.filter((row) => row.matchedBy === 'name').map((row) => row.targetId)).size;
+    const nameNote = byName ? ` ${byName} of them have the same name as a source product but a different web address.` : '';
     operatorActions.push({
       actionId: `catalog-baseline:collision:${entity}`, code: COLLISION_CODE, severity: 'high', role: 'import-operator', entity,
-      action: `Requires Import Operator: ${targets.length} ${entity} item(s) that were on the store before this import match source records, so those records were not written (target ids in affectedIds).`,
+      action: `Requires Import Operator: ${targets.length} ${entity} item(s) that were on the store before this import match source records, so those records were not written (target ids in affectedIds).${nameNote}`,
       importOperatorPrompt: `Resolve ${COLLISION_CODE} for ${entity}: for each row in ${COLLISIONS_PATH}, remove or rename the listed Wix item (target id), then resume the import for that source record.`,
       deadlineReason: 'before switching traffic; these records are missing from the new store', affectedCount: targets.length, affectedIds: targets,
       artifactRefs: [COLLISIONS_PATH, ...(baseline ? [BASELINE_PATH] : [])], resolutionEvidence: 'Each listed source record has a verified read-back.',
@@ -377,6 +505,7 @@ function quickReport(projectDir, summary) {
 
 module.exports = {
   BASELINE_PATH, COLLISIONS_PATH, COLLISION_CODE, NOT_DELETED_CODE, PRE_EXISTING_CODE, STORES_APP_DEF_ID, ENTITY,
-  readCatalog, settledCatalog, captureAroundInstall, loadBaseline, writeBaseline, digest, protectedIds, installSeededIds,
-  summarize, partition, collisionError, recordCollision, clearCollision, loadCollisions, reportRows, quickReport,
+  PROVISIONING_DELAYS_MS, isProvisioning, whileProvisioning,
+  readCatalog, settledCatalog, captureAroundInstall, sweepLateSeeded, LATE_SWEEP_AFTER_MS, loadBaseline, writeBaseline, digest, protectedIds, installSeededIds,
+  summarize, partition, nameKey, heldProduct, heldProducts, collisionError, recordCollision, clearCollision, loadCollisions, reportRows, quickReport,
 };

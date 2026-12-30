@@ -2830,6 +2830,18 @@
         "not-imported"
       ],
       "forElad": false
+    },
+    {
+      "name": "order-number-counter",
+      "value": "continue",
+      "default": "continue",
+      "reason": "Importing orders does not move Wix's own order numbering, so new orders could reuse imported numbers. After every import with orders, Wix is told the highest imported number and its next order gets the one after it. leave keeps Wix's own numbering.",
+      "decidedBy": "suggestion",
+      "question": "Should new Wix orders continue the store's own order numbers?",
+      "options": [
+        "continue",
+        "leave"
+      ]
     }
   ]
 }

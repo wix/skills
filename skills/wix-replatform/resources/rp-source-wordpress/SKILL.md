@@ -37,6 +37,11 @@ remain coverage items. Never scan `config/*.env` or execute captured source code
 
 - Source platform: WordPress (core REST `wp/v2`), optionally WooCommerce (`wc/v3`).
 - Detect by hitting `<base-url>/wp-json/` — the REST index lists advertised namespaces.
+- A `*.wordpress.com` site has no `/wp-json/` of its own. `buildApiUrl` (`lib/wp-http.js`) sends its
+  `/<ns>/v<n>/...` routes to `https://public-api.wordpress.com/<ns>/v<n>/sites/<site>/...`; its REST
+  index has no known public address, so discovery stops at the index. Its blog (categories, tags,
+  posts) is read by quick mode (`rp-quick-wordpress`); WordPress.com's own export is a WXR (XML) file,
+  never a CSV.
 - Set `"platform": "wordpress"` (and note WooCommerce presence in `sourceMeta`) in the
   emitted `source-schema.json`. This describes the discovery artifact, not the orchestration
   decision.

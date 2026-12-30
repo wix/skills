@@ -59,6 +59,11 @@
       "code": "flat-target",
       "severity": "warning",
       "summary": "Wix Blog categories are flat; WordPress hierarchy needs CMS shadowing if it matters."
+    },
+    {
+      "code": "description-max-500",
+      "severity": "warning",
+      "summary": "LIVE-VERIFIED 2026-12-05: Create Category refuses a description over 500 characters. Quick mode cuts it at a word and records the cut (blog_category_description_length)."
     }
   ],
   "mappingGuidance": [

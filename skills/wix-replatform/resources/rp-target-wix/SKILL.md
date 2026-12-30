@@ -273,7 +273,7 @@ screenshot before any bulk import or remediation backfill.
 | Import media from URL | `POST /site-media/v1/files/import` | VERIFIED. **Async**: response is `PENDING`; poll `GET /site-media/v1/files/{id}` for `READY` before referencing. |
 | Blog category | `POST /blog/v3/categories` | VERIFIED. body `{ category: { label, slug, description } }`. |
 | Blog tag | `POST /blog/v3/tags` | VERIFIED. Body is **top-level `{ label, language }`** — NOT `{ tag: { label, slug } }`; slug is derived. |
-| Blog post | `POST /blog/v3/draft-posts` → `…/{id}/publish` | VERIFIED. `memberId` **required** (3rd-party). VERIFIED (2026-08-02): the **site owner's auto-created user-member** satisfies it — it was already present on our API-provisioned test site with zero Members-area interaction (single-site observation), so attribute-to-owner needs no member provisioning. **Resolve it via `listMembers` + `loginEmail` match — never derive it from the account/user GUID** (the observed id equality is a single observation, undocumented). Also VERIFIED (2026-08-02): author is **re-assignable after publish** — `PATCH /blog/v3/draft-posts/{id}` `{ draftPost: { memberId } }` then republish updates the published post's author (post id == draft id; republish fires non-suppressed events — do author-upgrade passes inside the notification-mute window). Visible custom cover media requires **both** `heroImage.id` and `media: { displayed:true, custom:true, wixMedia:{ image:{ id }}}`. `heroImage.id` alone leaves the cover hidden. |
+| Blog post | `POST /blog/v3/draft-posts` → `PATCH …/{id}` with `action: UPDATE_PUBLISH` | Create VERIFIED. Publish uses Update Draft Post with top-level `"action": "UPDATE_PUBLISH"` and the post's `memberId` in `draftPost` (`publishDraftPost`); Publish Draft Post (`…/{id}/publish`) will be deprecated. This call is from the public docs, not yet live-verified here. `memberId` **required** (3rd-party). VERIFIED (2026-08-02): the **site owner's auto-created user-member** satisfies it — it was already present on our API-provisioned test site with zero Members-area interaction (single-site observation), so attribute-to-owner needs no member provisioning. **Resolve it via `listMembers` + `loginEmail` match — never derive it from the account/user GUID** (the observed id equality is a single observation, undocumented). Also VERIFIED (2026-08-02): author is **re-assignable after publish** — `PATCH /blog/v3/draft-posts/{id}` `{ draftPost: { memberId } }` then republish with `UPDATE_PUBLISH` updates the published post's author (post id == draft id; republish fires non-suppressed events — do author-upgrade passes inside the notification-mute window). Visible custom cover media requires **both** `heroImage.id` and `media: { displayed:true, custom:true, wixMedia:{ image:{ id }}}`. `heroImage.id` alone leaves the cover hidden. |
 | Blog posts (bulk) | `POST /blog/v3/bulk/draft-posts/create` | UNVERIFIED bootstrap (public docs + wix/skills `wix-manage` recipe, 2026-07-21). Max **20 posts/call**; `bulkCreateDraftPosts` chunks larger inputs. Prefer over per-post creates for N ≥ 2 (single create runs ~25–30s/call per the recipe). Publish is still per-post — a bulk `publish` flag is unverified. Surface in the execution plan until the live contract call promotes it. |
 | CMS item | `POST /wix-data/v2/items` | VERIFIED. `{ dataCollectionId, dataItem: { data } }`. Requires Wix Data enabled (else `WDE0110`). |
 | Members | `GET`/`POST /members/v1/members` | VERIFIED. dedup by `loginEmail` (gated PII; use a fallback member when absent). VERIFIED (2026-08-02, single-site observation): the target-site member list can already contain **auto-created user-members** for the owner/contributing Wix users (`status: APPROVED`; resolve by `loginEmail`, never by deriving from the account GUID — the observed id equality is undocumented) — never dedupe or count these against source-site members; `DELETE /members/v1/members/{id}` works for cleaning up importer-created members. Throughput: **no bulk create; documented ≥1s spacing** (10k ≈ 3h serial floor — plan + resume via crosswalk). Create sends **no email** and does **not** fire the signup automations trigger (source-confirmed) — silent by default. **Activation policy (decided 2026-08-03): passwords are never imported, and passwordless members complete the standard forgot-password flow (confirmed).** Delivery = post-import **label-wave automation**: owner creates one dashboard automation (trigger `label added`, e.g. `migrated-2026` → owner-branded email: "Log in → Forgot password"); importer applies the label per contact with `assignContactLabels` (`crm/contact-label`), paced for rate control and re-targeting; enable only after the import window. **Never mass-send** `send-set-password-email` (3h single-use link), and never fetch/store per-member reset links — they are credential-equivalent secrets and the no-link flow needs none. |
@@ -793,28 +793,13 @@ rule for this adapter:
   Run on a cadence and after any Wix API change. A failing contract test — not a stranger's
   broken import — is how we learn the surface moved.
 
-## Stores catalog is Catalog V3 only — Catalog V1 is not supported
+## Stores catalog is Catalog V3
 
-**A migration only ever writes to a `V3_CATALOG` site.** Catalog V1 is not a supported
-destination: there is no V1 write primitive here, no V1 fallback, and none should be added
-(a former V1 fallback was removed — it only masked real V3 errors as spurious `428`s). A V1
-site is a **blocker the run halts on**, not a variant the adapter, the mapper, or codegen
-accommodates. The V3 create traps are handled in `lib/wix-writers.js`
-(`normalizeStoresProductV3` + the top-level `treeReference` builder), so callers never
-re-hit them.
-
-**On a site this run created, a Stores install is guaranteed Catalog V3.** This section
-used to require verifying that live, because a site scaffolded
-from the `blank` headless template, with Stores installed afterwards through the App
-Installation API, could come up `V1_CATALOG` — Catalog version is fixed at provisioning, so
-every V3 write on such a site failed and the site had to be abandoned. The Wix platform has
-since changed: Catalog V3 is now guaranteed at provisioning regardless of scaffold
-template, so that failure mode can no longer occur for a newly-created site, and neither
-the `--site-template commerce` requirement nor the pre-write version gate apply anymore.
-
-This does **not** extend to an existing site this run did not create — `rp-execute-setup`
-("A `V1_CATALOG` verdict is terminal here") still treats that case as a live risk and
-halts on it, since a pre-existing site's catalog version predates this guarantee.
+**Every Wix Stores site is on Catalog V3**, a site this run created and an existing one alike,
+so a migration writes Stores through the V3 APIs only, with no version read before the first
+write. The V3 create traps are handled in `lib/wix-writers.js` (`normalizeStoresProductV3` +
+the top-level `treeReference` builder), so callers never re-hit them. There is no other
+catalog write path, and none should be added.
 
 ## Order history: payment records, refunds and preserved invoice documents
 

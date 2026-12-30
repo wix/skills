@@ -20,6 +20,7 @@ const fs = require('node:fs/promises');
 const path = require('node:path');
 
 const { ADAPTER_RAW_DIRS } = require('./source-coverage.js');
+const quickPlatforms = require('./quick-platforms.js');
 
 const SCHEMA_VERSION = 1;
 const SOURCE_REGIONAL_FILE = 'discovery/source-locale.json';
@@ -30,7 +31,9 @@ const SCALAR_FIELDS = Object.freeze(['paymentCurrency', 'timeZone', 'language', 
 const FIELDS = SCALAR_FIELDS;
 // Fields a gate or a setup row is about; the rest are context.
 const SETTING_FIELDS = Object.freeze(['currency', 'timeZone', 'language', 'locale']);
-const ADAPTERS = Object.freeze(['shopify', 'wordpress', 'csv', 'quick-shopify', 'quick-woocommerce', 'sfcc']);
+// The full adapters and the public SFCC technique are listed; the quick ones are discovered from
+// their contracts, so a new reader can write source-locale.json without being added here first.
+const ADAPTERS = Object.freeze(['shopify', 'wordpress', 'csv', ...quickPlatforms.adapterIds(), 'sfcc']);
 const TIME_ZONE_MAX = 30; // Update Business Region: timeZone maxLength 30.
 
 class SourceRegionalError extends Error {
@@ -236,19 +239,27 @@ const formatOffset = (hours) => {
   return `UTC${hours < 0 ? '-' : '+'}${Math.floor(minutes / 60)}${minutes % 60 ? `:${String(minutes % 60).padStart(2, '0')}` : ''}`;
 };
 
-// A named zone for a store with no named zone: from the store country, then the fixed offset.
+// A zone's city part, compared loosely: `America/St_Johns` and "St. John's" both give `stjohns`.
+const cityKey = (text) => String(text).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+// A named zone for a store with no named zone: from the store country, then its city,
+// then the fixed offset.
 // Returns the source-regional input: `supplied` + `inference` when one zone fits, else `unknown`
 // (`ambiguous` / `not-exposed`) + `inference` with `basis: unresolved`, which setup turns into
 // "keep the site's zone and confirm it at cutover" instead of a question.
-function inferTimeZone({ country, gmtOffset, evidence, now = new Date() }) {
+function inferTimeZone({ country, gmtOffset, evidence, city = null, now = new Date() }) {
   const zones = country ? countryZones(country) : [];
   const offsetText = gmtOffset === null ? 'no fixed offset readable' : `fixed offset ${formatOffset(gmtOffset)}`;
   let value = null;
   let basis = null;
   let matching = [];
+  const cityZones = city && cityKey(city) ? zones.filter((zone) => cityKey(zone.split('/').pop()) === cityKey(city)) : [];
   if (zones.length === 1) {
     value = zones[0];
     basis = 'single-zone-country';
+  } else if (cityZones.length === 1) {
+    value = cityZones[0];
+    basis = 'store-city-zone';
   } else if (zones.length > 1 && gmtOffset !== null) {
     matching = zones.filter((zone) => zoneOffsets(zone, now.getUTCFullYear()).includes(gmtOffset));
     if (matching.length === 1) { value = matching[0]; basis = 'country-zone-matching-offset'; }
@@ -267,7 +278,9 @@ function inferTimeZone({ country, gmtOffset, evidence, now = new Date() }) {
   }
   const why = basis === 'single-zone-country'
     ? `store country ${country} has one time zone`
-    : `the only ${country} time zone that uses ${formatOffset(gmtOffset)}`;
+    : basis === 'store-city-zone'
+      ? `the ${country} time zone named after the store city ${city}`
+      : `the only ${country} time zone that uses ${formatOffset(gmtOffset)}`;
   return {
     state: 'supplied',
     value,
@@ -278,9 +291,29 @@ function inferTimeZone({ country, gmtOffset, evidence, now = new Date() }) {
       country,
       gmtOffset,
       offsetMatches: gmtOffset === null ? null : zoneOffsets(value, now.getUTCFullYear()).includes(gmtOffset),
+      ...(basis === 'store-city-zone' ? { city } : {}),
       confirm: 'cutover',
     },
   };
+}
+
+// Fills a time zone the source did not state, before setup writes it. `chosen` is the zone the agent
+// read from a place the store names; without one, a currency only one country uses gives the country.
+// Both are inferences, confirmed at cutover. Returns the new row, or null when nothing can be said.
+function fillTimeZone(file, chosen = null) {
+  if (!file || settingValue(file, 'timeZone') !== null) return null;
+  if (chosen) {
+    return normalizeField('timeZone', {
+      state: 'supplied', value: chosen, suppliedBy: 'discovery-inference', evidence: `chosen from a place the store names: ${chosen}`,
+      inference: { basis: 'agent-choice', confirm: 'cutover' },
+    });
+  }
+  // The store's own country already left it open, or the currency is the visitor's market (Shopify), not the store's.
+  if (file.timeZone.inference?.country || file.adapter === 'quick-shopify') return null;
+  const currency = settingValue(file, 'currency');
+  const country = countryFromCurrency(currency);
+  const row = country ? normalizeField('timeZone', inferTimeZone({ country, gmtOffset: null, evidence: `store currency ${currency}` })) : null;
+  return isSet(row) ? row : null;
 }
 
 // --- what a consumer reads -----------------------------------------------------------------------
@@ -431,6 +464,7 @@ module.exports = {
   isSet,
   keepsSiteTimeZone,
   inferTimeZone,
+  fillTimeZone,
   countryZones,
   writeAdapterSourceRegional,
   writeSourceRegional,

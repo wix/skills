@@ -1120,13 +1120,18 @@ function identityPairMismatch(body, references, entityRefs, { partial = false } 
 }
 // Bulk shapes whose items each belong to one source record. An unknown shape is refused, never
 // checked as one body: the per-item key list must line up with the items the request writes.
-const BULK_ITEMS = { 'crm/contact': body => body?.contacts, 'seo/item-seo-tags': body => body?.entries, 'stores/review': body => body?.reviews };
+// A product batch (`{ products: [...] }`, the bulk create) is one item per source record, as for
+// contacts; a single-product body sent by a record client is still read as that record's product.
+const BULK_ITEMS = { 'crm/contact': body => body?.contacts, 'seo/item-seo-tags': body => body?.entries, 'stores/review': body => body?.reviews, 'stores/product': body => body?.products };
 const bulkItems = (entityRefs, body) => { const shapes = entityRefs.map(ref => BULK_ITEMS[ref]).filter(Boolean); return shapes.length === 1 ? shapes[0](body) : undefined; };
 // A record client writes one product through the bulk create (importProducts sends one row per
 // record). That body is `{ products: [product] }`: the record's own product is its one item, and
 // every check reads that item. Reading the wrapper found no tag at `tags.publicTags.tagIds[0]` and
 // refused every tagged product.
 const PRODUCT_BULK_CREATE = /^\/stores\/v3\/bulk\/products(?:-with-inventory)?\/create$/;
+function productBulkCreate(request) {
+  try { return typeof request?.url === 'string' && PRODUCT_BULK_CREATE.test(new URL(request.url).pathname); } catch { return false; }
+}
 function singleBulkProduct(request) {
   if (typeof request?.url !== 'string' || !Array.isArray(request.body?.products) || request.body.products.length !== 1) return undefined;
   try { return PRODUCT_BULK_CREATE.test(new URL(request.url).pathname) ? request.body.products[0] : undefined; } catch { return undefined; }
@@ -1134,8 +1139,8 @@ function singleBulkProduct(request) {
 function verifyGrant(grant, clientContext, sourceStableKey, request, { auxiliary = false, partial = false } = {}) {
   const stored = grants.get(grant);
   // A bulk body carries many records; only verifyBulkGrant may admit it, one key per item.
-  if (stored && request && bulkItems(stored.ctx.task.entityRefs, request.body) !== undefined) return false;
   const bulkProduct = stored && request && stored.ctx.task.entityRefs.includes('stores/product') ? singleBulkProduct(request) : undefined;
+  if (stored && request && bulkProduct === undefined && bulkItems(stored.ctx.task.entityRefs, request.body) !== undefined) return false;
   if (stored && request) {
     try { require('./mapping-recovery').assertPayload(stored.ctx.projectDir, assessments.current()?.plan || {}, stored.ctx.task.entityRefs, bulkProduct || request.body, {sourceStableKey}); } catch { return false; }
   }
@@ -1172,8 +1177,11 @@ function verifyGrant(grant, clientContext, sourceStableKey, request, { auxiliary
 }
 function verifyBulkGrant(grant, clientContext, sourceStableKeys, request, options = {}) {
   if (!request || request.sourceStableKey !== undefined || !Array.isArray(sourceStableKeys) || !sourceStableKeys.length) return false;
-  const items = bulkItems(grants.get(grant)?.ctx.task.entityRefs || [], request.body);
+  const entityRefs = grants.get(grant)?.ctx.task.entityRefs || [];
+  const items = bulkItems(entityRefs, request.body);
   if (!Array.isArray(items) || items.length !== sourceStableKeys.length) return false;
+  // A product batch is admitted only as the bulk create; no other product request names products by index.
+  if (entityRefs.includes('stores/product') && !productBulkCreate(request)) return false;
   // Index loops, not some/every: those skip sparse holes, and a hole would send an unchecked item.
   const seen = new Set();
   for (let i = 0; i < sourceStableKeys.length; i++) {

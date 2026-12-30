@@ -526,6 +526,7 @@ function collectOrderStageResiduals(results, { entity = 'order' } = {}) {
 
 const COMPLETION_REPORT_FILE = 'execution/completion-report.json';
 const COMPLETION_SUMMARY_FILE = 'execution/review/completion-summary.md';
+const ORDER_NUMBERS_FILE = 'execution/order-numbers.json';
 
 // There is no fourth shape and no bare free-text cause.
 const CAUSE_CONFIDENCE = ['verified-source', 'verified-target', 'unverified'];
@@ -1597,6 +1598,7 @@ function renderCompletionSummary(report) {
     `- Last write: ${report.lastWriteAt || 'not recorded'}`,
     ...(report.voucherReconciliation ? [`- Voucher reconciliation: ${report.voucherReconciliation}`] : []),
     ...(report.notificationMute ? [`- Notifications: ${notificationMuteLine(report.notificationMute)}`] : []),
+    ...(report.orderNumbers ? [`- Order numbers: ${orderNumberLine(report.orderNumbers)}`] : []),
     ...(report.headline || []).map((row) => `- ${row.message}`),
     '',
     '## Urgent Operator Actions',
@@ -2246,6 +2248,44 @@ function wholeKindOperatorAction(kind, plan) {
 // count as a finished import (the router and every completion gate read execution/ only).
 const DRY_RUN_REPORT_FILE = 'state/dry-run/completion-report.json';
 const DRY_RUN_SUMMARY_FILE = 'state/dry-run/completion-summary.md';
+// What the last order pass did with Wix's order numbering (execution/order-numbers.json).
+async function orderNumberReport(projectDir) {
+  let state;
+  try { state = JSON.parse(await fs.readFile(path.join(projectDir, ORDER_NUMBERS_FILE), 'utf8')); }
+  catch (error) { if (error.code === 'ENOENT') return { block: null, actions: [] }; throw error; }
+  const { counter, usedTwice } = state, actions = [];
+  const add = (code, row) => actions.push({ actionId: code, code, entity: 'order', affectedCount: null, affectedIds: [], artifactRefs: [ORDER_NUMBERS_FILE], prerequisites: [], ...row });
+  const rerun = { role: 'import-operator', prerequisites: ['The original migration environment.'],
+    importOperatorPrompt: `Resume the order import task ${state.taskId || ''} with --missing-only. It sets the Wix order counter and checks for shared order numbers again, and does not re-import orders already on the site.`.replace('  ', ' ') };
+  const pending = counter.status === 'pending'; // orders were sent and the pass stopped before its end
+  if (counter.status === 'failed' || pending) add('order-number-counter-not-set', { ...rerun, severity: 'high', deadlineReason: 'before the first live order; until then new Wix orders may reuse imported order numbers',
+    action: 'Requires Import Operator: Wix was not told the highest imported order number, so new orders may get numbers that imported orders already have. Run the order import again with --missing-only.',
+    resolutionEvidence: `${ORDER_NUMBERS_FILE} shows counter.status set or already-higher.` });
+  if (counter.status === 'number-too-high') add('order-number-counter-too-high', { role: 'cutover-operator', severity: 'low', deadlineReason: 'before launch, so the merchant expects the new numbering',
+    action: `The highest imported order number (${counter.highestImported}) is above the highest number Wix can continue from (999999999), so new orders use Wix's own numbering. This cannot be changed in Wix. Tell the merchant that new order numbers will not follow the old ones.`,
+    resolutionEvidence: 'The merchant was told.' });
+  if (usedTwice.status === 'check-failed' || pending) add('order-number-check-failed', { ...rerun, severity: 'low', deadlineReason: 'before launch; order numbers used twice may be unlisted',
+    action: 'Requires Import Operator: the check for order numbers used by both an imported order and an order placed on Wix did not run. Run the order import again with --missing-only.',
+    resolutionEvidence: `${ORDER_NUMBERS_FILE} shows usedTwice.status checked.` });
+  if (usedTwice.orders.length) {
+    const numbers = [...new Set(usedTwice.orders.map((row) => row.number))], shown = numbers.slice(0, 20);
+    add('order-number-used-twice', { role: 'cutover-operator', severity: 'info', affectedCount: numbers.length, affectedIds: [...new Set(usedTwice.orders.map((row) => row.importedOrderId))],
+      deadlineReason: 'before launch, so the people who answer customers know',
+      action: `${numbers.length} order number(s) belong to both an imported order and an order placed on Wix: ${shown.join(', ')}${numbers.length > shown.length ? ` and ${numbers.length - shown.length} more, listed in ${ORDER_NUMBERS_FILE}` : ''}. Nothing needs to be changed. Tell the people who answer customers to check the customer name or date when they look up one of these numbers.`,
+      resolutionEvidence: 'The people who answer customers were told.' });
+  }
+  return { block: { counter, usedTwice }, actions };
+}
+function orderNumberLine({ counter }) {
+  if (counter.status === 'set') return `The next order on Wix will be number ${BigInt(counter.newCounter || counter.highestImported) + 1n}.`;
+  return {
+    'already-higher': 'Wix is already past the highest imported order number, so its numbering was not changed.',
+    'left-by-choice': "New orders use Wix's own numbering, as chosen in the plan.",
+    'number-too-high': "New orders use Wix's own numbering: the highest imported number is too high for Wix to continue from.",
+    pending: 'The last order import stopped before Wix was told the highest imported order number; see the action below.',
+    failed: 'Wix was not told the highest imported order number; see the action below.',
+  }[counter.status];
+}
 async function isDryRunPass(projectDir, dryRun) {
   if (typeof dryRun === 'boolean') return dryRun;
   try { return await require('./config-env.js').resolveDryRun(projectDir); } catch { return true; }
@@ -2369,6 +2409,12 @@ async function writeCompletionReport(projectDir, unjoinedReport, { runId = null,
   const keptActions = (report.operatorActions || []).filter((row) => row.code !== 'notifications-muted');
   report = { ...report, notificationMute: mute.block,
     operatorActions: [...keptActions, ...mute.actions.map((row, index) => normalizeOperatorAction(row, keptActions.length + index))] };
+  // A dry run never touches the numbering, so an earlier live pass's result is not its own.
+  const numbering = (await isDryRunPass(projectDir, dryRun)) ? { block: null, actions: [] } : await orderNumberReport(projectDir);
+  if (numbering.block) {
+    const others = (report.operatorActions || []).filter((row) => !String(row.code).startsWith('order-number-'));
+    report = { ...report, orderNumbers: numbering.block, operatorActions: [...others, ...numbering.actions.map((row, index) => normalizeOperatorAction(row, others.length + index))] };
+  }
   report = await require('./mapping-recovery').joinReport(projectDir, report);
   // Every remaining issue kind (failed/held/unresolved records, plan choices and drops, open
   // cutover user actions) becomes a structured cutover task; older rows get actionId and role.

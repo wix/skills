@@ -31,13 +31,12 @@ const RECEIPT_SCHEMA_VERSION = 1;
 const RECEIPT_STATUSES = Object.freeze(['in_progress', 'created', 'verified', 'failed_before_create', 'ambiguous', 'blocked']);
 
 const BLANK_TEMPLATES = Object.freeze({
-  studio: 'fe86a14e-ef67-49b4-a409-d086f3abaa1a',
   harmony: '91532250-8835-46ac-9666-e4db8770b275',
 });
 // "Developer Tools" gives a site its Secrets Manager and the `secrets` object. Headless sites
-// come with it; Harmony and Studio sites do not.
+// come with it; Harmony sites do not.
 const DEVELOPER_TOOLS_APP_DEF_ID = '4b10fcce-732d-4be3-9d46-801d271acda9';
-const EXPECTED_EDITOR = Object.freeze({ studio: 'WIX_STUDIO', harmony: HARMONY_EDITOR_TYPE, headless: 'EDITORLESS', studio2: STUDIO_TWO_EDITOR_TYPE });
+const EXPECTED_EDITOR = Object.freeze({ harmony: HARMONY_EDITOR_TYPE, headless: 'EDITORLESS', studio2: STUDIO_TWO_EDITOR_TYPE });
 // The Studio 2 blank template is not fixed: Wix's Studio 2 start address redirects to the editor with the
 // current template id as `originTemplateId`. It is looked up on every create and never stored here.
 const STUDIO_TWO_TEMPLATE_ADDRESS = 'https://newstudio2.net';
@@ -688,7 +687,7 @@ async function freshPublicationReadback(deps, projectDir, receipt, { recheckRequ
 // --- intended account (confirm the intended account before mutation) ----------------
 
 const ACCOUNT_CONFIRMATION = 'destination_account_confirmation';
-const EDITOR_LABEL = Object.freeze({ studio: 'Wix Studio', harmony: 'Wix Harmony', studio2: 'Wix Studio 2' });
+const EDITOR_LABEL = Object.freeze({ harmony: 'Wix Harmony', studio2: 'Wix Studio 2' });
 
 // The account the Wix CLI is logged into right now: the `whoami` identity (shown to the
 // operator, stored only as a hash) and the login's user id, which the creation response's
@@ -804,7 +803,7 @@ async function createEditorSite(deps, projectDir, receipt, decisions) {
   if (!account.ok && account.awaiting) return awaitingAccount(account);
   if (!account.ok) return failBeforeCreate(deps, projectDir, receipt, account.error);
   receipt.attempts.push({ attemptId: receipt.attemptId, startedAt: isoAt(clock) });
-  // Harmony and Studio sites are both created from the public blank template. Harmony's AI site
+  // Harmony sites are created from the public blank template. Harmony's AI site
   // generation lives behind a private service with no stability promise, so it is not used.
   receipt.creationMethod = 'blank_template';
   if (receipt.requestedSiteType === 'studio2') {

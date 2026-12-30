@@ -36,8 +36,8 @@
       "url": "https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v1/catalog",
       "group": "Catalog V1",
       "verdict": "not-relevant",
-      "reason": "Legacy Catalog V1; imports provision and target Catalog V3. V1 remains only on old sites Wix converts, never a migration write target.",
-      "reviewedOn": "2026-08-11"
+      "reason": "Legacy Catalog V1; imports provision and target Catalog V3. Catalog V1 no longer exists (Wix moved every site to V3, product owner 2026-12-06); never a migration write target.",
+      "reviewedOn": "2026-12-06"
     },
     {
       "id": "api-reference/business-solutions/stores/catalog-v1/inventory",
@@ -160,8 +160,8 @@
       "url": "https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-versioning",
       "group": null,
       "verdict": "not-relevant",
-      "reason": "Single Get Catalog Version helper; consumed by setup/provisioning to assert Catalog V3, not a data target.",
-      "reviewedOn": "2026-08-11"
+      "reason": "Single Get Catalog Version helper; no longer used, since every Stores site is on Catalog V3 (product owner 2026-12-06); not a data target.",
+      "reviewedOn": "2026-12-06"
     },
     {
       "id": "api-reference/business-solutions/stores/currency-converter",

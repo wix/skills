@@ -89,7 +89,7 @@ function runtimeOptions(args) {
   if (args.managementImportMode !== undefined && !['standard', 'quick'].includes(args.managementImportMode)) throw new Error('invalid management-import-mode');
   if (args.destination !== undefined && !(args.destination === 'new' || /^existing:[A-Za-z0-9_-]+$/.test(args.destination))) throw new Error('destination must be new or existing:<site-id>');
   // An explicit new-site type, and Harmony's optional business type.
-  if (args.siteType !== undefined && !['headless', 'studio', 'harmony', 'studio2'].includes(args.siteType)) throw new Error('site-type must be headless, studio, harmony, or studio2');
+  if (args.siteType !== undefined && !['headless', 'harmony', 'studio2'].includes(args.siteType)) throw new Error('site-type must be headless, harmony, or studio2');
   if (args.siteBusinessType !== undefined && !['store', 'bookings', 'other'].includes(args.siteBusinessType)) throw new Error('site-business-type must be store, bookings, or other');
   if (args.siteBusinessType !== undefined && args.siteType !== 'harmony') throw new Error('site-business-type is valid only with --site-type harmony');
   if (args.siteType !== undefined && args.destination !== undefined && args.destination !== 'new') throw new Error('site-type applies only to --destination new');
@@ -347,7 +347,7 @@ function addRuntimeOptions(command, { intake = false } = {}) {
       .option('--file <path>', 'input file for files_only mode; repeat for each source file', (value, previous) => [...(previous || []), value])
       .addOption(new Option('--delivery-mode <mode>', 'management migrates backend data; website migrates the frontend only; management_and_website performs both.').choices(['management', 'website', 'management_and_website']))
       .option('--destination <strategy>', 'new creates a site; existing:<site-id> adopts the named existing site')
-      .addOption(new Option('--site-type <type>', 'type of a new destination site: headless (website in code), studio, harmony or studio2 (website designed in a Wix editor). Required before a new site is created; never defaulted.').choices(['headless', 'studio', 'harmony', 'studio2']))
+      .addOption(new Option('--site-type <type>', 'type of a new destination site: headless (website in code), harmony or studio2 (website designed in a Wix editor). Required before a new site is created; never defaulted.').choices(['headless', 'harmony', 'studio2']))
       .addOption(new Option('--site-business-type <type>', 'with --site-type harmony only: store, bookings or other records the business context for the run. It does not change how the site is created: Harmony always starts from the blank template.').choices(['store', 'bookings', 'other']))
       .addOption(new Option('--notification-mute <answer>', 'with --destination existing:<site-id> only: on mutes all site notifications (including customer emails) until someone unmutes; off leaves them on, so customers and the owner may get emails for imported records. Asked before the first write when not given; never defaulted.').choices(['on', 'off']))
       .addOption(new Option('--management-import-mode <mode>', 'standard uses the full discovery/mapping flow; quick uses a public adapter and bounded plan.').choices(['standard', 'quick']))

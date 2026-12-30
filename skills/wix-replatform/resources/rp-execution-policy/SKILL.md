@@ -93,6 +93,10 @@ carries one. The refusal carries `entityQa: { qaStatus, entities, recheck }`:
 | `stale` | the attestation's `completionReportDigest` does not match the report that is shipping — a later pass rewrote it | run the full entity-by-entity QA pass again, then the writer; the shipped prose treats any report change as reopening the whole review |
 | `failed` | the attestation disagrees with the independent mapped-entity list or the report's own counts for one or more entities, named in `entityQa.entities` | dispatch a fresh Developer for the listed entities, then run the full QA pass and the writer |
 
+In quick mode, `quick-run` writes the attestation from its own scripted reconcile. For `missing`,
+`stale` or `failed`, re-run `quick-run`; a mismatch ends `completed_with_issues`. Do not dispatch
+QA or a fresh Developer for quick-mode attestation. The table's QA/developer instructions apply to standard mode.
+
 A valid attestation proves import-row freshness and coverage only (`scope:
 'import-entity-coverage'` in `migration-completion.json`) — never business setup or launch
 readiness, and never proof the QA pass itself happened rather than a copy of the report's own

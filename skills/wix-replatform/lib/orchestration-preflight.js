@@ -26,6 +26,10 @@ const SOURCE_CONFIG_BY_PLATFORM = {
   // delimiter/encoding/vendor/rewrite hints, so no key is required. The
   // files_only branch above enforces fileInputPaths instead.
   csv: [],
+  // Every other quick platform (Squarespace, and any added later): its contract's source key.
+  ...Object.fromEntries(require('./quick-platforms.js').all()
+    .filter((entry) => !['wordpress', 'woocommerce', 'shopify', 'csv'].includes(entry.platform))
+    .map((entry) => [entry.platform, [entry.sourceUrlKey]])),
 };
 
 const PRIVATE_SOURCE_CONFIG_BY_PLATFORM = {

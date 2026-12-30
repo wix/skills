@@ -24,6 +24,7 @@ const {
 } = require('../lib/orchestration-state.js');
 const { createProgressLogger, parseProgressArgs } = require('../lib/progress-log.js');
 const {
+  MAKEOVER_CHOICES,
   SOURCE_MODE_DECISION_KEYS,
   invalidSourceModeMessage,
   isKnownSourceMode,
@@ -41,7 +42,7 @@ function usage() {
   node scripts/orchestration-state.js validate --project-dir <dir>
   node scripts/orchestration-state.js status --project-dir <dir>
   node scripts/orchestration-state.js decide --project-dir <dir> --key <decisionKey> --value <jsonOrString> [--source user|deterministic_inference|prior_artifact] [--rationale <text>]
-      (targetSiteType: --value headless|studio|harmony|studio2 [--business-type store|bookings|other|unknown] [--business-type-source user|context|not_asked] [--evidence-ref <ref>])
+      (targetSiteType: --value headless|harmony|studio2 [--business-type store|bookings|other|unknown] [--business-type-source user|context|not_asked] [--evidence-ref <ref>])
       (notificationMute --value on|off records the existing-site mute answer and writes WIX_MUTE_NOTIFICATIONS; off is refused for a new site)
   node scripts/orchestration-state.js decide-cms-fallback --project-dir <dir> --capability <id> --value approved|declined --approved-by <text> [--rationale <text>] [--coverage <plugin-coverage.json>] [--plugins-root <dir>]
   node scripts/orchestration-state.js decide-mapping-target-override --project-dir <dir> --capability <id> --value cms --approved-by <text> [--rationale <text>] [--coverage <plugin-coverage.json>]
@@ -184,6 +185,10 @@ async function main() {
     if (['automationMode', 'interactionMode', 'runMode'].includes(args.key) &&
         normalizeAutomationMode(decisionValue) === 'one_click' && !args.source) {
       throw new Error('explicit one-click requires --source user');
+    }
+    if (args.key === 'makeover') {
+      if (!MAKEOVER_CHOICES.includes(decisionValue)) throw new Error(`makeover must be one of: ${MAKEOVER_CHOICES.join(', ')}`);
+      if (args.source !== 'user') throw new Error('makeover is the user\'s choice: record it only with --source user, when the user said so');
     }
     // Reject an unknown source mode before anything is saved or logged, so it can never
     // reach the router or preflight and silently downgrade to public capture.

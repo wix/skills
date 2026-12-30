@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('node:fs/promises');
+const { readFileSync } = require('node:fs');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { readEnvFile } = require('./config-env.js');
@@ -11,6 +12,7 @@ const { emptyPermanentLossesLine, handoffVoucherSignal } = require('./completion
 const { coverageDisagreements } = require('./import-recovery.js');
 const { readLinkAudit, linkOperatorActions, RELATIVE_PATH: LINK_AUDIT_PATH } = require('./link-audit.js');
 const { duplicateArchiveOperatorActions, DUPLICATE_REPORT_PATH } = require('./cms-archive-duplicates.js');
+const { branchOperatorActions, BRANCHES_FILE } = require('./site-branches.js');
 
 const SCHEMA_VERSION = 2;
 // Bumped to 2 when `liveImportSummary` and `recoveryLog` joined HANDOFF_ARTIFACTS, so a
@@ -98,6 +100,19 @@ function firstNonEmptyString(...values) {
 
 function stableJson(value) {
   return JSON.stringify(value, null, 2);
+}
+
+// The saved choices without `makeover`: that one is about what follows the import, so answering it after the website is
+// done must not reopen the website. Written as the choices file itself is, so the rest hashes the same with or without it.
+function hashDecisions(projectDir, relativePath) {
+  const raw = hashArtifact(projectDir, relativePath);
+  if (!raw) return raw;
+  let decisions;
+  const text = readFileSync(path.join(projectDir, relativePath), 'utf8');
+  try { decisions = JSON.parse(text); } catch { return raw; }
+  if (!decisions?.makeover) return raw;
+  const { makeover, ...rest } = decisions;
+  return crypto.createHash('sha256').update(`${JSON.stringify(rest, null, 2)}\n`).digest('hex');
 }
 
 function handoffFingerprint(inputFreshness) {
@@ -484,7 +499,7 @@ function createInputFreshness(projectDir) {
   for (const [name, relativePath] of Object.entries(HANDOFF_ARTIFACTS)) {
     artifacts[name] = {
       path: relativePath,
-      sha256: hashArtifact(projectDir, relativePath),
+      sha256: name === 'decisions' ? hashDecisions(projectDir, relativePath) : hashArtifact(projectDir, relativePath),
     };
   }
   return {
@@ -1066,8 +1081,12 @@ function renderPostExecutionHandoff(handoff) {
     lines.push('> **Import interrupted — not final.** The import stopped before its end; the counts below are what was known at the stop. **Requires Import Operator:** resume the import before any cutover step.', '');
   }
 
-  section(lines, 'Urgent Operator Actions', handoff.operatorActions, (row) =>
+  // A row that carries an importOperatorPrompt has work only the original migration environment can do:
+  // it is labelled for the Import Operator and its prompt is shown ready to copy.
+  section(lines, 'Urgent Operator Actions', handoff.operatorActions, (row) => [
     `- [${row.severity}] ${row.code}: ${row.action} (${row.affectedCount === null ? 'affected count unknown' : `${row.affectedCount} affected`}; act now because ${row.deadlineReason})`,
+    ...(row.importOperatorPrompt ? ['', '  **Requires Import Operator** to re-run from the original migration environment. Copy prompt for Import Operator:', '', '  ```text', `  ${row.importOperatorPrompt}`, '  ```', ''] : []),
+  ].join('\n'),
     handoff.discoveredSetActions?.length ? '' : '- None.');
 
   for (const row of handoff.discoveredSetActions || []) {
@@ -1198,9 +1217,10 @@ async function generatePostExecutionHandoff(projectDir, { runId = null, appendLo
   const mappingPlan=await readJsonIfExists(path.join(projectDir,'mapping/mapping-plan.json'));
   const mappingGaps=await readJsonIfExists(path.join(projectDir,'mapping/review/mapping-gaps.json'));
   const mappingSummary=mappingPlan?.fieldContractVersion===1 ? extractMappingSummary(readEntityMappings(mappingPlan),mappingPlan,mappingGaps) : null;
+  const branches = await readJsonIfExists(path.join(projectDir, BRANCHES_FILE));
   const cmsDuplicateActions = duplicateArchiveOperatorActions(projectDir);
   const operatorActions = [...ensureArray(completionReport.operatorActions)];
-  for (const row of cmsDuplicateActions) {
+  for (const row of [...cmsDuplicateActions, ...branchOperatorActions(branches)]) {
     if (!operatorActions.some((existing) => existing.actionId === row.actionId)) operatorActions.push(row);
   }
   const cmsDuplicateReportPresent = await pathExists(path.join(projectDir, DUPLICATE_REPORT_PATH));
@@ -1254,6 +1274,7 @@ async function generatePostExecutionHandoff(projectDir, { runId = null, appendLo
       ...(usedJournalFallback ? ['state/attempts/write-attempts.ndjson'] : []),
       ...(discoveredSetStatus ? [STATUS_FILE] : []),
       ...(cmsDuplicateReportPresent ? [DUPLICATE_REPORT_PATH] : []),
+      ...(branchOperatorActions(branches).length ? [BRANCHES_FILE] : []),
       ...(redirectTargetPlanning ? ['execution/url-rewrite-report.json'] : [])],
   };
 

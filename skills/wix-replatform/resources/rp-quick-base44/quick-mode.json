@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-base44",
+  "version": "1.0.0",
+  "platform": "base44",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "base44.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-base44.json",
+  "sourceUrlKey": "BASE44_SITE_URL",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "the category text on each product card, or the category a list page shows",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "product cards and product pages as the site renders them for a visitor",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item",
+        "media/media-file"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "the category shown with each product",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "product-options",
+    "product-tags",
+    "translations",
+    "orders",
+    "customers",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "shipping",
+    "taxes",
+    "blog",
+    "pages"
+  ],
+  "excludedCapabilities": {
+    "product-options": "source-scope.product-options",
+    "product-tags": "source-scope.product-tags",
+    "translations": "source-scope.translations",
+    "orders": "commerce.orders",
+    "customers": "crm.contact",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "source-scope.product-reviews",
+    "shipping": "commerce.shipping-rate",
+    "taxes": "commerce.tax-settings",
+    "blog": "content.blog-post",
+    "pages": "source-scope.pages"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ],
+  "unstatedRegional": "site",
+  "extractRefusals": {
+    "field-map-rejected": {
+      "extract": [
+        "fieldMap",
+        "problems"
+      ]
+    },
+    "field-map-changed": {
+      "extract": []
+    },
+    "source-changed": {
+      "extract": []
+    },
+    "no-products-to-import": {
+      "extract": [
+        "skipped"
+      ]
+    },
+    "source-keeps-changing": {
+      "extract": []
+    },
+    "SOURCE_BLOCKED": {
+      "extract": []
+    },
+    "SOURCE_DATA_FAILED": {
+      "extract": []
+    },
+    "SOURCE_PRIVATE_KEY": {
+      "extract": []
+    },
+    "SOURCE_PRIVATE_ADDRESS": {
+      "extract": []
+    },
+    "SOURCE_UNREADABLE": {
+      "extract": []
+    },
+    "SOURCE_MOVED": {
+      "extract": []
+    },
+    "ROBOTS_DISALLOWED": {
+      "extract": []
+    },
+    "READ_TIMEOUT": {
+      "extract": []
+    },
+    "PAGE_UNREADABLE": {
+      "extract": []
+    },
+    "PAGE_NOT_READ": {
+      "extract": []
+    },
+    "BROWSER_MISSING": {
+      "extract": []
+    }
+  }
+}

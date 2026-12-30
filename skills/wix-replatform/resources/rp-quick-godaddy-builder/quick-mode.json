@@ -1,0 +1,96 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-godaddy-builder",
+  "version": "1.0.0",
+  "platform": "godaddy-builder",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "godaddy-builder.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-godaddy-builder.json",
+  "sourceUrlKey": "GODADDY_SITE_URL",
+  "sourceApi": "mysimplestore",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "GET /api/taxonomies/{id}/taxons",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "GET /api/v2/products/{slug}",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "GET /api/v2/products?taxon_permalink={permalink}",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "orders",
+    "customers",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "shipping",
+    "taxes",
+    "cms-pages",
+    "blog",
+    "product-tags",
+    "subscriptions-and-memberships"
+  ],
+  "excludedCapabilities": {
+    "orders": "commerce.orders",
+    "customers": "crm.contact",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "commerce.product-reviews",
+    "shipping": "commerce.shipping-rate",
+    "taxes": "commerce.tax-settings",
+    "cms-pages": "source-scope.cms-pages",
+    "blog": "content.blog-post",
+    "product-tags": "source-scope.product-tags",
+    "subscriptions-and-memberships": "source-scope.subscriptions-and-memberships"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ],
+  "existingSite": true,
+  "extractRefusals": {
+    "CATALOG_TOO_LARGE": {
+      "preflight": [
+        "count",
+        "ceiling"
+      ]
+    },
+    "CATALOG_PAGE_SHORT": {
+      "extract": []
+    },
+    "CATALOG_PAGE_COUNT_MISMATCH": {
+      "extract": []
+    },
+    "CATALOG_CHANGED_DURING_READ": {
+      "extract": []
+    },
+    "CATALOG_DUPLICATE_PRODUCT": {
+      "extract": []
+    }
+  }
+}

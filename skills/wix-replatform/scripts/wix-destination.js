@@ -27,7 +27,7 @@ function usage() {
     '  node scripts/wix-destination.js ensure --project-dir <dir>',
     '',
     'Resolves the one destination for a new-site migration: asks for the site type when it is',
-    'missing, delegates Headless to wix-headless-scaffold.js, creates a Studio/Harmony site',
+    'missing, delegates Headless to wix-headless-scaffold.js, creates a Harmony or Studio 2 site',
     'through the API, verifies its editor and that it is unpublished, and records',
     'orchestration/destination.json. Never publishes, unpublishes or deletes a site, and never',
     'repeats a create whose outcome is unknown.',

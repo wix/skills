@@ -7,8 +7,9 @@ description: Runs the bounded deterministic public Shopify catalog quick-import 
 
 Use only when the router selected this resource for `managementImportMode=quick` and the
 source probe identified `shopify` with high confidence. This adapter imports only the catalog
-entity graph declared in `quick-mode.json`: public products, collections, product tags, product
-media, variants, and collection membership. It reads them through the store's **tokenless
+entity graph declared in `quick-mode.json`: public products, collections, product
+media, variants, and collection membership. Product tags are read but not created on Wix: they are saved
+per product in `quick-mode/deferred-product-tags.json` for a standard import to add. It reads them through the store's **tokenless
 Storefront GraphQL API** (`POST /api/<storefrontApiVersion>/graphql.json`, no access token) at the
 API version pinned in `quick-mode.json`. One paginated product query carries each product's
 variants, images, and collection memberships, so a store with thousands of collections still
@@ -39,13 +40,18 @@ capability); re-run `plan` to fix any of these. The summary carries `sourceCover
 
 `preflight` also reads the storefront's `localization` (country, its currency, and language) once,
 best effort, and `plan` writes it to `discovery/source-locale.json` (adapter `quick-shopify`).
-The storefront API has no time zone, and its country is the storefront's market rather than the store's location,
-so the site keeps its own zone (an `unknown` row with an `unresolved` inference) and it is confirmed at cutover,
-never asked.
-A failed read leaves every regional value `unknown` and never blocks the plan.
+The storefront API has no time zone, and its country is the storefront's market rather than the store's location.
+`preflight` also reads the shop's public `/meta.json` once, best effort, for the store's own country and city.
+`plan` records the zone of a one-zone country, or the country's zone named after the store city (Halifax,
+Canada → `America/Halifax`), as an inference that setup applies and the cutover confirms. Anything else
+(no match, a failed read) keeps the site's own zone (an `unknown` row with an `unresolved` inference), confirmed
+at cutover. The time zone is never asked, and never looked up by hand.
+Neither read blocks the plan: a failed location read keeps the site's zone; a failed localization
+read leaves its currency, language and locale `unknown`.
 
-Setup does block until all four locale values are known. For any value the storefront does not
-expose, ask the merchant and edit that field in `discovery/source-locale.json` to
+Setup requires the currency, language and locale; an unresolved time zone keeps the site's zone.
+For any other value the storefront does not expose, ask the merchant and edit that field in
+`discovery/source-locale.json` to
 `{"state":"supplied","value":"<validated value>","evidence":"merchant input","suppliedBy":"<operator>"}`.
 Then re-run `plan` and setup. The shared writer preserves a valid supplied value when the new
 public capture is still unknown; never substitute a Wix default or guess.
@@ -71,7 +77,8 @@ Records are normalized to the storefront-JSON row shape the import consumes (num
 `body_html`, `variants[].option1..3`, `variants[].available`, `images[].src`), so crosswalks keyed
 by Shopify id stay valid across adapter versions. A dry run writes only
 `execution/dry-run-completion-report.json`, `execution/dry-run-final-report.md`,
-`execution/dry-run-inventory-report.json` and `execution/dry-run-category-capacity.json`; it
+`execution/dry-run-inventory-report.json`, `execution/dry-run-category-capacity.json` and
+`execution/dry-run-product-times.json`; it
 never creates or changes a live artifact (the live completion, final and inventory reports, the
 crosswalk, the limit-recovery log, the capacity file, the import-started marker or a re-check
 file), so the router still sends the project to the live import afterwards.
@@ -98,16 +105,16 @@ collapsed to a different product shape.
 Quick mode maps each public Shopify variant's `available` boolean to untracked `inStock`. A variant is in stock
 unless the source says it is sold out: a missing or non-boolean value is imported in stock and listed as a
 `stock-assumed-in-stock` recovery for the merchant to check.
-Products created with the standalone endpoint are followed by shared inventory reconciliation.
-Match returned variants by their option/choice identities, not response order or SKU. On
-resume, keep the product crosswalk and reconcile stock for existing products too.
+Products are written by the shared quick product writer (`rp-quick-runtime/lib/quick-products.js`): batched
+creates with each variant's stock inline. Quick mode does not read stock back or write it again: the
+create applies it (a standard import checks stock against the store). Match returned variants by their
+option/choice identities, not response order or SKU. On resume, keep the product crosswalk.
 
 A product that exists on the destination with uniquely correlated variants but fails a field
 read-back (for example a description fragment Wix dropped) is still reported as skipped and
 listed in the summary's `writtenUnverified.product` (`sourceId`, `targetId`, `name`,
-`failedFields`), but its stock is reconciled and its category memberships are written: both
-depend only on product and variant identity, and a for-sale item must not be left with the wrong
-stock because of an unrelated field. The run stays `partial` and the final report lists each such
+`failedFields`), but it keeps the stock sent with it and its category memberships are written:
+both depend only on product and variant identity. The run stays `partial` and the final report lists each such
 product under "Products to check". A product whose variants do not correlate one-to-one gets no
 stock and no category link, and is reported as a gap.
 
@@ -121,17 +128,23 @@ report, then the receipt `quick-mode/reverification.json` — so a crash at any 
 the next routing step without re-reading Wix. Once the receipt matches the request the same
 request never routes again; a later fix needs a new request.
 
-The post-create read retries a transient 404 briefly (the product can be unreadable for a moment
-after its create); a failed create is never retried inline, because resume reuses it by slug.
+The batch create returns the created products, and each is checked against what was sent from that
+answer; no created product is read again. Its stock state in that answer is not compared (Wix applies
+the inline stock just after it answers). A product the answer does not carry, or one
+an earlier run wrote, is read (eight at a time, retrying a transient 404 briefly). When Wix refuses a
+whole batch and names the products that caused it, only those are skipped and the rest is sent again
+at once; a refusal that names none is split in halves. A failed create is never retried inline,
+because resume reuses it by slug. Collections are created one at a time (they share one category tree,
+and parallel creates race on it); collection memberships go
+through the same writer's link step.
 
-`state/inventory-report.json` accounts for all extracted variants (including gaps) and
-requires default-location Inventory and Catalog read-back before completion. An inventory
-failure leaves the quick completion report partial even when all product IDs exist.
+`state/inventory-report.json` accounts for all extracted variants: each written variant as
+`sent_with_create` (`checked: false`), and the variants of products that were not written as gaps,
+which leave the quick completion report partial.
 An empty inventory census is `no-data` with `complete:false`; an extraction count that
 differs from its manifest blocks before writes. Dry runs write a separate simulated
 inventory report and cannot complete or overwrite a live inventory checkpoint.
 
 Setup scope: the quick setup router verifies the normal setup receipt (including required
 notification protection and Stores provisioning). Its deterministic setup plan does not
-run an inventory write canary. Do not report inventory create/update grants as preverified
-from that receipt; a denied inventory write remains partial in the persisted stock report.
+run an inventory write canary. Do not report inventory grants as preverified from that receipt.

@@ -117,7 +117,16 @@ const STAGES = [
 const STAGE_OUTCOMES = ['passed', 'halted', 'failed', 'skipped'];
 const TERMINAL_STATES = ['completed', 'halted_needs_user', 'failed', 'abandoned_by_user'];
 const SEVERITIES = ['blocking', 'degraded', 'cosmetic', 'info'];
-const SOURCE_PLATFORMS = ['wordpress', 'woocommerce', 'shopify', 'csv', 'other'];
+// Every platform a run can read, quick or standard. A platform missing here is not a cosmetic
+// gap: dims validation refuses the whole start call, so the run reports nothing at all to BI.
+// Derived, never hand-kept: the registry's supported platforms, every quick adapter (which adds
+// readers that are not registry platforms, such as pagedata), and `other`.
+const SOURCE_PLATFORMS = Object.freeze([...new Set([
+  ...require('../../../source-platforms/index.js').platforms
+    .filter((platform) => platform.support.quick || platform.support.standard).map((platform) => platform.id),
+  ...require('../../../lib/quick-platforms.js').platforms(),
+  'other',
+])]);
 const DELIVERY_MODES = ['management', 'website', 'management_and_website'];
 const DESTINATION_STRATEGIES = ['new_site', 'existing_site'];
 const OPERATOR_ACCEPTANCE = ['accepted', 'rework_needed', 'rejected', 'unknown'];
@@ -3177,6 +3186,7 @@ function status(projectDir) {
 module.exports = {
   TELEMETRY_SCHEMA_VERSION,
   STAGES,
+  SOURCE_PLATFORMS,
   STAGE_OUTCOMES,
   TERMINAL_STATES,
   SEVERITIES,

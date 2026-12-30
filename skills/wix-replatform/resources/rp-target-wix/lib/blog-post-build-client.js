@@ -23,7 +23,7 @@ function createBlogBuildClient(wix, { fetchPage, fetchImage } = {}) {
       const response = await wix.send(writers.buildUpdateBuildDraftPostRequest(id, projection));
       return unwrap(response, 'draftPost');
     },
-    async publishDraft(id) { return writers.publishDraftPost(wix, id); },
+    async publishDraft(id, { memberId } = {}) { return writers.publishDraftPost(wix, id, { memberId }); },
     async getDraft(id) { return unwrap(await wix.send(writers.buildBlogBuildReadRequest(readUrl('draft-posts', id))), 'draftPost'); },
     async getPost(id) { return unwrap(await wix.send(writers.buildBlogBuildReadRequest(readUrl('posts', id))), 'post'); },
     async listDrafts({ cursor } = {}) {

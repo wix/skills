@@ -96,7 +96,10 @@ function matchesInventory(item, inventory) {
 
 // Catalog is a separate event-driven projection of default-location inventory.
 // Check exact variant IDs even on no-write reruns; never rewrite stock to force propagation.
-async function verifyCatalogInventory(wix, rows, { verifyAttempts = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+// `catalogProducts` (Map productId -> product read earlier by the caller) saves the read for a product
+// none of whose rows this call wrote: when that earlier read carries every variant's inventoryStatus
+// and confirms every row, it is the answer. Anything else reads the product as usual.
+async function verifyCatalogInventory(wix, rows, { verifyAttempts = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), catalogProducts = null } = {}) {
   const groups = new Map();
   for (const row of rows) {
     if (!['reconciled', 'created', 'updated'].includes(row.outcome)) continue;
@@ -108,10 +111,12 @@ async function verifyCatalogInventory(wix, rows, { verifyAttempts = 3, sleep = (
   async function worker() {
     while (index < pending.length) {
       const [productId, entries] = pending[index++];
+      const earlier = catalogProducts && catalogProducts.get(productId);
+      let useEarlier = Boolean(earlier) && entries.every(({ inventoryOutcome }) => inventoryOutcome === 'reconciled')
+        && Array.isArray(earlier.variantsInfo?.variants) && earlier.variantsInfo.variants.every((variant) => variant && variant.inventoryStatus && typeof variant.inventoryStatus.inStock === 'boolean');
       for (let attempt = 0; attempt < verifyAttempts; attempt++) {
         try {
-          const response = await wix.send(require('./wix-writers').buildGetStoresProductRequest(productId));
-          const product = response && response.product;
+          const product = useEarlier ? earlier : (await wix.send(require('./wix-writers').buildGetStoresProductRequest(productId)))?.product;
           if (!product || product.id !== productId || !product.variantsInfo || !Array.isArray(product.variantsInfo.variants)) {
             throw new Error('Catalog read omitted the expected product/variants');
           }
@@ -132,8 +137,11 @@ async function verifyCatalogInventory(wix, rows, { verifyAttempts = 3, sleep = (
             else row.error = 'Catalog variant availability does not confirm default-location inventory';
           }
           if (entries.every(({ row }) => row.catalogVerification.status === 'verified')) break;
+          // The earlier read did not confirm every row: read the product now, without a wait.
+          if (useEarlier) { useEarlier = false; attempt -= 1; continue; }
         } catch (error) {
           if (wixAuth.isRunInterruption(error)) throw error;
+          if (useEarlier) { useEarlier = false; attempt -= 1; continue; }
           for (const { row } of entries) Object.assign(row, { outcome: 'unverified', error: error.message, catalogVerification: { status: 'unverified' } });
         }
         if (attempt + 1 < verifyAttempts) await sleep(500 * (attempt + 1));
@@ -179,7 +187,7 @@ async function persistInventoryReport(file, report) {
 
 // Input IDs come from the product/variant crosswalk, including products created on earlier runs.
 // Query and verify even after inline product/inventory create; a product receipt isn't stock proof.
-async function reconcileInventory(wix, input, { locationId, gaps = [], expectedCount, verifyAttempts = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+async function reconcileInventory(wix, input, { locationId, gaps = [], expectedCount, verifyAttempts = 3, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), catalogProducts = null } = {}) {
   if (!Array.isArray(input) || !Array.isArray(gaps)) throw new Error('Inventory rows and gaps must be arrays');
   if (!Number.isInteger(expectedCount) || expectedCount < 0 || expectedCount !== input.length + gaps.length) {
     throw new Error('Inventory rows and gaps must account for the explicit source-variant expectedCount');
@@ -242,7 +250,7 @@ async function reconcileInventory(wix, input, { locationId, gaps = [], expectedC
       if (attempt + 1 < verifyAttempts) await sleep(250 * (attempt + 1));
     }
   }
-  if (isDefault) await verifyCatalogInventory(wix, rows, { verifyAttempts, sleep });
+  if (isDefault) await verifyCatalogInventory(wix, rows, { verifyAttempts, sleep, catalogProducts });
   else for (const row of rows) row.catalogVerification = { status: 'not-applicable', reason: 'non-default-location' };
   return buildInventoryReport(rows, gaps);
 }

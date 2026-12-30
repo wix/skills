@@ -5,7 +5,8 @@ description: Publish and guide the local Migration review after import without i
 
 # Migration review
 
-Use this resource only after backend completion artifacts are available. It owns the first
+Use this resource only after backend completion artifacts are available, and never for a quick
+import (quick mode has no Migration review; it is complete once aggregate finalization passes). It owns the first
 post-import preparation step. It does not execute source catch-up, DNS, notifications,
 payments, or any Move to Wix policy.
 
@@ -124,3 +125,6 @@ and accepted consequences. This operation requires a stable request ID, binding 
 state version; it commits the recap under the same lock as other mutations. Read it back with
 `handoff`. Its consumer has `status: deferred`; it contains no `readyForMove` claim and changes
 no move state. Tell the operator that Move to Wix integration remains deferred.
+
+After the first recap, run `node scripts/makeover-offer.js <projectDir>` and act on it as `../rp-makeover/` says. The
+review's own tasks come first; the offer is not a task.

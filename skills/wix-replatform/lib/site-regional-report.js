@@ -39,6 +39,18 @@ function promptTimeZone({ project, run, siteId, requestId, value }) {
   return `Requires Import Operator. Resume migration ${project}/${run} for destination ${siteId}. The Cutover Operator confirmed the site time zone (${value}, or the zone they set instead). Acknowledge user action ${requestId}, regenerate the completion report, and verify site-locale-time-zone-unconfirmed is absent. If confirmation is missing, record nothing and leave the action open.`;
 }
 
+function timeZoneReason(subject) {
+  switch (subject.basis) {
+    case 'single-zone-country': return 'picked from the store country';
+    case 'store-city-zone':
+      if (subject.city) return `picked from the store city ${subject.city}`;
+      break;
+    case 'country-zone-matching-offset': return 'picked from the store country and its fixed offset';
+    case 'unresolved': return 'none could be picked, so the site kept its own zone';
+  }
+  return 'the zone was inferred from the source store';
+}
+
 function promptLocale({ project, run, siteId, requestId }) {
   return `Requires Import Operator. Resume migration ${project}/${run} for destination ${siteId}. The Cutover Operator confirmed the site language and regional format (or set others). Acknowledge user action ${requestId}, regenerate the completion report, and verify site-locale-language-unconfirmed is absent. If confirmation is missing, record nothing and leave the action open.`;
 }
@@ -102,6 +114,7 @@ function regionalReportRows(projectDir) {
     for (const field of core.SETTINGS) {
       if (sr.settingValue(source, field) !== null) continue;
       if (field === 'timeZone' && sr.keepsSiteTimeZone(source)) continue; // site zone kept; the confirm task below covers it
+      if (field === 'currency' && core.quickPlanWritesNoMoney(projectDir)) continue; // nothing priced was written
       operatorActions.push({
         code: 'site-locale-not-ready', severity: 'high', entity: `site/locale:${field}`, affectedCount: tasks.length || null,
         deadlineReason: 'before any entity import',
@@ -176,7 +189,7 @@ function regionalReportRows(projectDir) {
     operatorActions.push({
       code: 'site-locale-time-zone-unconfirmed', severity: 'medium', entity: 'site/locale:timeZone', affectedCount: null,
       deadlineReason: 'before launch',
-      action: `Cutover Operator: confirm the site time zone ${request.subject.value} in Business Manager > Settings > Language & region (the source store had no named zone; ${request.subject.basis === 'single-zone-country' ? 'picked from the store country' : request.subject.basis === 'unresolved' ? 'none could be picked, so the site kept its own zone' : 'picked from the store country and its fixed offset'}). Change it there if it is wrong. ${promptTimeZone({ project, run, siteId, requestId: request.requestId, value: request.subject.value })}`,
+      action: `Cutover Operator: confirm the site time zone ${request.subject.value} in Business Manager > Settings > Language & region (the source store had no named zone; ${timeZoneReason(request.subject)}). Change it there if it is wrong. ${promptTimeZone({ project, run, siteId, requestId: request.requestId, value: request.subject.value })}`,
     });
   }
 

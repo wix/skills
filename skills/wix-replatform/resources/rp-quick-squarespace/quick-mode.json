@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-squarespace",
+  "version": "1.2.0",
+  "platform": "squarespace",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "squarespace.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-squarespace.json",
+  "sourceUrlKey": "SQUARESPACE_SITE_URL",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "/<store-collection>?category=<name>",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "blog_category",
+      "route": "/<blog-collection>?format=rss",
+      "target": "blog/category",
+      "dependsOn": []
+    },
+    {
+      "id": "post",
+      "route": "/<blog-collection>?format=rss",
+      "target": "blog/post",
+      "dependsOn": [
+        "blog_category"
+      ]
+    },
+    {
+      "id": "product",
+      "route": "/<store-collection>/<item>",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores",
+    "blog"
+  ],
+  "excluded": [
+    "product-tags",
+    "customers",
+    "members",
+    "orders",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "comments",
+    "pages",
+    "navigation",
+    "forms",
+    "donations",
+    "scheduling",
+    "subscriptions-and-memberships",
+    "digital-download-files",
+    "draft-and-password-protected-content"
+  ],
+  "excludedCapabilities": {
+    "product-tags": "source-scope.product-tags",
+    "customers": "crm.contact",
+    "members": "identity.member",
+    "orders": "commerce.orders",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "source-scope.product-reviews",
+    "comments": "content.comments",
+    "pages": "source-scope.pages",
+    "navigation": "source-scope.navigation",
+    "forms": "source-scope.forms",
+    "donations": "source-scope.donations",
+    "scheduling": "source-scope.scheduling",
+    "subscriptions-and-memberships": "source-scope.subscriptions-and-memberships",
+    "digital-download-files": "source-scope.digital-download-files",
+    "draft-and-password-protected-content": "source-scope.draft-and-password-protected-content"
+  },
+  "setupOperations": [
+    "blog-fallback-author",
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ]
+}

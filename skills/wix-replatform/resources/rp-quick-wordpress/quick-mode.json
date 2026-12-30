@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-wordpress",
+  "version": "1.1.0",
+  "platform": "wordpress",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "wp.posts"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-mode.json",
+  "sourceUrlKey": "WP_BASE_URL",
+  "entities": [
+    {
+      "id": "blog_category",
+      "route": "/wp-json/wp/v2/categories",
+      "target": "blog/category",
+      "dependsOn": []
+    },
+    {
+      "id": "blog_tag",
+      "route": "/wp-json/wp/v2/tags",
+      "target": "blog/tag",
+      "dependsOn": []
+    },
+    {
+      "id": "post",
+      "route": "/wp-json/wp/v2/posts",
+      "target": "blog/post",
+      "dependsOn": [
+        "blog_category",
+        "blog_tag"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "blog"
+  ],
+  "excluded": [
+    "pages",
+    "comments",
+    "custom-post-types",
+    "users",
+    "navigation",
+    "products",
+    "plugin-data",
+    "draft-private-password-protected-content",
+    "unreferenced-media"
+  ],
+  "excludedCapabilities": {
+    "pages": "source-scope.pages",
+    "comments": "content.comments",
+    "custom-post-types": "source-scope.custom-post-types",
+    "users": "identity.member",
+    "navigation": "source-scope.navigation",
+    "products": "commerce.products",
+    "plugin-data": "source-scope.plugin-data",
+    "draft-private-password-protected-content": "source-scope.draft-private-password-protected-content",
+    "unreferenced-media": "source-scope.unreferenced-media"
+  },
+  "setupOperations": [
+    "blog-fallback-author"
+  ]
+}

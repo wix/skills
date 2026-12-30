@@ -60,29 +60,49 @@ applies the user's selection before it resumes:
 The `setup-author` command is a setup step: it idempotently creates the dedicated fallback
 Blog member and records only its ID as `WIX_BLOG_FALLBACK_MEMBER_ID`. It uses the shared
 `rp-target-wix` writer runtime and sends no email. The import entrypoint requires normal setup
-verification and that setup-provisioned value before creating posts.
+verification and that setup-provisioned value before creating posts. Store categories are created one at a time (they share one category tree), and up to
+eight blog posts are written at once; each post still converts, creates its draft and publishes in that order.
 
-A dry run (`--dry-run`) writes only `execution/dry-run-completion-report.json` and
-`execution/dry-run-final-report.md` (plus the shared client's dry-run request capture). It never
+A dry run (`--dry-run`) writes only `execution/dry-run-completion-report.json`,
+`execution/dry-run-final-report.md`, `execution/dry-run-inventory-report.json` and
+`execution/dry-run-product-times.json` (plus the shared client's dry-run request capture). It never
 creates or changes a live artifact: the live completion and final reports, the crosswalk, the
 limit-recovery log, the import-started marker, or the post audit log
 `logs/quick-mode-audit.ndjson`. The router therefore still sends the project to the live import
 after a dry run.
 
-A standalone product create writes no stock record, and Wix shows such a product out of stock. After creating a product
-(or on a resume, for a product whose stock is not yet confirmed) the adapter reads it back and writes its stock in one bulk
-reconcile: a product is in stock unless the store says `is_in_stock: false`. Stock that cannot be confirmed makes the import
-`partial` and is listed in `state/inventory-report.json`.
+Products are written by the shared quick product writer (`rp-quick-runtime/lib/quick-products.js`), the same way as
+Shopify's: batched creates that return the created products, every field checked from that answer (each product's links sent as soon as it is confirmed), category links checked per category (remembered as
+`product_category_link`), and stock sent with each create and not checked afterwards. Two source products with the same slug each get their source id
+appended (`<slug>-<id>`) before the writer sees them. Each product's stock goes with its create: a product is in stock unless
+the store says `is_in_stock: false`. The variants of a product that was not written are gaps in
+`state/inventory-report.json` and make the import `partial`. A product whose read-back differs from what was sent (often a shortened description) is listed
+in `writtenUnverified.product` and under "Products to check"; a category link Wix refuses is listed in
+`skipped.product_category_link`. Both make the run `partial`.
+
+**Options.** A product with sizes or colors gets the same choices on Wix, in the store's order, each with its own
+price, sale price, SKU and stock. When any product has options, `extract` makes one more public read
+(`/wp-json/wc/store/v1/products?type=variation`, 100 a page) and saves it as `data/source-extract/product_variation.ndjson`.
+A variation that says "Any" for an option is written once for each of that option's choices; where two variations give the same
+combination, the one that names more choices wins, then the first listed. A product whose options cannot be carried over (more
+than 6 options, 100 choices in one option or 1,000 combinations, a choice with no readable price, no choice the store
+shows, or choices it lists inconsistently) is written with one price and nothing to choose, and named with the reason in the closing review and in
+`execution/quick-limit-recoveries.ndjson` as `woocommerce_options_not_imported`: the merchant adds its options in the Wix product
+before going live. Not carried: a photo per choice, and options a plugin adds.
+
+**No price.** A product, or one of its choices, that has no price and cannot be bought in the store is written with the product
+hidden, and named as `zero_price_hidden` in the closing review: the merchant prices it and shows it before going live.
 
 The import fits the source into Wix's limits instead of stopping on the first refusal. Every loss is written to
 `execution/quick-limit-recoveries.ndjson` and the final report; nothing under a limit changes:
 
-- **Product tags.** A site holds a limited number of product tags. Tags a product uses are created first. Once Wix
-  answers `TAGS_REACHED_LIMIT`, every tag not already on the site is left out, listed in `skipped.product_tag` and
-  under "Product tags not created" in the final report, and the import goes on; products keep the tags that exist.
+- **Product tags.** Read from the source but not created on Wix: each product's tag names are saved in
+  `quick-mode/deferred-product-tags.json`, products are sent without tags, and the final report says a standard
+  import adds them. No product-tag request is sent.
 - **Product descriptions.** The short and long descriptions are sent joined. When the joined HTML is over 16,000
   characters or its text over Wix's 10,000-byte cap, it is trimmed from the end (never mid-tag) and recorded.
 - **Blog posts.** A post keeps its first 30 tags and first 10 categories (duplicates removed first), and an excerpt
   over 500 characters is cut at the last whole word. The post itself is imported.
+- **Blog categories.** A description over 500 characters is cut at the last whole word, and the cut is recorded.
 
 Any other refusal still stops the import.

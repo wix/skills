@@ -195,7 +195,7 @@ function setAsideEntity(suggestion, records, { entityName, sourceFile, header, o
   return projected;
 }
 
-function prefillEntity(suggestion, records, { entityName = suggestion.doc.sourceEntity, sourceFile = null, sourceDigest = null, header = {}, operatorRows = [] } = {}) {
+function prefillEntity(suggestion, records, { entityName = suggestion.doc.sourceEntity, sourceFile = null, sourceDigest = null, header = {}, operatorRows = [], operatorChoices = [] } = {}) {
   const doc = suggestion.doc;
   if (doc.setAside && records.length) return setAsideEntity(suggestion, records, { entityName, sourceFile, header, operatorRows });
   const replaced = new Set(operatorRows.map((d) => d.id));
@@ -269,7 +269,7 @@ function prefillEntity(suggestion, records, { entityName = suggestion.doc.source
     fieldMappingStatus: 'resolved',
     discoveryCoverage: coverage,
     fieldMappings,
-    ...(suggestion.entityChoices.length ? { choices: clone(suggestion.entityChoices) } : {}),
+    ...(suggestion.entityChoices.length ? { choices: suggestion.entityChoices.map((c) => clone(operatorChoices.find((own) => own.name === c.name) || c)) } : {}),
   };
   const errors = contract.validateEntity(entity);
   const projected = errors.length ? entity : contract.projectEntity(entity);
@@ -347,7 +347,9 @@ function prefillProject(projectDir, { platform = 'woocommerce', plan = null, ent
     const existing = plan ? contract.entityRows(plan).find((row) => row.sourceEntity === entity) : null;
     const header = existing ? Object.fromEntries(Object.entries(existing).filter(([k]) => !['fieldMappings', 'fieldDispositions', 'verificationMappings', 'discoveryCoverage', 'prefill', 'choices', 'fieldMappingStatus', 'limitation'].includes(k))) : {};
     const runRows = existing ? (existing.fieldMappings || []).filter(isRunRow) : [];
-    out.push(prefillEntity(suggestion, source.records, { sourceFile: source.file, sourceDigest: source.digest, header, operatorRows: runRows }));
+    out.push(prefillEntity(suggestion, source.records, { sourceFile: source.file, sourceDigest: source.digest, header, operatorRows: runRows,
+      // An entity choice the operator changed survives a re-run, like an operator row.
+      operatorChoices: (Array.isArray(existing?.choices) ? existing.choices : []).filter((c) => c?.decidedBy === 'operator') }));
   }
   return out;
 }

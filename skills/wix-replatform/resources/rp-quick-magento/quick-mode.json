@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 1,
+  "id": "quick-magento",
+  "version": "1.1.0",
+  "platform": "magento",
+  "minimumProbeConfidence": "high",
+  "requiredProbeStrategies": [
+    "magento.html_markers"
+  ],
+  "publicAuth": "none",
+  "crosswalk": "state/crosswalk/quick-magento.json",
+  "sourceUrlKey": "MAGENTO_SITE_URL",
+  "sourceApi": "storefront-graphql-tokenless",
+  "entities": [
+    {
+      "id": "product_category",
+      "route": "POST /graphql categories(filters:{} pageSize:50 currentPage:N)",
+      "target": "stores/category",
+      "dependsOn": []
+    },
+    {
+      "id": "product",
+      "route": "POST /graphql products(filter:{} pageSize:20 currentPage:N sort:{name:ASC})",
+      "target": "stores/product",
+      "dependsOn": [
+        "product_category"
+      ],
+      "auxiliaryTargets": [
+        "stores/inventory-item"
+      ]
+    },
+    {
+      "id": "product_category_link",
+      "route": "products(...).categories in the product query; no per-category requests",
+      "target": "stores/category-membership",
+      "dependsOn": [
+        "product_category",
+        "product"
+      ]
+    }
+  ],
+  "requiredWixCapabilities": [
+    "stores"
+  ],
+  "excluded": [
+    "product-tags",
+    "category-nesting",
+    "customers",
+    "members",
+    "orders",
+    "carts",
+    "discounts",
+    "gift-cards",
+    "product-reviews",
+    "blog",
+    "cms-pages",
+    "navigation",
+    "shipping",
+    "taxes",
+    "payments",
+    "inventory-sources-and-quantities",
+    "customer-groups",
+    "wishlists",
+    "downloadable-files",
+    "store-views-other-than-the-one-read",
+    "bundle-and-grouped-products",
+    "draft-and-disabled-content"
+  ],
+  "excludedCapabilities": {
+    "product-tags": "source-scope.product-tags",
+    "category-nesting": "source-scope.category-nesting",
+    "customers": "crm.contact",
+    "members": "identity.member",
+    "orders": "commerce.orders",
+    "carts": "source-scope.carts",
+    "discounts": "commerce.coupons",
+    "gift-cards": "commerce.gift-cards",
+    "product-reviews": "commerce.product-reviews",
+    "blog": "content.blog-post",
+    "cms-pages": "source-scope.cms-pages",
+    "navigation": "source-scope.navigation",
+    "shipping": "commerce.shipping-rate",
+    "taxes": "commerce.tax-settings",
+    "payments": "commerce.order-payments",
+    "inventory-sources-and-quantities": "commerce.inventory",
+    "customer-groups": "source-scope.customer-groups",
+    "wishlists": "source-scope.wishlists",
+    "downloadable-files": "source-scope.downloadable-files",
+    "store-views-other-than-the-one-read": "source-scope.store-views-other-than-the-one-read",
+    "bundle-and-grouped-products": "source-scope.bundle-and-grouped-products",
+    "draft-and-disabled-content": "source-scope.draft-and-disabled-content"
+  },
+  "setupOperations": [
+    "clear-install-seeded-catalog",
+    "apply-deferred-product-tags"
+  ]
+}

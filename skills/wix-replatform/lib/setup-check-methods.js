@@ -9,7 +9,6 @@ const SETUP_CHECK_METHODS = Object.freeze({
   INSTALL_RESPONSE: 'install-response',
   EXTENDED_FIELD_VERIFICATION: 'extended-field-verification',
   COLLECTION_READ: 'collection-read',
-  CATALOG_VERSION_READ: 'catalog-version-read',
   MEMBER_READ: 'member-read',
   MEMBER_CREATE_RESPONSE: 'member-create-response',
   REFERENCE_READ_BACK: 'reference-read-back',

@@ -9,10 +9,7 @@ const clients = new WeakMap();
 const projects = new Map();
 const finishedRuns = new WeakMap();
 let processMark;
-const adapters = Object.freeze({
-  'quick-woocommerce': '../resources/rp-quick-woocommerce/quick-mode.json',
-  'quick-shopify': '../resources/rp-quick-shopify/quick-mode.json',
-});
+const quickPlatforms = require('./quick-platforms.js');
 function fail(code) { throw Object.assign(new Error(code), { code }); }
 function digest(bytes) { return crypto.createHash('sha256').update(bytes).digest('hex'); }
 function read(projectDir, name) { return JSON.parse(fs.readFileSync(path.join(projectDir, name), 'utf8')); }
@@ -59,8 +56,14 @@ function bindSetupStep(run, stepId) {
   if (!step) fail('SETUP_STEP_UNKNOWN');
   return issue('setup-step', ctx, { stepId, step });
 }
-// The extra targets a quick adapter's product entity may write: Shopify its tags and stock, WooCommerce its stock.
-const QUICK_PRODUCT_AUXILIARY = Object.freeze({ 'quick-shopify': ['stores/product-tag', 'stores/inventory-item'], 'quick-woocommerce': ['stores/inventory-item'] });
+// The one list a quick adapter may not write itself. Everything else about an adapter -- that it
+// exists, where it lives, what it reads, where its crosswalk goes -- is discovered from its own
+// `quick-mode.json`. This is not: it is the grant for writing somewhere BEYOND the entity's own
+// target, so it needs a second signature outside the contract that asks for it. Two lines per
+// adapter, reviewed by a person, and `validateQuickContract` refuses a contract that claims more.
+// The extra targets a quick adapter's product entity may write: stock for every adapter here,
+// Shopify tags, and Media Manager files for rendered-store images whose URLs Wix must not fetch.
+const QUICK_PRODUCT_AUXILIARY = Object.freeze({ 'quick-shopify': ['stores/product-tag', 'stores/inventory-item'], 'quick-woocommerce': ['stores/inventory-item'], 'quick-squarespace': ['stores/inventory-item'], 'quick-weebly-square-online': ['stores/inventory-item'], 'quick-godaddy-builder': ['stores/inventory-item'], 'quick-duda': ['stores/inventory-item'], 'quick-magento': ['stores/inventory-item'], 'quick-csv': ['stores/inventory-item'], 'quick-pagedata': ['stores/inventory-item'], 'quick-lovable': ['stores/inventory-item', 'media/media-file'], 'quick-base44': ['stores/inventory-item', 'media/media-file'] });
 function validateQuickContract(contract) {
   const ids = new Set((contract.entities || []).map(entity => entity.id));
   if (ids.size !== contract.entities?.length) fail('quick_contract_invalid');
@@ -71,9 +74,10 @@ function validateQuickContract(contract) {
   return contract;
 }
 function startQuickRun(input) {
-  if (!input || input.contract || !Object.hasOwn(adapters, input.adapterId)) fail('QUICK_ADAPTER_UNREGISTERED');
+  const adapter = input && !input.contract ? quickPlatforms.byAdapterId(input.adapterId) : null;
+  if (!adapter) fail('QUICK_ADAPTER_UNREGISTERED');
   const ctx = context(input);
-  const contract = validateQuickContract(JSON.parse(fs.readFileSync(path.resolve(__dirname, adapters[input.adapterId]), 'utf8')));
+  const contract = validateQuickContract(JSON.parse(fs.readFileSync(adapter.contractPath, 'utf8')));
   enter('quick');
   const run = issue('quick-run', { ...ctx, adapterId: input.adapterId, contract });
   finishedRuns.set(run, new Set()); return run;
@@ -125,4 +129,7 @@ function clientContext(client) { return clients.get(client) || null; }
 function projectContext(projectDir) { return inspect(projects.get(path.resolve(projectDir))); }
 module.exports = { startSetupRun, bindSetupStep, startQuickRun, bindQuickEntity, finishQuickEntity,
   bindQuickSetup, startDevProbe, startImportRun, bindTask, inspect, requireKind, fail, digest,
-  registerClient, clientContext, projectContext, validateQuickContract };
+  registerClient, clientContext, projectContext, validateQuickContract,
+  // Read-only views for the cross-gate test: which adapters can open a run, and the hand-kept
+  // grant that lets a product entity write beyond its own target.
+  quickAdapterIds: () => quickPlatforms.adapterIds(), QUICK_PRODUCT_AUXILIARY };

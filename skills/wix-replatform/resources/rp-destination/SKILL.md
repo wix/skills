@@ -1,6 +1,6 @@
 ---
 name: rp-destination
-description: Resolves, adopts, or creates the one destination site (Headless, Wix Studio or Wix Harmony) for a migration.
+description: Resolves, adopts, or creates the one destination site (Headless, Wix Studio 2 or Wix Harmony) for a migration.
 ---
 
 # rp-destination
@@ -24,19 +24,19 @@ node <skill>/scripts/wix-destination.js ensure --project-dir <projectDir>
 It prints a JSON outcome and never prints credentials:
 
 - `awaiting_site_type` — no `targetSiteType` is recorded. It raised the one required
-  site-type request (`headless`, `studio`, `harmony_store`, `harmony_bookings`,
+  site-type request (`headless`, `harmony_store`, `harmony_bookings`,
   `harmony_other`, `harmony` = "not sure, start blank", or `studio2`). In chat, ask that combined
   question once; in one-click, group it with the other missing intake; in `replatform`
   runs, end the turn — the request is the question. Record a chat answer with
   `orchestration-state.js decide --key targetSiteType --value <type> [--business-type
   store|bookings|other]`; a Harmony answer without a business type records `unknown`. Never
   ask a separate business-type question, never answer for the operator, and never turn a
-  generic "Editor" answer into Studio or Harmony. There is no default type, including in
+  generic "Editor" answer into Studio 2 or Harmony. There is no default type, including in
   one-click and backend-only runs.
-- `awaiting_editor_website_decision` — `management_and_website` with Studio/Harmony: the
+- `awaiting_editor_website_decision` — `management_and_website` with Harmony: the
   request explains that RePlatform has no automatic Editor website migration. The operator
   chooses backend only (scope becomes `management`) or a separate Editor website handoff.
-- `awaiting_account_confirmation` — before the first Studio/Harmony create, the request
+- `awaiting_account_confirmation` — before the first Harmony or Studio 2 create, the request
   names the account the Wix CLI is logged into and the site name. Relay it; never answer it
   for the operator. `confirm_account` binds that account; `switched_account` shows the
   account again after a login change. A login that differs from the confirmed account is
@@ -59,7 +59,7 @@ does not change how the site is created. Never invent details.
 What the coordinator does:
 
 - Holds `orchestration/destination.lock`, rechecks the receipt and `config/wix.env`, and
-  writes an attempt marker before any create. Studio and Harmony use their blank templates
+  writes an attempt marker before any create. Harmony uses its blank template
   through `POST /msm/v1/meta-site/create-from-template` with the Wix CLI account login.
   Studio 2 uses the same call; its blank template is looked up on every create and is never
   stored, and if it cannot be found nothing is created (no other template is ever used). A
@@ -69,8 +69,8 @@ What the coordinator does:
   `wix-headless-scaffold.js` (below).
 - Saves the returned metasite id in the receipt, checks that the response's owner is the
   confirmed login, then writes `WIX_SITE_ID` to `config/wix.env` (never over a different
-  value), mints a site-scoped Wix CLI credential, and verifies the editor (`WIX_STUDIO` /
-  `ODEDITOR`) and that the site is unpublished (published-URLs readback). Only a fresh
+  value), mints a site-scoped Wix CLI credential, and verifies the editor (`ODEDITOR` /
+  `STUDIO_TWO`) and that the site is unpublished (published-URLs readback). Only a fresh
   `unpublished` readback lets import continue: every rerun on a `verified` site repeats the
   readback, and the router sends setup/import back here (`destination_publication_recheck`)
   when the last readback is more than 10 minutes old.
