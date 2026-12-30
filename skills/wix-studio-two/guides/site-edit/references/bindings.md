@@ -5,7 +5,7 @@ A binding reads a **context** that a **provider** tag supplies, or calls a funct
 
 ## Find the provider
 
-- `site-component-catalog.json` lists each app's providers under `entries.contextProviders`, with the `hook` that reads the context, and its function libraries under `entries.functionLibraries` (both are only there, not in `component-catalog.md`). Bind to one the catalog lists, or to one built in `packages/site-code` ([context provider](../../editor-react-component/references/context-provider.md), [function library](../../editor-react-component/references/function-library.md)).
+- `site-component-catalog.json` lists each app's providers under `entries.contextProviders`, with the `hook` that reads the context, and its function libraries under `entries.functionLibraries` (both are only there, not in `component-catalog.md`). Bind to one the catalog lists, or to one built in `packages/site-code`. For site-code providers and libraries, use the [context provider guide](../../editor-react-component/references/context-provider.md) and [function library guide](../../editor-react-component/references/function-library.md).
 - Import them as the generator writes them:
 
   | What | Import |

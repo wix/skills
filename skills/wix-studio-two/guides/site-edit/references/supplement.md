@@ -11,7 +11,6 @@ Write these lines in `layout.css` and `style.css`; the examples leave them out.
 - `min-width: 0px` and `height: auto` on a container child.
 - `min-width: --spx(0)` on a BoxContainer’s InternalContainer; `min-height: 0px` on a BoxContainer that holds a row Stack.
 - `width: 100%` and `min-height: 0px` on a Section’s InternalContainer.
-- Stack `order` in JSX order.
 - In a one-column grid: each child’s `grid-row` / `grid-column` in JSX order.
 - Every Background’s layout rule, on every breakpoint.
 - The Page's rows, and the `grid-row` of its header, each Section in JSX order, and its footer.
@@ -58,7 +57,6 @@ Authoring and preserving bindings: [Bindings and context](bindings.md).
 ## Known limits
 
 - A row Stack inside a column Stack is drawn as a column in preview, though it saves correctly. Report it if you see it.
-- The export’s own build check S2-STACK-001 rejects a `max-content` Stack child, which the save accepts; that build error alone does not block the save.
 - Use any catalog component the design calls for; run `yarn lint` and `yarn tsc` ([validate](../playbooks/save-and-verify.md#validate-local-files)), and report the import result.
 - Mobile auto-arrangement: [responsive](responsive.md#mobile-auto-arrangement).
 - An animation whose `key` is a Section plays on Wix but not in the local preview, which wraps only components in `<interact-element>`; an animation on a component inside the Section plays in both.

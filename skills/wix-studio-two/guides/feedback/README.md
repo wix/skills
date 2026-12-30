@@ -1,5 +1,5 @@
 ---
-name: origami-feedback
+name: feedback
 description: Reports Origami friction to Wix when Origami (the `wix origami` CLI, lint, import, export, a component or an Origami skill) blocked you, failed more than once, forced a costly workaround, or gave wrong or missing guidance, and shares a non-obvious shortcut you found. Read it before you send a report: it defines the report's fields. Use once per distinct problem, as soon as you are past it or before you stop when blocked, and again for a problem you reported once you find what worked.
 ---
 
@@ -21,7 +21,7 @@ Send it as soon as you are past the problem, and before you stop if you give up 
 
 Never put these in a report: credentials, tokens, cookies, signed URLs, the user's name, email or other personal data, the user's prompt, or site content beyond the file paths and element ids that show the problem. Write the fields in your own words, and quote only the exact error lines in `evidence`. Leave out the Origami CLI, skills and lint versions and the site id: the CLI adds them.
 
-From the site root, pipe the report as one JSON object on stdin, with no flags, and send every field the example shows, except those a shortcut leaves out (see `kind`):
+From the site root, pipe the report as one JSON object on stdin, with no flags except a `--skill-name` that the skill you follow tells you to add, and send every field the example shows, except those a shortcut leaves out (see `kind`):
 
 ```bash
 wix origami feedback <<'EOF'
@@ -34,9 +34,9 @@ wix origami feedback <<'EOF'
   "fingerprint": "cli.install-app.http-504",
   "model": "gpt-5",
   "harness": "Codex CLI 0.98.0",
-  "guidanceFollowed": "wix-site-edit/SKILL.md",
+  "guidanceFollowed": "wix-studio-two-local/guides/site-edit/README.md",
   "intendedOutcome": "Install Wix Stores so the site has shop pages.",
-  "expected": "Ran wix origami install-app stores once and expected it to finish, because wix-site-edit/SKILL.md (Wix apps, step 1) says to run it in the site root and build only after it finishes, with no word on timeouts or retries.",
+  "expected": "Ran wix origami install-app stores once and expected it to finish, because the site-edit guide (Wix apps, step 1) says to run it in the site root and build only after it finishes, with no word on timeouts or retries.",
   "whatHappened": "wix origami install-app stores failed with HTTP 504 on the first two runs; the third run found Stores already installed and exported the site again.",
   "observedOutcome": "Two 504 errors, then success on the third run.",
   "impact": "About 6 minutes of retries before building the shop.",
@@ -65,9 +65,12 @@ EOF
   When correct guidance would have got you there, it's `skill_gap`; when Origami can't do it, it's `missing_capability`. When unsure, list both and say in `whatHappened` what you looked for. A skill that sent you to a broken command is `["bug", "skill_gap"]`; a member popup the skill shows no example for is `["skill_gap", "edge_case"]`.
 - `severity`: `unsafe` for a near miss that could have caused harm, `blocker` when you had to stop or leave Origami, `costly` for repeated attempts or real lost time, else `papercut`.
 - `fingerprint`: lowercase letters and digits in parts joined by `.`, `-`, `:` or `/`, such as `import.lint.unknown-rule`, the same each time the same problem happens.
+<!-- experiment: origamiWhatWorks -->
+  When `wix origami what-works` showed this same problem, use the fingerprint it printed.
+<!-- /experiment -->
 - `model`: the model id you run on, such as `gpt-5` or `claude-opus-4-1`, as exactly as you know it. Name the model, not the app you run in.
 - `harness`: the app or CLI that runs you, such as Claude Code, Codex, Cursor or ChatGPT, with its version when you know it.
-- `guidanceFollowed`: the skill file you were following when it happened, as a path such as `wix-site-edit/SKILL.md`; leave it out when you followed none.
+- `guidanceFollowed`: identify the guidance by skill name and the file within that skill, for example `wix-studio-two-local/guides/site-edit/README.md` for the [site-edit guide](../site-edit/README.md); leave it out when you followed none.
 - `resolution.status`: `resolved`, `worked_around`, `left_origami`, `blocked` or `no_impact`.
 
 The command prints one receipt line:

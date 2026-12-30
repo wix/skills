@@ -8,14 +8,14 @@ An extra `*.css` file imported only by the page component is local preview, and 
 
 - Select an element by its `className`, written `.class` in these guides (`className="comp-x"` is `.comp-x`); the import rejects an `#id` selector, although the local preview renders it.
 - In `style.css`, write one selector per rule, with no selector lists: the element's `.class`, then only its [states](#states) and an inner part's selector. `layout.css` takes the `.class` alone ([layout](layout.md#selectors)).
-- Target an inner part with its selector from the component's CSS Defaults (`defaults.css`, or `llm-context/<app>/<Name>.md`), written after `.class`: `.gallery1 .button.next-button { display: none; }`. A part inside a child component (listed there as `<selector>: a <Type>`) is that selector, then the part's selector from the child type's CSS Defaults. The import refuses `[data-ie-name="…"]` (`jsxInvalidCss`).
+- Target an inner part with its selector from the component's card (`wix origami component <app>.<Name>`, Allowed CSS), written after `.class`: `.gallery1 .button.next-button { display: none; }`. A part inside a child component (listed under Inner parts as `<selector> → <Type>`) is that selector, then the part's selector from the child type's card. The import refuses `[data-ie-name="…"]` (`jsxInvalidCss`).
 - Style at most two inner levels; a rule three inner parts deep that the export did not already have fails the save with HTTP 500 (deepInner).
 - Every `.class` must be the `className` of an element in that bundle’s `structure.jsx`; a rule for any other class fails (`jsxOrphanedCssComponent` in `layout.css`, `jsxInvalidCss` in `style.css`).
 
 ## Allowlist
 
-- In `style.css`, set only properties from that component’s `defaults.css` commented list in `node_modules/@origami-wrappers/{module}/{name}/defaults.css` (`{name}` is `{Name}` lowercased) (or the CSS Defaults section of `packages/site-app/llm-context/{module}/{Name}.md`), even when local preview needs another property; an unlisted property is an unexpected `cssProperties` entry and ConcurrentEditingService rejects the save (allowlist).
-- Before setting a property or a custom property, check the values it takes in `node_modules/@origami-wrappers/{module}/{name}/component-contract.json`, when the wrapper has one (a child component in `refElements` has its own).
+- In `style.css`, set only the properties the component's card lists under Allowed CSS for that selector (`wix origami component <app>.<Name>`; when it says Allowed CSS is unknown, the CSS Defaults in `--full`), even when local preview needs another property; an unlisted property is an unexpected `cssProperties` entry and ConcurrentEditingService rejects the save (allowlist).
+- Before setting a property or a custom property, check the values it takes on the component's card (`wix origami component <app>.<Name>`, Allowed CSS: `prop (values)`); for a child component under Inner parts, run the child type's card.
 - A type with no catalog row (`Page`, `Section`, Header/Footer shells) copies its properties from an existing instance of that type on the page.
 - `text-decoration` and `text-decoration-line` are both accepted wherever the component’s list has either.
 - `background-image` is not on Image, and `background` is not on InternalContainer.

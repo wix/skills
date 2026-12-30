@@ -1,6 +1,10 @@
 # Site code example
 
-One page section that uses all of the site code together: a [context provider](../../editor-react-component/references/context-provider.md) gives a title and a list, a [custom component](../../editor-react-component/SKILL.md) shows them, a [function library](../../editor-react-component/references/function-library.md) formats each entry, and a [Repeater](repeater.md) renders the list.
+A one page section that uses all of the site code together:
+- a context provider ([context provider guide](../../editor-react-component/references/context-provider.md)) gives a title and a list,
+- a custom component ([custom component guide](../../editor-react-component/README.md)) shows them,
+- a function library ([function library guide](../../editor-react-component/references/function-library.md)) formats each entry,
+- and a repeater (./repeater.md) renders the list.
 
 ## The site code
 
