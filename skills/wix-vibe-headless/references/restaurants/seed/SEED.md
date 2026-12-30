@@ -152,9 +152,7 @@ await seed.createExperiences(ctx, loc.id, [{ configuration: { /* per Create-Expe
 ## Reference
 If a call returns a shape you didn't expect, or you need an operation this module doesn't cover, use the
 documentation skill available in your environment to search + read the live Wix API reference — never guess. The **Experiences** create
-payload especially lives in the docs (fields evolve). The authoritative source recipes are
-`wix-headless/references/inline-recipes/setup-restaurants.md`, `setup-restaurant-orders.md`,
-`setup-restaurant-reservations.md`, and `setup-restaurant-experiences.md`.
+payload especially lives in the docs (fields evolve).
 
 Read a method's page before writing its call: it carries the exact body shape, the required
 permission scope, and the response envelope.

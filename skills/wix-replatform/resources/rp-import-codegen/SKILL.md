@@ -4003,7 +4003,7 @@ an entity that has one cannot use this path.
 
 ## Headless storefront codegen rules
 
-When the delivery mode includes a headless storefront (i.e. a `wix-headless` Astro project
+When the delivery mode includes a headless storefront (i.e. a `wix-headless-kit` Astro project
 is generated alongside the import), apply these rules in addition to the general codegen
 rules above.
 

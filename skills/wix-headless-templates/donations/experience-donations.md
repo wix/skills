@@ -2,7 +2,7 @@
 name: "Donations Experience"
 description: The donor-facing design and copy bar for a Wix Donations site, covering cause discovery, campaign pages, accessible giving forms, recurring intent, draft recovery, truthful progress and checkout returns. Read when building or wiring a donation experience; the API contract lives in how-to-code-donations.md.
 ---
-**EXPERIENCE OVERLAY**: What makes a donation experience good — read after the general `DESIGN.md` and `CONTENT.md` when using those guides.
+**EXPERIENCE OVERLAY**: What makes a donation experience good.
 
 Read alongside [How to Code Donations](how-to-code-donations.md). These are defaults, not
 a prescribed design: the user's brief wins. Configure campaigns only when asked; presentation must

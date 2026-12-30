@@ -1,6 +1,6 @@
 ---
 name: wix-vibe-headless
-description: "Connect an existing front end to a live Wix site using client-only REST and its public WIX_CLIENT_ID, without an SDK or backend. Covers Stores/cart/checkout, Bookings and Rentals, Blog, Events and tickets, Portfolio, Restaurants, Donations, Forms, CMS, Pricing Plans, and Members with login, social/SSO and gated content. Use when wiring Wix business data and buyer flows into a vibe-coded app, HTML/JSX/Vite project or design export: shopping, appointments, donations, form submissions, memberships, restaurant orders/reservations and member accounts. Ships dependency-free helpers and wiring guides; never provisions or changes owner content and never mocks data. Use wix-headless instead for SDK integration, Wix CLI builds, hosting or new-site creation."
+description: "Connect an existing front end to a live Wix site using client-only REST and its public WIX_CLIENT_ID, without an SDK or backend. Covers Stores/cart/checkout, Bookings and Rentals, Blog, Events and tickets, Portfolio, Restaurants, Donations, Forms, CMS, Pricing Plans, and Members with login, social/SSO and gated content. Use when wiring Wix business data and buyer flows into a vibe-coded app, HTML/JSX/Vite project or design export: shopping, appointments, donations, form submissions, memberships, restaurant orders/reservations and member accounts. Ships dependency-free helpers and wiring guides; never provisions or changes owner content and never mocks data. Use wix-headless-kit instead for SDK integration, Wix CLI builds, hosting or new-site creation."
 ---
 
 # Wix Vibe Headless — client-only REST connectors
@@ -26,13 +26,13 @@ posts, events, menus, plans, reviews, or counts.
 
 | Scenario | Use instead |
 |---|---|
-| Build a **new** Wix site end-to-end from one prompt (discovery → design → build → host) | `wix-headless` |
-| The project should use the **Wix SDK** (`@wix/sdk`) and/or the **Wix CLI**, or be **hosted on Wix** | `wix-headless` |
+| Build a **new** Wix site end-to-end from one prompt (discovery → design → build → host) | `wix-headless-kit` |
+| The project should use the **Wix SDK** (`@wix/sdk`) and/or the **Wix CLI**, or be **hosted on Wix** | `wix-headless-kit` |
 | Manage/configure the site via REST (install apps, seed catalogs, set up business solutions) | `wix-manage` |
 | Build a Wix **app extension** (dashboard page, widget, backend, plugin) | `wix-app` |
 
 This skill is the deliberately **client-only, REST-only** path. It is independent from
-`wix-headless` (which is SDK + CLI + hosting) — do not mix the two in one project.
+`wix-headless-kit` (which is SDK + CLI + hosting) — do not mix the two in one project.
 
 ## The shared model (applies to every vertical)
 

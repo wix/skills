@@ -158,8 +158,7 @@ await seed.attachProductImages(ctx, products.map((p, i) => ({ id: p.id, url: ima
 
 ## Reference
 If a call returns a shape you didn't expect, or you need an operation this module doesn't cover,
-use the documentation skill available in your environment to search + read the live Wix API reference — never guess. The
-authoritative source recipe is `wix-headless/references/inline-recipes/setup-online-store.md`.
+use the documentation skill available in your environment to search + read the live Wix API reference — never guess.
 
 Read a method's page before writing its call: it carries the exact body shape, the required
 permission scope, and the response envelope.

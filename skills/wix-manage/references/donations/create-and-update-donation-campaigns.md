@@ -133,7 +133,7 @@ check the site's payment-enabled plan and connected provider; recurring giving n
 supports it. Do not diagnose malformed cart options as a premium problem or claim premium never
 matters. [Payment prerequisites](https://support.wix.com/en/article/wix-donations-adding-and-setting-up-wix-donations).
 
-For accepting a donation, use the [Headless donation recipe](../../../wix-headless/references/inline-recipes/how-to-code-donations.md),
+For accepting a donation, use the [Headless donation recipe](../../../wix-headless-templates/donations/how-to-code-donations.md),
 not an Editor widget installation. On a Kit build, use the existing Donations seed script rather than
 seeding the same campaigns a second time. Report which campaigns changed and which payment setup
 remains with the owner.

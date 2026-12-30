@@ -32,8 +32,7 @@
 //   await seed.setEventMainImage(ctx, { eventId: ev.id, id: file.id, url: file.url, height: 1024, width: 1024, altText: ev.slug });
 //
 // If any call fails with a shape the caller didn't expect, fall back to the documentation skill available in your environment
-// (search + read the live Wix API reference) — never guess. Source recipe (authoritative):
-// wix-headless/references/inline-recipes/setup-events.md.
+// (search + read the live Wix API reference) — never guess.
 
 const API = "https://www.wixapis.com";
 // Wix Events app id — installEventsApp installs it before seeding (base44 sites may not have it).
@@ -190,7 +189,7 @@ async function setEventMainImage(ctx, item) {
  * }] }}
  */
 // Install the Wix Events app so seeding self-provisions — base44 sites aren't guaranteed to have it
-// (there's no separate Setup step here, unlike the wix-headless recipe this was ported from). Idempotent:
+// (there's no separate Setup step here). Idempotent:
 // re-installing an already-installed app returns 200 (verified), so it's safe to call unconditionally.
 async function installEventsApp(ctx) {
   return req(ctx, "/apps-installer-service/v1/app-instance/install", { body: {

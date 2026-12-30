@@ -33,7 +33,7 @@
 //
 // If any call fails with a shape the caller didn't expect, or you need an operation this module
 // doesn't cover, fall back to the documentation skill available in your environment (search + read the live Wix API reference) —
-// never guess. Source recipe (authoritative): wix-headless/references/inline-recipes/setup-bookings.md.
+// never guess.
 
 const API = "https://www.wixapis.com";
 // Wix Bookings app id (from the recipe's "API surfaces" note).

@@ -22,8 +22,7 @@
 //   await seed.attachPostCovers(ctx, posts.map((p, i) => ({ postId: p.id, fileId: files[i].id })), { memberId });
 //
 // Live-verified end-to-end (members author, categories, posts single+bulk, tags, covers, idempotent
-// re-runs). If any call ever fails with a shape the caller didn't expect, fall back to the documentation skill available in your environment (search + read the live Wix Blog API reference) — never guess. Source recipe:
-// wix-headless/references/inline-recipes/setup-blog.md.
+// re-runs). If any call ever fails with a shape the caller didn't expect, fall back to the documentation skill available in your environment (search + read the live Wix Blog API reference) — never guess.
 
 const API = "https://www.wixapis.com";
 const BLOG_APP_ID = "14bcded7-0066-7c35-14d7-466cb3f09103"; // installBlogApp installs this before seeding
@@ -232,7 +231,7 @@ async function attachPostCovers(ctx, covers, { memberId } = {}) {
  * @returns { posts:[{id,index,success}], categories:[{id,name}], tags:[{id,name}], coversAttached }
  */
 // Install the Wix Blog app before seeding — base44 sites aren't guaranteed to have it (no separate
-// Setup step here, unlike the wix-headless recipe). Idempotent: re-installing returns 200.
+// Setup step here). Idempotent: re-installing returns 200.
 async function installBlogApp(ctx) {
   return req(ctx, "/apps-installer-service/v1/app-instance/install", { body: {
     tenant: { tenantType: "SITE", id: ctx.siteId },

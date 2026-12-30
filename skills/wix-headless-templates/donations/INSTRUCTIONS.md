@@ -6,11 +6,8 @@ typed end-to-end. **The presentation is yours**: you design and implement the ca
 campaigns index, the campaign page's layout around the shipped form, the home page and the brand. You
 never write checkout logic; you never skip designing.
 
-Read [Donations experience](../../wix-headless/references/inline-recipes/experience-donations.md)
-before designing the donor surfaces. If that sibling skill is not installed, read the
-[published overlay](https://www.wix.com/skills/wix-headless/references/inline-recipes/experience-donations.md).
-It supplies the short,
-framework-independent page/form quality bar; the code contracts below supply the implementation.
+Read [Donations experience](experience-donations.md) before designing the donor surfaces. It
+supplies the short, framework-independent page/form quality bar; the code contracts below supply the implementation.
 Apply its intent/draft recovery requirements in the UI layer: extend the supplied form/store where
 needed, retaining its validation and checkout exports. In-memory defaults alone do not survive an
 external checkout. Do not put donor notes in route parameters or reset them on an unverified return.
@@ -277,10 +274,8 @@ Wix as a return target must be one the host serves (SKILL.md step 1) — pass it
 ## Verify the donation handoff
 
 Before calling this build working, follow the bounded anonymous API smoke test in
-[How to Code Donations](../../wix-headless/references/inline-recipes/how-to-code-donations.md#5-verify-before-handoff):
+[How to Code Donations](how-to-code-donations.md#5-verify-before-handoff):
 campaign read → one Cart V2 → calculated line/totals → redirect session, using the same visitor.
-Use the sibling file when installed, otherwise
-`https://www.wix.com/skills/wix-headless/references/inline-recipes/how-to-code-donations.md`.
 Do not add a V1 Create Checkout step. A local test or a session URL is not proof of payment. Report
 API, hosted-checkout and payment verification separately; no payment without explicit authorization.
 For `ITEM_NOT_FOUND_IN_CATALOG`, inspect numeric amount, app/campaign IDs and frequency first, not
