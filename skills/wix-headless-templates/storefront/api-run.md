@@ -200,3 +200,77 @@ async function run() {
 ```
 
 The check passes when the names are the products that step 4 created.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its store holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const STORES_APP_ID = "215238eb-22a5-4c36-9e7b-e7c08025e04e";
+  const D = "https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v3";
+  const LIST_FIELDS = ["CURRENCY", "MEDIA_ITEMS_INFO", "MIN_PRICE_VARIANT", "DISCOUNT_INFO"];
+  const VISIBLE = { $and: [{ visible: true }] };
+  const TREE = { appNamespace: "@wix/stores", treeKey: null };
+  const read = async (api, { limit }) => {
+    const count = await api.tryCall({ path: "/stores/v3/products/count", body: { filter: VISIBLE }, docs: `${D}/products-v3/count-products` });
+    const search = await api.call({ path: "/stores/v3/products/search", body: { fields: LIST_FIELDS, search: { filter: VISIBLE, cursorPaging: { limit } } }, docs: `${D}/products-v3/search-products` });
+    const cats = await api.tryCall({ path: "/categories/v1/categories/query", body: { treeReference: TREE, query: { filter: { name: { $exists: true } }, cursorPaging: { limit: 100 } } }, docs: `${D}/categories/query-categories` });
+    const products = (search.products ?? []).map((p) => ({
+      name: p.name, slug: p.slug,
+      price: p.actualPriceRange?.minValue?.formattedAmount ?? null,
+      priceMax: p.actualPriceRange?.maxValue?.formattedAmount ?? null,
+      compareAt: p.compareAtPriceRange?.minValue?.formattedAmount ?? null,
+      options: (p.options ?? []).map((o) => `${o.name} (${o.choicesSettings?.choices?.length ?? 0})`),
+      media: p.media?.itemsInfo?.items?.length ?? 0,
+      availability: p.inventory?.availabilityStatus ?? null,
+    }));
+    return {
+      currency: search.products?.[0]?.currency ?? null,
+      productCount: typeof count?.count === "number" ? count.count : null,
+      products,
+      productsShown: products.length,
+      categories: (cats?.categories ?? []).filter((c) => c.slug !== "all-products").map((c) => ({ id: c.id, name: c.name, slug: c.slug, visible: c.visible !== false })),
+    };
+  };
+
+  const out = { installed: await installed(STORES_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

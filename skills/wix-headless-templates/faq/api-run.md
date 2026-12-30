@@ -130,3 +130,65 @@ async function run() {
 
 A new FAQ app comes with sample questions from Wix. The check passes when the questions that
 step 4 created are in the list.
+
+## Read the site
+
+For a site that exists (`wix-headless-kit/guides/existing-site.md`): what its FAQ holds, before
+the design. It makes the requests of `seed/read-site.mjs` and returns the same summary, with the
+requests it made in `calls`. One `ExecuteWixAPI` function. Change only `siteId` and `limit` at
+the top.
+
+```javascript
+async function run() {
+  const siteId = 'META_SITE_ID';
+  const limit = 12;
+
+  const calls = [];
+  const call = async ({ method = 'POST', path, body, docs }) => {
+    const entry = { method, path: path.split('?')[0], docs };
+    calls.push(entry);
+    try {
+      const res = await wix.request({ scope: 'site', siteId, method, url: 'https://www.wixapis.com' + path, body });
+      entry.status = res.status;
+      return res.data;
+    } catch (e) {
+      entry.error = String(e.message).slice(0, 200);
+      throw e;
+    }
+  };
+  const tryCall = async (opts) => { try { return await call(opts); } catch (e) { return null; } };
+  const installed = async (appId) => {
+    const r = await tryCall({ method: 'GET', path: '/apps-installer-service/v1/app-instances' });
+    return r ? (r.appInstances ?? []).some((a) => a.appDefId === appId || a.appId === appId) : null;
+  };
+  const api = { call, tryCall, installed };
+
+  // From here to the end of `read`: seed/read-site.mjs, as it is written there.
+  const FAQ_APP_ID = "14c92d28-031e-7910-c9a8-a670011e062d";
+  const D = "https://dev.wix.com/docs/api-reference/business-management/faq-app";
+  const read = async (api, { limit }) => {
+    const cats = await api.call({ path: "/faq/v2/categories/query", body: { query: { sort: [{ fieldName: "sortOrder", order: "ASC" }], cursorPaging: { limit: 100 } } }, docs: `${D}/category-v2/query-categories` });
+    const qs = await api.call({ path: "/faq/v2/question-entries/query", body: { query: { sort: [{ fieldName: "sortOrder", order: "ASC" }], cursorPaging: { limit } }, contentFormat: "PLAIN_TEXT" }, docs: `${D}/question-entry-v2/query-question-entries` });
+    const questions = qs.questionEntries ?? [];
+    return {
+      categoryCount: (cats.categories ?? []).length,
+      categories: (cats.categories ?? []).map((c) => ({ id: c.id, title: c.title, sortOrder: c.sortOrder ?? null })),
+      // The query has no total: the count is exact only when this page is the last one.
+      questionCount: qs.pagingMetadata?.hasNext ? null : questions.length,
+      questions: questions.map((q) => ({ question: q.question, categoryId: q.categoryId, sortOrder: q.sortOrder ?? null, slug: q.slug ?? null, hasAnswer: !!(q.plainText || q.richContent || q.draftjs) })),
+    };
+  };
+
+  const out = { installed: await installed(FAQ_APP_ID) };
+  if (out.installed === false) return { ...out, scope: 'the app is not installed on this site: nothing to read', calls };
+  try {
+    Object.assign(out, await read(api, { limit }));
+  } catch (e) {
+    out.error = String(e.message).slice(0, 300);
+  }
+  return { ...out, calls };
+}
+```
+
+A list here is one page, and a count is the whole site. The pages read everything live, so this
+is for the design: how much there is and what it is like.

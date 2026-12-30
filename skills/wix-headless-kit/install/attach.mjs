@@ -206,15 +206,24 @@ try {
   secrets = (await call(MANAGE, `/apps-service/v1/apps/${appId}`, { ...opts, method: "GET", query: { withSecrets: true } })).app?.appSecrets;
   if (!secrets?.appSecret) throw new Error("app secrets unavailable for this app");
   if (hosting0 === "self") {
-    // No Wix hosting. The one thing a frontend on another host needs from the site: its origins on
-    // the OAuth app's redirect allow-list, so checkout and the other Wix-hosted flows can return.
-    // The public OAuth Apps API (wix-manage: Manage OAuth Apps), merged with what is already there.
-    if (origins.length) {
-      const current = (await call(API, `/oauth-app/v1/oauth-apps/${appId}`, { ...opts, method: "GET" })).oAuthApp ?? {};
-      const merged = [...new Set([...(current.allowedRedirectDomains ?? []), ...origins])];
-      await call(API, `/oauth-app/v1/oauth-apps/${appId}`, { ...opts, method: "PATCH", body: { oAuthApp: { allowedRedirectDomains: merged }, mask: { paths: ["allowedRedirectDomains"] } } });
+    // No Wix hosting. What a frontend on another host needs from the site: the app as an OAuth
+    // client, which get-or-create alone does not make it on a site that was never a headless one,
+    // and its origins on that client's redirect allow-list, so checkout and the other Wix-hosted
+    // flows can return. The public OAuth Apps API (wix-manage: Manage OAuth Apps): the update makes
+    // the client when there is none, and the origins are merged with what is already there.
+    const oauthPath = `/oauth-app/v1/oauth-apps/${appId}`;
+    let current = null;
+    try { current = (await call(API, oauthPath, { ...opts, method: "GET" })).oAuthApp ?? {}; }
+    catch (e) { if (!/ 404: /.test(String(e?.message))) throw e; }
+    const merged = [...new Set([...(current?.allowedRedirectDomains ?? []), ...origins])];
+    if (!current) {
+      await call(API, oauthPath, { ...opts, method: "PATCH", body: { oAuthApp: { id: appId, allowedRedirectDomains: merged, origin: "other" }, mask: { paths: ["allowedRedirectDomains", "origin"] } } });
+      emit("oauth_client_created", { appId, allowedRedirectDomains: merged });
+    } else if (origins.length) {
+      await call(API, oauthPath, { ...opts, method: "PATCH", body: { oAuthApp: { allowedRedirectDomains: merged }, mask: { paths: ["allowedRedirectDomains"] } } });
       emit("origins_allowed", { appId, allowedRedirectDomains: merged });
-    } else {
+    }
+    if (!origins.length) {
       emit("note", { step: "origins", detail: "no --origin given: add the frontend's origins to the OAuth app's allowedRedirectDomains (wix-manage: Manage OAuth Apps) before the first checkout test" });
     }
   }

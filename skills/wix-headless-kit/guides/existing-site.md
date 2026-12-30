@@ -13,9 +13,12 @@ model").
 **A site with a Code Store repository** (one released through the upload tool, in this session or
 an earlier one): the project is there, and it is continued, not rebuilt. Its repository is the
 managed project whose id is the site's app id: the `appId` in `wix.config.json` when the folder has
-one, else `POST https://manage.wix.com/_api/companion-apps/v1/companion-apps/get-or-create` with
-body `{}`, whose `companionApp.id` it is. Both calls go through `ExecuteWixAPI` in site scope
-(`siteId` set); an account-scoped token is refused (403).
+one, else the `appId` the function in `<SKILL_ROOT>/install/attach.api-run.md` returns. Read that
+file now, copy its function, change only `siteId` at the top, and run all of it through
+`ExecuteWixAPI`: it also makes the app the site's OAuth client when it is not one, which a site
+that was never a headless site needs before its `appId` works as the frontend's client id. The
+download below goes through `ExecuteWixAPI` in site scope too; an account-scoped token is refused
+(403).
 
 ```text
 POST https://www.wixapis.com/codestore/v2/git-code-store-projects/<appId>/generate-download-url
@@ -35,8 +38,8 @@ Then edit, `npx astro build`, and upload as SKILL.md step 5 says, with that revi
 with CMS item routes gets their SEO pieces checked in the same edit (`guides/seo.md`, "CMS item
 pages on managed Astro"). A 404
 (`NOT_FOUND`, `GIT_BRANCH_NOT_FOUND`) means the site has no project yet: a dropped site has none, its
-pages live only in the drop. On the plugin route that is the create flow against this site: `get-or-create` above gives the
-`appId`, then in an empty folder `node <SKILL_ROOT>/install/setup.mjs --vertical <vertical> --site
+pages live only in the drop. On the plugin route that is the create flow against this site: the function in
+`attach.api-run.md` gives the `appId`, then in an empty folder `node <SKILL_ROOT>/install/setup.mjs --vertical <vertical> --site
 <siteId> --app <appId>`, build, and release through `UploadHeadlessWebsiteFiles` with the
 `headRevisionId` the prepare returns (the drop's import commit, or none); the release replaces the
 dropped pages at the same URL and stores the project. The site owns its content: read it first, and
@@ -92,6 +95,11 @@ node <templates>/<vertical>/seed/read-site.mjs --site <siteId> [--limit <n>]
 It prints one JSON: whether the vertical's app is installed, counts, one page of each entity
 with the fields the pages render, and `calls`, the requests it made with their documentation
 URLs. The lists are one page; the counts are the site.
+
+The reader takes its token from the Wix CLI. On the plugin route, with no CLI login, the same
+reads go through `ExecuteWixAPI`: `<templates>/<vertical>/api-run.md` has them as one function
+("Read the site"). Copy it and change only `siteId` and `limit` at the top. It returns the same
+summary, with the requests it made in `calls`.
 
 When the brief needs a read the script does not make, it is a build-time call with the
 **site's** token, sent raw as the `Authorization` header (the account token from the call
