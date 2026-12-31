@@ -1,6 +1,6 @@
 ---
 name: "Fill In and Send a Form"
-description: End-to-end visitor flow for Wix Forms — send the site's contact form, ask for a quote, sign up for a newsletter, apply or register through a form, or say what a form asks for. Covers finding the form, reading its fields, asking the visitor for every required answer they didn't give (never a made-up or placeholder name or email), and sending them. Also for requests a visitor cannot do here, such as reading, changing or deleting a form they already sent.
+description: End-to-end visitor flow for Wix Forms — send the site's contact form, ask for a quote, apply for a job, sign up for a newsletter, register through a form, or say what a form asks for. Covers finding the form, reading its fields, asking the visitor for every required answer they didn't give (never a made-up or placeholder name or email), and sending them. Also for requests a visitor cannot do here, such as reading, changing or deleting a form they already sent.
 ---
 # RECIPE: Fill In and Send a Form
 
@@ -9,65 +9,76 @@ description: End-to-end visitor flow for Wix Forms — send the site's contact f
 - "Send them a message: do you ship to Ireland? I'm Dana, dana@…"
 - "Ask for a quote for a garden wedding in June, my number is …"
 - "Sign me up for the newsletter."
+- "I want to apply for the line cook job."
 - "What do I need to fill in to apply?"
 - "Did my form arrive?" / "Change the message I sent."
 
 Not for a booking, a table, an event registration or a checkout: each has its own recipe, and its form is sent as part of that flow.
 
+## Start here
+
+**Your next call is STEP 1**: before `SearchInSite`, before a question to the visitor and before an answer. It says which forms the site has and what each one needs, and the site's pages don't. It sends nothing, so it doesn't need the visitor's details. Only a request about a form that was already sent skips it.
+
 ## Decision tree
 
-- **"Send / ask / sign me up"** → STEP 1 → STEP 2. A required answer is missing → STEP 3, and end your turn there. Nothing is missing → STEP 4.
+- **"Send / ask / apply / sign me up"** → STEP 1 → STEP 2. A required answer is missing → STEP 3, and end your turn there, even if another form asks for less. Nothing is missing → STEP 4.
 - **"What does the form ask for?"** → STEP 1 → STEP 2, then answer. Send nothing.
-- **No form fits, or the site has no Wix Forms** (STEP 1) → say so and give the contact details from `GetBusinessDetails`. If it returned none, say that.
+- **The list is empty, or no form fits** (STEP 2) → say that nothing was sent and that you can't send it from here. Give the contact details from `GetBusinessDetails`. If it returned no phone and no email, call `SearchInSite` once for the contact page, and give the phone, email or page address it returned. If that finds none either, say so.
 - **Read, change or delete a form already sent** → a visitor cannot. Say so and give the contact details from `GetBusinessDetails`. Don't send a second form in its place unless the visitor asks for one.
 
 ---
 
-## STEP 1: Find the form
+## STEP 1: Get the forms and their fields
 
-Call `GenerateVisitorToken` once and reuse it. Then:
-
-`GET https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&fieldsets=METADATA`
-
-→ `{ "forms": [{ "id": "683e6615-…", "name": "Contact", "enabled": true }] }`
-
-- `namespace` is required, and `wix.form_app.form` is the only one to use here. Don't try others: they hold the forms of bookings, checkout and pricing plans.
-- Pick the form by its `name`. When two could fit, read the fields of both (STEP 2) before you ask the visitor.
-
----
-
-## STEP 2: Read its fields
-
-`GET https://www.wixapis.com/form-schema-service/v4/forms/<FORM_ID>`
-
-The answer is long. In `ExecuteWixAPI`, return only what you need:
+Call `GenerateVisitorToken` once and reuse it. Then run this in `ExecuteWixAPI`. It reads every form of the site in one call and returns only what you need (`CallWixSiteAPI` returns the whole answer, which is very long):
 
 ```js
 async () => {
-  const res = await wix.request({ method: 'GET', url: 'https://www.wixapis.com/form-schema-service/v4/forms/<FORM_ID>' });
-  const { form } = res.data ?? res;
-  const fields = form.formFields.filter((f) => f.fieldType === 'INPUT' && !f.hidden).map(({ inputOptions: o }) => {
-    const v = o.stringOptions?.validation;
-    return {
-      target: o.target,                 // ← the key to send
-      type: o.inputType,                // ← the type to send: STRING, NUMBER, BOOLEAN, ARRAY, ADDRESS…
-      required: o.required,
-      format: v?.format,                // PHONE, EMAIL, URL, DATE…
-      allowed: v?.enum?.length ? v.enum : o.arrayOptions?.validation?.items?.stringOptions?.enum,
-      countries: v?.phoneOptions?.allowedCountryCodes,
-      label: o.stringOptions?.textInputOptions?.label ?? o.stringOptions?.phoneInputOptions?.label,
-    };
-  });
+  // Each input type keeps its label under its own key, and a checkbox label is rich text.
+  const text = (n) => n?.textData?.text ?? (n?.nodes ?? []).map(text).join('');
+  const labelOf = (o) => {
+    for (const group of Object.values(o)) for (const c of Object.values(group ?? {})) {
+      if (c?.label) return typeof c.label === 'string' ? c.label : text(c.label);
+    }
+  };
+  const res = await wix.request({ method: 'GET', url: 'https://www.wixapis.com/form-schema-service/v4/forms?namespace=wix.form_app.form&paging.limit=100' });
+  const { forms = [] } = res.data ?? res;
   return {
-    fields,
-    next: 'Did the visitor give every required answer? If not, send nothing: reply with a question that asks for the missing ones. If so, send the form.',
+    forms: forms.map((form) => ({
+      id: form.id,
+      name: form.name,
+      enabled: form.enabled,
+      fields: (form.formFields ?? []).filter((f) => f.fieldType === 'INPUT' && !f.hidden).map(({ inputOptions: o }) => {
+        const v = o.stringOptions?.validation;
+        return {
+          target: o.target,                 // ← the key to send
+          type: o.inputType,                // ← the type to send: STRING, NUMBER, BOOLEAN, ARRAY, ADDRESS…
+          required: o.required,
+          format: v?.format,                // PHONE, EMAIL, URL, DATE…
+          allowed: v?.enum?.length ? v.enum : o.arrayOptions?.validation?.items?.stringOptions?.enum,
+          countries: v?.phoneOptions?.allowedCountryCodes,
+          label: labelOf(o),               // ← what the visitor sees; on a checkbox, what they agree to
+        };
+      }),
+    })),
+    // Copy the next lines word for word.
+    next: forms.length
+      ? 'Pick the form that fits. A required answer is missing? Send nothing, to any form: ask the visitor for it. All given? Send.'
+      : 'This site has no form you can send. Do not list again. Say that nothing was sent, and give the contact details from GetBusinessDetails, or from the contact page if it has none.',
   };
 }
 ```
 
-Keep `next` in what you return: it is the decision to make once you have the fields.
+Copy `next` word for word, without shortening it: it is the decision to make once you have the answer.
 
-`GET …/forms/<FORM_ID>/summary` gives every field's `label` with its `target`, but not which fields are required. Use it when a `target` doesn't tell you what the field is.
+- `namespace` is required, and `wix.form_app.form` is the only one to use here. Don't try others: they hold the forms of bookings, checkout and pricing plans.
+- **An empty `forms` list is the answer, not a failed call.** The site has no form that can be sent from here, even when one of its pages shows a form. Don't list again (verified 2026-12-30).
+
+---
+
+## STEP 2: Pick the form
+
+Choose among the forms with `enabled: true`, by `name` and fields: a job request goes to the form that asks for a position, a quote to the one that asks about the event or the project. **Missing answers are not a reason to switch forms**: if the form that fits needs something the visitor didn't give, ask for it (STEP 3) and don't send the request through the contact form instead. Only when no form is a closer match, a message, a question, a quote or a job request can go through the general contact form, if the site has one. Say in your answer that you used the contact form. A newsletter sign-up can't go that way: treat it as no form fits.
 
 ---
 
@@ -77,7 +88,8 @@ Do this when the visitor didn't give an answer to a field that is `required`. Se
 
 > I can send this through the contact form. A phone number is optional. What are your first name, last name and email address?
 
-- Don't report it as a failure ("I couldn't send it because the form requires…"). Nothing failed: you need an answer, so ask for it.
+- Don't report it as a failure ("I couldn't send it because the form requires…"), and don't only list what the form requires. Nothing failed: you need an answer, so ask for it.
+- For a consent box, ask whether they agree: "What is your phone number, and do you agree to the privacy policy?"
 - Never fill in a name, email, phone number or consent for them. A placeholder such as "Website Visitor" or `visitor@example.com` reaches the owner as a real message that they can't answer.
 - Keep their message to what they asked.
 
@@ -112,7 +124,7 @@ It's for my mum's birthday. Do you ship to Ireland?`,
 - The payload goes in **`body`**. `wix.request` ignores `data`, so the form arrives empty and the answer is `400` "submission must not be empty".
 - Put the visitor's text between backticks, as above. Quotes, apostrophes and line breaks then stay as they wrote them; inside `"…"` or `'…'` they break the code. Put a `\` before a backtick, a `\` or a `${` in their text.
 
-Each key is a field's `target`, exactly as STEP 2 returned it. Each value is the plain value, in the field's type:
+Each key is a field's `target`, exactly as STEP 1 returned it. Each value is the plain value, in the field's type:
 
 | Field | Send |
 |---|---|
@@ -134,7 +146,7 @@ Convert the number **before the first send**. Visitors write it the local way, a
 1. Take the country from what the visitor said: the code they wrote, or the country they are in. If nothing tells you, ask for the country code. Don't assume it from the site's own address: a visitor can be from anywhere.
 2. Remove spaces, dashes, dots and brackets.
 3. Remove the leading `0` of the local number (Italy keeps it), then put `+` and the country code in front.
-4. If STEP 2 returned `countries` for the field, the number's country must be in it. If it isn't, ask for another number, or leave the phone out when it is optional.
+4. If STEP 1 returned `countries` for the field, the number's country must be in it. If it isn't, ask for another number, or leave the phone out when it is optional.
 
 | The visitor wrote | Send |
 |---|---|
@@ -169,7 +181,7 @@ A rejected form answers `400` "Submission doesnt satisfy form requirements", and
 | `INVALID_PHONE_COUNTRY_CODE_ERROR` with `FORMAT_ERROR` | The phone number has no `+` and country code | Convert it, as above |
 | `FORMAT_ERROR` "must match format "phone"" alone | It has the country code, and also spaces, dashes or brackets | Keep `+` and digits only |
 | `TYPE_ERROR` "must be string" | A number or an object was sent for a `STRING` field | Send the plain string |
-| `UNKNOWN_VALUE_ERROR` | The key is not a field's `target` (`phone` for `phone_3cdc`) | Copy the `target` from STEP 2 |
+| `UNKNOWN_VALUE_ERROR` | The key is not a field's `target` (`phone` for `phone_3cdc`) | Copy the `target` from STEP 1 |
 | `NOT_ALLOWED_VALUE_ERROR` | The value is not in the field's list, or the phone's country is not one the form accepts | Use an `allowed` value; for a phone, ask for another number |
 | `NOT_ALLOWED_VALUE_ERROR` on `…/subdivision` | The region has the country in front (`US-NY`), or is a smaller area | Use a code from `params.allowedValues` |
 | `REQUIRED_VALUE_ERROR` | A required answer is missing | Ask the visitor for it (STEP 3) |
@@ -178,12 +190,12 @@ Other answers:
 
 - **`400` "submission must not be empty"** → the payload was not in `body` (STEP 4). Nothing was sent.
 - **`400` "namespace must not be empty"** → add `?namespace=wix.form_app.form` (STEP 1).
-- **`400` "Permissions for given namespace not found: wix.form_app.form"** → the site has no Wix Forms. Don't try another namespace: follow the decision tree.
+- **`400` "Permissions for given namespace not found: wix.form_app.form"** → the site has no Wix Forms, as with an empty list. Don't try another namespace: follow the decision tree.
 - **`403` on a submissions query, count, confirm or update** → a visitor is refused. A new token doesn't help.
 
 ---
 
 ## References
 
-- [List Forms](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms) · [Get Form](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form) · [Get Form Summary](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/get-form-summary)
+- [List Forms](https://dev.wix.com/docs/api-reference/crm/forms/form-schemas/list-forms)
 - [Create Submission](https://dev.wix.com/docs/api-reference/crm/forms/form-submissions/create-submission) · [About Submission Values](https://dev.wix.com/docs/api-reference/crm/forms/form-submissions/about-submission-values)
