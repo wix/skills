@@ -21,7 +21,7 @@ Any visitor request about a Wix Stores catalog or a purchase. Examples:
 |---|---|
 | Visitor token | STEP 1 (`GenerateVisitorToken`, or reuse one already in the conversation) |
 | Product `id`, `slug`, price range, stock status, options | STEP 2 (`POST /stores/v3/products/query` or `/search`) |
-| Category `id` (only for "show me the X category") | STEP 3 (`POST /categories/v1/categories/query`) |
+| Category `id` (only for "show me the X category") | STEP 3 (`POST /categories/v1/categories/query`); on a V1 store, STEP 3-V1 |
 | `variantId` for the chosen size/colour/scent (**mandatory** for any product with options; use the single variant otherwise) | STEP 4 (`POST /stores/v3/products/query-variants`) |
 | Cart line `id`s (for quantity changes / removal) | STEP 5 response (`cart.lineItems[].id`) |
 | Cart `id` (for every Cart V2 call) | STEP 5 response (`cart.id`) |
@@ -31,13 +31,13 @@ Any visitor request about a Wix Stores catalog or a purchase. Examples:
 
 ## Catalog version — check it first
 
-Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only its own endpoints. **Before STEP 2, call `GetBusinessDetails`** unless a `<site-context>` block from `WixREADME` already names the catalog: its Stores line says `V1_CATALOG` or `V3_CATALOG`. Don't start with a `/stores/v3/*` call to find out: on a V1 store it costs a failed call (`428`). If neither source names it, a `428` from `/stores/v3/*` means the store is V1. On a V1 store, replace STEP 2–4 with **STEP 2-V1** and build the cart line as STEP 2-V1 shows; STEP 5 onward is the same.
+Stores run on **Catalog V3** or the older **Catalog V1**, and each answers only its own endpoints. **Before STEP 2, call `GetBusinessDetails`** unless a `<site-context>` block from `WixREADME` already names the catalog: its Stores line says `V1_CATALOG` or `V3_CATALOG`. Don't start with a `/stores/v3/*` call to find out: on a V1 store it costs a failed call (`428`). If neither source names it, a `428` from `/stores/v3/*` means the store is V1. On a V1 store, replace STEP 2–4 with **STEP 2-V1** (and **STEP 3-V1** when they name a category) and build the cart line as STEP 2-V1 shows; STEP 5 onward is the same.
 
 ## Decision tree — pick the shortest path
 
 - **"What do you sell?" / "Do you have X?"** → STEP 1 + STEP 2. Read the names, descriptions (`plainDescription` on V3, `description` on V1) and option names yourself and decide which match. Offer to add to cart.
 - **Requirements like "SPF 50 or higher", "under €20", "size 42"** → read each candidate's `name` and description yourself and decide; do not extract the value with a regex. Names put numbers on either side ("Sunscreen 50 SPF", "SPF 30 Day Cream"), and a pattern that misses one makes you answer "none found" for a product the store sells.
-- **"Show me only the <category>"** → STEP 1 + STEP 3 (find the category) + STEP 2b (search by category).
+- **"Show me only the <category>"** → STEP 1 + STEP 3 (find the category) + STEP 2b (search by category). On a V1 store: STEP 1 + STEP 3-V1.
 - **"What sizes/colours/scents?" / "Is <colour> in stock?"** → STEP 2 for the product, then STEP 4 (variants carry per-choice stock).
 - **"Is X available?" / "Anything on sale?"** → STEP 2 only: `inventory.availabilityStatus` and `compareAtPriceRange`.
 - **"Add X to my cart"** → STEP 2 → STEP 4 (resolve `variantId`) → STEP 5 → STEP 6 (totals).
@@ -190,6 +190,8 @@ Verified 2026-10-25 on a V1 store: the name query returned "Sunscreen 50 SPF" an
 
 ## STEP 3: Categories (only when the visitor names one)
 
+Catalog V3 only. On a V1 store this call answers `428 APP_NOT_INSTALLED`, even though the store has categories (verified 2026-12-30): use STEP 3-V1.
+
 `POST https://www.wixapis.com/categories/v1/categories/query`
 
 ```bash
@@ -203,6 +205,33 @@ curl -X POST 'https://www.wixapis.com/categories/v1/categories/query' \
 
 - `treeReference` is **top-level** and mandatory. An empty `filter` is rejected (`INVALID_FILTER`), hence the `$exists` condition.
 - Response: `{ "categories": [{ "id": "8f01c2bf-…", "name": "Wear", "slug": "wear", "visible": true }] }`. Read the names yourself and pick the one the visitor means ("clothes" → Wear).
+
+### STEP 3-V1: Categories on a Catalog V1 store
+
+V1 calls them collections. List them, pick the one the visitor means by its name, then query the products in it:
+
+```bash
+curl -X POST 'https://www.wixapis.com/stores-reader/v1/collections/query' \
+-H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
+-d '{ "query": { "paging": { "limit": 100 } } }'
+```
+
+Response: `{ "collections": [{ "id": "…", "name": "New Arrivals", "slug": "new-arrivals", "visible": true }], "totalResults": 12 }`.
+
+- A `numberOfProducts` of `0` here doesn't mean an empty collection: the count is filled in only when the body has `"includeNumberOfProducts": true` beside `query`.
+- With more than 100 collections (`totalResults`), ask for the rest with `paging.offset`.
+
+Take the `id` for the next call:
+
+```bash
+curl -X POST 'https://www.wixapis.com/stores-reader/v1/products/query' \
+-H 'Authorization: <VISITOR_TOKEN>' -H 'Content-Type: application/json' \
+-d '{ "query": { "filter": "{\"collections.id\": {\"$hasSome\": [\"<COLLECTION_ID>\"]}}", "paging": { "limit": 100 } } }'
+```
+
+The products come back as in STEP 2-V1, with the same paging. For the built-in "All Products" collection (`00000000-000000-000000-000000000001`), drop the filter instead: filtering by that id can return nothing.
+
+Verified 2026-12-30 with visitor tokens on several V1 stores: both calls answered `200`, and the filter returned only the products of the chosen collection. References: [Query Collections](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v1/catalog/query-collections), [V1 filters](https://dev.wix.com/docs/api-reference/business-solutions/stores/catalog-v1/catalog/filter-and-sort).
 
 ---
 
@@ -514,6 +543,8 @@ A cart or a checkout is not an order. An order exists only after `place-order` r
 ### 10. `428` from `/stores/v3/*`
 
 The store is on Catalog V1. Switch to STEP 2-V1; do not retry V3 endpoints or fall back to guessing. Calling `GetBusinessDetails` before STEP 2 avoids it.
+
+`428 APP_NOT_INSTALLED` from `/categories/v1/categories/query` has the same cause: find the category with STEP 3-V1.
 
 ### 11. `428 MISSING_DELIVERY_ADDRESS` / an empty delivery list
 
